@@ -5,6 +5,7 @@ namespace App\Modules\Transfers\Services;
 use App\Modules\Audit\Events\AuditableEvent;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
+use App\Modules\Inventory\Models\GarmentCurrentStock;
 use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Inventory\Services\InventoryMovementService;
 use App\Modules\Organization\Models\Branch;
@@ -16,6 +17,7 @@ use App\Modules\Transfers\Events\TransferRequested;
 use App\Modules\Transfers\Models\TransferDiscrepancy;
 use App\Modules\Transfers\Models\TransferRequest;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -30,6 +32,29 @@ use Illuminate\Validation\ValidationException;
  * TYPE_TRANSFER_RECEIVE (status → available, branch → destination) for
  * received garments and TYPE_MISSING_REPORT for missing ones (never silently
  * marked received — WF-7 step 3).
+ *
+ * Concurrency safety (Session 3.12.1 — mirrors SaleService):
+ *  Every write runs inside a single DB transaction and follows a consistent
+ *  lock hierarchy to avoid deadlocks:
+ *    1. the transfer_requests row (when one exists),
+ *    2. the garments rows, ALWAYS locked in ascending id order.
+ *  Availability is re-validated AFTER the lock is acquired — a garment that
+ *  was sold/reserved/released by a concurrent transaction between the UI
+ *  read and the write is rejected, never silently overwritten. The garment
+ *  row lock is the same primitive SaleService uses, so a concurrent POS sale
+ *  and a transfer request on the same garment are serialized by PostgreSQL:
+ *  exactly one of them wins, and the loser re-reads committed state and
+ *  fails its re-validation with a business error.
+ *
+ *  Reservation ownership is verified through garment_current_stock.
+ *  reservation_reference_* — a request may only dispatch/release garments
+ *  that ITS reservation still holds.
+ *
+ *  AuditableEvents are recorded INSIDE the transaction (an audit entry is
+ *  rolled back together with a failed operation — no audit row for a rolled
+ *  back transaction). Domain events (TransferRequested/Dispatched/Received)
+ *  are dispatched AFTER the transaction commits, so listeners never observe
+ *  uncommitted state.
  *
  * All operations are atomic (single DB transaction) and audited.
  */
@@ -54,7 +79,10 @@ class TransferService
 
         $this->validateCreate($fromBranch, $toBranch, $garmentIds);
 
-        $garments = $this->loadAndValidateGarments($garmentIds, $fromBranch);
+        // Fast pre-transaction validation (clear error messages before we
+        // take any locks). The authoritative re-validation happens inside
+        // the transaction, under the row locks.
+        $this->loadAndValidateGarments($garmentIds, $fromBranch);
 
         $fiscalYear = FiscalYear::active()->first();
         if (! $fiscalYear) {
@@ -63,7 +91,39 @@ class TransferService
             ]);
         }
 
-        return DB::transaction(function () use ($requester, $fromBranch, $toBranch, $garments, $fiscalYear, $notes) {
+        $garmentIds = array_values(array_map('intval', array_unique($garmentIds)));
+
+        $request = DB::transaction(function () use ($requester, $fromBranch, $toBranch, $garmentIds, $fiscalYear, $notes) {
+            // Lock the garments in deterministic (ascending id) order, then
+            // re-verify availability INSIDE the lock. A concurrent sale or a
+            // concurrent transfer request that won the race is detected here.
+            $garments = $this->lockGarmentsByIds($garmentIds);
+
+            foreach ($garmentIds as $garmentId) {
+                $garment = $garments->get($garmentId);
+
+                if (! $garment) {
+                    throw ValidationException::withMessages([
+                        'garments' => __('Garment :id not found.', ['id' => $garmentId]),
+                    ]);
+                }
+
+                if (! $garment->isAvailable()) {
+                    throw ValidationException::withMessages([
+                        'garments' => __('Garment :barcode is not available for transfer (current status: :status).', [
+                            'barcode' => $garment->barcode,
+                            'status' => $garment->current_status,
+                        ]),
+                    ]);
+                }
+
+                if ((int) $garment->current_branch_id !== $fromBranch->id) {
+                    throw ValidationException::withMessages([
+                        'garments' => __('Garment :barcode is not at the source branch.', ['barcode' => $garment->barcode]),
+                    ]);
+                }
+            }
+
             $requestNumber = $this->transferNumberService->generateNextRequestNumber($fiscalYear);
 
             $request = TransferRequest::create([
@@ -77,7 +137,9 @@ class TransferService
             ]);
 
             // Reserve each garment (implicit reservation — WF-6 step 1f).
-            foreach ($garments as $garment) {
+            foreach ($garmentIds as $garmentId) {
+                $garment = $garments->get($garmentId);
+
                 $this->inventoryMovementService->record(
                     garment: $garment,
                     movementType: InventoryMovement::TYPE_RESERVATION,
@@ -106,15 +168,18 @@ class TransferService
                     'request_number' => $requestNumber,
                     'from_branch_id' => $fromBranch->id,
                     'to_branch_id' => $toBranch->id,
-                    'item_count' => count($garments),
+                    'item_count' => count($garmentIds),
                 ],
                 'reason' => null,
             ]));
 
-            event(new TransferRequested($request->fresh()));
-
             return $request->fresh();
         });
+
+        // Domain event fires only after a successful commit.
+        event(new TransferRequested($request));
+
+        return $request;
     }
 
     /**
@@ -125,13 +190,17 @@ class TransferService
     {
         $this->authorizeApprove($request, $approver);
 
-        if (! $request->isPending()) {
-            throw ValidationException::withMessages([
-                'request' => __('Only pending transfer requests can be approved.'),
-            ]);
-        }
-
         return DB::transaction(function () use ($request, $approver) {
+            // Lock the request row and re-verify the status inside the lock —
+            // a concurrent approve/reject/dispatch is serialized here.
+            $request = $this->lockRequest($request);
+
+            if (! $request->isPending()) {
+                throw ValidationException::withMessages([
+                    'request' => __('Only pending transfer requests can be approved.'),
+                ]);
+            }
+
             $request->update([
                 'status' => TransferRequest::STATUS_APPROVED,
                 'approved_by' => $approver->id,
@@ -157,19 +226,26 @@ class TransferService
     {
         $this->authorizeApprove($request, $approver);
 
-        if (! in_array($request->status, [TransferRequest::STATUS_PENDING, TransferRequest::STATUS_APPROVED], true)) {
-            throw ValidationException::withMessages([
-                'request' => __('Only pending or approved transfer requests can be rejected.'),
-            ]);
-        }
-
         return DB::transaction(function () use ($request, $approver, $reason) {
+            $request = $this->lockRequest($request);
+
+            if (! in_array($request->status, [TransferRequest::STATUS_PENDING, TransferRequest::STATUS_APPROVED], true)) {
+                throw ValidationException::withMessages([
+                    'request' => __('Only pending or approved transfer requests can be rejected.'),
+                ]);
+            }
+
             $request->load('items.garment');
 
-            // Release all reservations.
+            // Lock the reserved garments (deterministic order), then release
+            // only the ones THIS request still holds.
+            $garments = $this->lockGarmentsByIds($request->items->pluck('garment_id')->all());
+
             foreach ($request->items as $item) {
-                $garment = $item->garment;
-                if ($garment && $garment->current_status === Garment::STATUS_RESERVED) {
+                $garment = $garments->get($item->garment_id);
+
+                if ($garment && $garment->current_status === Garment::STATUS_RESERVED
+                    && $this->isReservedForRequest($garment, $request->id)) {
                     $this->inventoryMovementService->record(
                         garment: $garment,
                         movementType: InventoryMovement::TYPE_RESERVATION_RELEASE,
@@ -210,21 +286,46 @@ class TransferService
     {
         $this->authorizeDispatch($request, $dispatcher);
 
-        if (! $request->isApproved()) {
-            throw ValidationException::withMessages([
-                'request' => __('Only approved transfer requests can be dispatched.'),
-            ]);
-        }
+        $request = DB::transaction(function () use ($request, $dispatcher) {
+            $request = $this->lockRequest($request);
 
-        return DB::transaction(function () use ($request, $dispatcher) {
-            $request->load('items.garment', 'toBranch');
+            if (! $request->isApproved()) {
+                throw ValidationException::withMessages([
+                    'request' => __('Only approved transfer requests can be dispatched.'),
+                ]);
+            }
+
+            $request->load('items.garment');
             $toBranchId = $request->to_branch_id;
 
+            $garments = $this->lockGarmentsByIds($request->items->pluck('garment_id')->all());
+
+            // Re-verify every garment is still reserved FOR THIS REQUEST before
+            // dispatching anything — dispatch is all-or-nothing (WF-7 step 2).
             foreach ($request->items as $item) {
-                $garment = $item->garment;
+                $garment = $garments->get($item->garment_id);
+
                 if (! $garment) {
-                    continue;
+                    throw ValidationException::withMessages([
+                        'request' => __('Garment :id referenced by this transfer no longer exists.', [
+                            'id' => $item->garment_id,
+                        ]),
+                    ]);
                 }
+
+                if ($garment->current_status !== Garment::STATUS_RESERVED
+                    || ! $this->isReservedForRequest($garment, $request->id)) {
+                    throw ValidationException::withMessages([
+                        'request' => __('Garment :barcode is no longer reserved for this transfer (current status: :status). Dispatch cancelled.', [
+                            'barcode' => $garment->barcode,
+                            'status' => $garment->current_status,
+                        ]),
+                    ]);
+                }
+            }
+
+            foreach ($request->items as $item) {
+                $garment = $garments->get($item->garment_id);
 
                 $this->inventoryMovementService->record(
                     garment: $garment,
@@ -255,10 +356,12 @@ class TransferService
                 'reason' => null,
             ]));
 
-            event(new TransferDispatched($request->fresh()));
-
             return $request->fresh();
         });
+
+        event(new TransferDispatched($request));
+
+        return $request;
     }
 
     /**
@@ -270,28 +373,52 @@ class TransferService
     {
         $this->authorizeReceive($request, $receiver);
 
-        if (! $request->isDispatched()) {
-            throw ValidationException::withMessages([
-                'request' => __('Only dispatched transfer requests can be received.'),
-            ]);
-        }
-
         $request->load(['items.garment', 'toBranch']);
         $toBranch = $request->toBranch;
         $toLocationId = $toBranch?->stockLocations()->first()?->id;
 
         // Expected = all dispatched item garment ids; received = the passed set.
         $expectedIds = $request->items->where('dispatched', true)->pluck('garment_id')->all();
-        $receivedSet = array_map('intval', $receivedGarmentIds);
+        $receivedSet = array_values(array_unique(array_map('intval', $receivedGarmentIds)));
         $missingIds = array_values(array_diff($expectedIds, $receivedSet));
         $excessIds = array_values(array_diff($receivedSet, $expectedIds));
 
-        return DB::transaction(function () use ($request, $receiver, $receivedSet, $missingIds, $excessIds, $toBranch, $toLocationId, $discrepancyReason) {
+        $request = DB::transaction(function () use (
+            $request, $receiver, $receivedSet, $missingIds, $excessIds,
+            $expectedIds, $toBranch, $toLocationId, $discrepancyReason,
+        ) {
+            $request = $this->lockRequest($request);
+
+            if (! $request->isDispatched()) {
+                throw ValidationException::withMessages([
+                    'request' => __('Only dispatched transfer requests can be received.'),
+                ]);
+            }
+
+            // Lock every EXPECTED garment (received ones AND missing ones both
+            // change state). Excess garments belong to another document and are
+            // never mutated here — they are only flagged in the discrepancy row.
+            $garments = $this->lockGarmentsByIds($expectedIds);
+
             // Receive each expected garment that was confirmed received.
-            foreach ($request->items as $item) {
-                $garment = $item->garment;
+            foreach ($request->items->where('dispatched', true) as $item) {
+                $garment = $garments->get($item->garment_id);
+
                 if (! $garment) {
-                    continue;
+                    throw ValidationException::withMessages([
+                        'request' => __('Garment :id referenced by this transfer no longer exists.', [
+                            'id' => $item->garment_id,
+                        ]),
+                    ]);
+                }
+
+                if ($garment->current_status !== Garment::STATUS_IN_TRANSIT) {
+                    throw ValidationException::withMessages([
+                        'request' => __('Garment :barcode is not in transit for this transfer (current status: :status). Receiving cancelled.', [
+                            'barcode' => $garment->barcode,
+                            'status' => $garment->current_status,
+                        ]),
+                    ]);
                 }
 
                 if (in_array($garment->id, $receivedSet, true)) {
@@ -308,7 +435,7 @@ class TransferService
                         ],
                     );
                     $item->update(['received' => true]);
-                } elseif (in_array($garment->id, $missingIds, true)) {
+                } else {
                     // Missing garments → flagged 'missing', never silently received.
                     $this->inventoryMovementService->record(
                         garment: $garment,
@@ -340,18 +467,29 @@ class TransferService
                 'received_at' => now(),
             ]);
 
-            // Record a discrepancy row if anything didn't match.
-            if ($hasShortage || $hasExcess) {
-                $discrepancyType = $hasShortage
-                    ? TransferDiscrepancy::TYPE_SHORTAGE
-                    : TransferDiscrepancy::TYPE_EXCESS;
-
+            // Record discrepancy rows if anything didn't match. Shortage and
+            // excess are semantically different investigation cases (Phase 7
+            // disposition), so a receiving event that has BOTH records two
+            // rows — one per type — with the same reason. A single-type event
+            // records exactly one row (unchanged from Phase 3).
+            if ($hasShortage) {
                 TransferDiscrepancy::create([
                     'transfer_request_id' => $request->id,
-                    'discrepancy_type' => $discrepancyType,
+                    'discrepancy_type' => TransferDiscrepancy::TYPE_SHORTAGE,
                     'reason' => $discrepancyReason,
-                    'missing_garment_ids' => $hasShortage ? $missingIds : null,
-                    'excess_garment_ids' => $hasExcess ? $excessIds : null,
+                    'missing_garment_ids' => $missingIds,
+                    'excess_garment_ids' => null,
+                    'status' => TransferDiscrepancy::STATUS_OPEN,
+                ]);
+            }
+
+            if ($hasExcess) {
+                TransferDiscrepancy::create([
+                    'transfer_request_id' => $request->id,
+                    'discrepancy_type' => TransferDiscrepancy::TYPE_EXCESS,
+                    'reason' => $discrepancyReason,
+                    'missing_garment_ids' => null,
+                    'excess_garment_ids' => $excessIds,
                     'status' => TransferDiscrepancy::STATUS_OPEN,
                 ]);
             }
@@ -370,10 +508,12 @@ class TransferService
                 'reason' => null,
             ]));
 
-            event(new TransferReceived($request->fresh()));
-
             return $request->fresh();
         });
+
+        event(new TransferReceived($request));
+
+        return $request;
     }
 
     /**
@@ -387,18 +527,24 @@ class TransferService
             throw new AuthorizationException(__('Only the requester or an admin can cancel a transfer request.'));
         }
 
-        if (! $request->canCancel()) {
-            throw ValidationException::withMessages([
-                'request' => __('Only pending or approved transfer requests can be cancelled.'),
-            ]);
-        }
-
         return DB::transaction(function () use ($request, $actor, $reason) {
+            $request = $this->lockRequest($request);
+
+            if (! $request->canCancel()) {
+                throw ValidationException::withMessages([
+                    'request' => __('Only pending or approved transfer requests can be cancelled.'),
+                ]);
+            }
+
             $request->load('items.garment');
 
+            $garments = $this->lockGarmentsByIds($request->items->pluck('garment_id')->all());
+
             foreach ($request->items as $item) {
-                $garment = $item->garment;
-                if ($garment && $garment->current_status === Garment::STATUS_RESERVED) {
+                $garment = $garments->get($item->garment_id);
+
+                if ($garment && $garment->current_status === Garment::STATUS_RESERVED
+                    && $this->isReservedForRequest($garment, $request->id)) {
                     $this->inventoryMovementService->record(
                         garment: $garment,
                         movementType: InventoryMovement::TYPE_RESERVATION_RELEASE,
@@ -431,6 +577,63 @@ class TransferService
 
     /*
     |--------------------------------------------------------------------------
+    | Concurrency primitives (Session 3.12.1)
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Lock a transfer request row inside the current transaction and return
+     * the freshly-read (locked) instance. Status re-validation by callers
+     * happens AFTER this lock, so two concurrent transitions of the same
+     * request are serialized on this row.
+     */
+    protected function lockRequest(TransferRequest $request): TransferRequest
+    {
+        return TransferRequest::whereKey($request->getKey())->lockForUpdate()->firstOrFail();
+    }
+
+    /**
+     * Lock garment rows inside the current transaction, ALWAYS in ascending
+     * id order (deterministic lock acquisition prevents deadlocks between
+     * concurrent transfer operations and between transfers and POS sales,
+     * which use the same ordering), and return them keyed by id.
+     *
+     * @param  array<int, int>  $garmentIds
+     * @return Collection<int, Garment>
+     */
+    protected function lockGarmentsByIds(array $garmentIds): Collection
+    {
+        $ids = array_map('intval', array_unique($garmentIds));
+
+        if ($ids === []) {
+            return collect();
+        }
+
+        return Garment::whereIn('id', $ids)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+    }
+
+    /**
+     * Verify the garment's live reservation reference (garment_current_stock
+     * projection) still points at THIS transfer request. The projection row
+     * is the authoritative record of WHICH document holds the reservation.
+     */
+    protected function isReservedForRequest(Garment $garment, int $requestId): bool
+    {
+        $projection = GarmentCurrentStock::query()
+            ->where('garment_id', $garment->id)
+            ->first();
+
+        return $projection !== null
+            && $projection->reservation_reference_type === 'transfer_request'
+            && (int) $projection->reservation_reference_id === $requestId;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Validation helpers
     |--------------------------------------------------------------------------
     */
@@ -452,6 +655,10 @@ class TransferService
 
     /**
      * Load and validate each garment: must be available AND at the from-branch.
+     *
+     * This is the fast pre-transaction pass (clear error messages before any
+     * lock is taken). The authoritative version runs inside the transaction
+     * under the row locks.
      *
      * @return array<int, Garment>
      */

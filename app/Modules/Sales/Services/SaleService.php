@@ -151,15 +151,23 @@ class SaleService
                 'notes' => $notes,
             ]);
 
-            // Per garment: lock the row, re-verify, record the sale movement,
-            // create the invoice item. The FOR UPDATE lock is the concurrency
+            // ── Pass 1: lock every garment in DETERMINISTIC (ascending id)
+            // order and re-verify each inside the lock. Deterministic ordering
+            // prevents deadlocks between two multi-item carts and between a
+            // cart and a transfer request (which locks garments in id order
+            // too — Session 3.12.1). The FOR UPDATE lock is the concurrency
             // primitive — a second cashier attempting the same garment will
             // block here, then fail the re-verification.
+            $lockedGarments = Garment::whereIn('id', collect($resolvedItems)->pluck('garment_id')->all())
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
             foreach ($resolvedItems as $resolved) {
                 $garmentId = $resolved['garment_id'];
 
-                // Lock the garment row for the duration of the transaction.
-                $garment = Garment::lockForUpdate()->find($garmentId);
+                $garment = $lockedGarments->get($garmentId);
                 if (! $garment) {
                     throw new GarmentNotAvailableException($garmentId);
                 }
@@ -174,6 +182,14 @@ class SaleService
                 if ((int) $garment->current_branch_id !== $branch->id) {
                     throw new GarmentNotAvailableException($garmentId, $garment->current_status);
                 }
+            }
+
+            // ── Pass 2: record movements + create items in payload (cart)
+            // order, reusing the locked, re-verified garment instances. Item
+            // order on the invoice matches the cart, while lock acquisition
+            // stayed deterministic.
+            foreach ($resolvedItems as $resolved) {
+                $garment = $lockedGarments->get($resolved['garment_id']);
 
                 // Record the sale movement. This atomically:
                 //   - creates inventory_movements(type=sale, ref=sale_invoice)
