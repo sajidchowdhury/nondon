@@ -206,6 +206,8 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 
 ### Phase 3: Sales (POS) & Transfers (4-5 weeks)
 
+**Status: Implementation complete** (Sessions 3.1–3.11, see docs/14 — 28 integration tests, full suite green; delivers this phase's deliverables and exit criteria, including the branch-scope hardening and ADR-018 date-restriction verification).
+
 **Goal:** Enable physical POS sales and inter-branch transfers.
 
 **Modules:**
