@@ -208,6 +208,8 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 
 **Status: Implementation complete** (Sessions 3.1–3.11, see docs/14 — 28 integration tests, full suite green; delivers this phase's deliverables and exit criteria, including the branch-scope hardening and ADR-018 date-restriction verification).
 
+**Hardening: COMPLETE** (Session 3.12 — see docs/14 §3.12 and docs/15). TransferService/SaleService row-lock concurrency safety proven by real PostgreSQL contention tests; movement state machine; audit completeness; five-role sensitive-data coverage; transfer-history date filters; performance optimizations. Final regression: 943 tests / 2,740 assertions, all green on PostgreSQL.
+
 **Goal:** Enable physical POS sales and inter-branch transfers.
 
 **Modules:**

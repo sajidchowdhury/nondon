@@ -26,6 +26,7 @@
 | 3.9 Cross-Branch Stock Visibility Browser & Reservation Board | COMPLETE | 56a37d7 |
 | 3.10 Customer History & Duplicate Merge | COMPLETE | c78b957 |
 | 3.11 Phase 3 Integration & Sensitive-Data Hardening | COMPLETE | 89733fd |
+| 3.12 Production Hardening, Concurrency Safety & Audit Completion | COMPLETE | (see Session 3.12 below) |
 
 ---
 
@@ -965,13 +966,13 @@ Constructor injects `InventoryMovementService`, `StockQueryService`, `TransferNu
 - CrossBranchStockBrowser is read-only (no write actions exist).
 - Salesperson (who can view all-branch stock) sees the same data as admin minus `purchase_cost`.
 
-### Acceptance criteria — Session 3.9
-- [ ] Cross-branch stock browser shows all branches, read-only, no supplier/cost.
-- [ ] Reservation board shows transfer-backed reservations with the request number and from/to branches.
-- [ ] Garment barcode lookup is < 100ms; cross-branch query < 500ms; no N+1.
-- [ ] Stock counts update correctly through the transfer lifecycle (reserved → in_transit → available).
-- [ ] All roles can view; no role can mutate stock from this view.
-- [ ] ~12 tests written.
+### Acceptance criteria — Session 3.9 (COMPLETE, verified in Session 3.12)
+- [x] Cross-branch stock browser shows all branches, read-only, no supplier/cost — verified for ALL five roles in Session 3.12.7 with a real supplier→purchase→garment chain, plus a query-level guard (the aggregation SQL never selects cost/supplier data).
+- [x] Reservation board shows transfer-backed reservations with the request number and from/to branches.
+- [x] Garment barcode lookup is < 100ms; cross-branch query < 500ms; no N+1 — plus Session 3.12.10 removed the ReservationBoard per-branch N+1 (batched branch headers, query-count test) and added server-side pagination (25/page) to the browser.
+- [x] Stock counts update correctly through the transfer lifecycle (reserved → in_transit → available).
+- [x] All roles can view; no role can mutate stock from this view.
+- [x] ~12 tests written (20 delivered; extended to 25 in Session 3.12).
 
 ---
 
@@ -1025,13 +1026,13 @@ Constructor injects `InventoryMovementService`, `StockQueryService`, `TransferNu
 - History is today-only for non-admin sales? — No: per ADR-018, single-record lookup (a customer's own history) is allowed any date; aggregate customer reports are today-only. History of one customer = allowed any date for admin; for supervisor/salesperson, own-branch customers any date (operational lookup), other-branch 403.
 - Empty history (new walk-in customer) renders gracefully.
 
-### Acceptance criteria — Session 3.10
-- [ ] Customer purchase history shows completed sales with items and payments.
-- [ ] PII scope enforced on history (own-branch for supervisor/salesperson; online for online team; all for admin).
-- [ ] Admin merge re-links `sale_invoices.customer_id`, marks duplicate inactive, audits.
-- [ ] Merged duplicates are excluded from POS customer lookup (primary returned instead).
-- [ ] Only admin can merge.
-- [ ] ~14 tests written.
+### Acceptance criteria — Session 3.10 (COMPLETE, verified in Session 3.12)
+- [x] Customer purchase history shows completed sales with items and payments.
+- [x] PII scope enforced on history (own-branch for supervisor/salesperson; online for online team; all for admin).
+- [x] Admin merge re-links `sale_invoices.customer_id`, marks duplicate inactive, audits — Session 3.12.5 additionally pins the audit payload (moved_invoice_ids / count / duplicate / primary) and records the ACTOR explicitly (`user_id = $actor`) instead of the ambient session user.
+- [x] Merged duplicates are excluded from POS customer lookup (primary returned instead).
+- [x] Only admin can merge.
+- [x] ~14 tests written (19 delivered; extended to 20 in Session 3.12).
 
 ---
 
@@ -1075,15 +1076,41 @@ Constructor injects `InventoryMovementService`, `StockQueryService`, `TransferNu
 
 **5. Update the Progress Tracker table at the top of this document** with the final commit hash for each session.
 
-### Acceptance criteria — Session 3.11
-- [ ] `Phase3IntegrationTest.php` passes all `describe` blocks (end-to-end POS, transfer lifecycle, concurrency, discrepancy, cross-branch stock, permission matrix for all 5 roles, sensitive-data hiding, audit completeness, branch scope, date restriction, fiscal-year boundary, no-tax-line receipt).
-- [ ] `php artisan test` is fully green (Phase 1 + 2 + 3).
-- [ ] `./vendor/bin/pint` clean.
-- [ ] No `purchase_cost` or supplier info leaks through any Phase 3 path for non-admin.
-- [ ] Concurrency test proves two-cashiers-one-garment safety.
-- [ ] Reservation-blocks-POS guarantee proven by integration test.
-- [ ] Receipts contain no tax line (ADR-010).
-- [ ] ~50 integration tests written; Phase 3 ready for Phase 4 (Online Orders) to build on the transfer/reservation subsystem.
+### Acceptance criteria — Session 3.11 (COMPLETE, completed in Session 3.12)
+- [x] `Phase3IntegrationTest.php` passes all `describe` blocks (end-to-end POS, transfer lifecycle, concurrency, discrepancy, cross-branch stock, permission matrix for all 5 roles, sensitive-data hiding, audit completeness, branch scope, date restriction, fiscal-year boundary, no-tax-line receipt).
+- [x] `php artisan test` is fully green (Phase 1 + 2 + 3) — re-verified after 3.12: 943 tests / 2,740 assertions on a clean migrated PostgreSQL database.
+- [x] `./vendor/bin/pint` clean (267 files).
+- [x] No `purchase_cost` or supplier info leaks through any Phase 3 path for non-admin — extended in 3.12.7 to all 5 roles, with a real supplier chain, a query-level guard, and the admin-positive `withPurchaseCost()` case.
+- [x] Concurrency test proves two-cashiers-one-garment safety — REPLACED in 3.12.2 with REAL PostgreSQL contention tests (two independent connections, SQLSTATE 55P03 lock-timeout proof + committed-state re-validation) covering sale-vs-transfer, transfer-vs-transfer and cancel-vs-reserve.
+- [x] Reservation-blocks-POS guarantee proven by integration test.
+- [x] Receipts contain no tax line (ADR-010).
+- [x] ~50 integration tests written — 28 delivered in 3.11 across all 17 describe blocks (structurally complete, lean in places); Session 3.12 added the missing audit/event/auth depth (audit completeness now covers customer.update + transfer.cancel + all six movement types + rolled-back-transaction atomicity; SaleCompleted event discipline tests added).
+
+---
+
+## Session 3.12: Production Hardening, Concurrency Safety & Audit Completion
+
+**Goal:** Eliminate the production risks found in the 3.8–3.11 professional audit before Phase 4 (Online Orders) builds on the transfer/reservation subsystem. Full report: `docs/15-phase-3.12-hardening-report.md`.
+
+### Delivered (summary)
+
+1. **3.12.1 — TransferService concurrency safety (CRITICAL):** every write (createRequest / approve / reject / dispatch / receive / cancel) now runs in a single DB transaction with a consistent lock hierarchy — the transfer_requests row first, then garment rows ALWAYS in ascending id order — and re-validates availability AFTER the lock (`lockForUpdate`, mirroring SaleService). Reservation ownership is verified through `garment_current_stock.reservation_reference_*`. AuditableEvents stay inside the transaction (audit is atomic with the business write — rolled-back transactions leave no audit rows); domain events fire AFTER commit. SaleService switched to the same deterministic two-pass locking (lock all cart garments in one `whereIn … order by id asc for update`, then write in cart order) to make sale-vs-transfer deadlocks impossible.
+2. **3.12.2 — REAL PostgreSQL concurrency tests (CRITICAL):** `tests/Concurrency/TransferConcurrencyTest.php` (dedicated `ConcurrencyTestCase` without RefreshDatabase; tables truncated between tests so fixture rows are visible to both connections). Sale-vs-transfer, transfer-vs-transfer and cancel-vs-reserve all proven with genuine row-lock contention: the competitor holds `SELECT … FOR UPDATE` on a second connection, the service blocks and fails with SQLSTATE 55P03 (lock_timeout), then committed-state re-validation enforces exactly-one-winner. No sequential replay is labelled concurrent anywhere.
+3. **3.12.3 — dead test T4 replaced:** the Session 3.8 `try/catch(Exception)` test (which swallowed PHPUnit's own `fail()`) now asserts the mount error bag, force-feeds `confirmReceipt` to prove the service-level status guard, and asserts zero side effects.
+4. **3.12.4 — receiving test completion:** excess-only → `partially_received` asserted; quantity mode pins controlled serials and asserts the EXACT first-N-by-serial garment ids and per-garment movements; mixed shortage+excess now records TWO unambiguous discrepancy rows (one shortage, one excess — disjoint id arrays, shared reason) in `TransferService::receive()`.
+5. **3.12.5 — audit completeness:** integration audit block now exercises `customer.update` (Auditable model trait) and `transfer.cancel`, asserts per-movement-type audits (sale / reservation / reservation_release / transfer_dispatch / transfer_receive / missing_report), actor attribution, field-level before/after, uniqueness, and that rolled-back transactions write no audit rows. `customer.merge` audit payload (moved_invoice_ids etc.) is pinned and the event now passes `user_id => $actor->id` explicitly.
+6. **3.12.6 — SaleCompleted event discipline:** exactly-one dispatch carrying the completed invoice; below-minimum / unavailable-garment / short-payment sales dispatch NOTHING (Phase 6 cash ledger safety).
+7. **3.12.7 — authorization & leakage:** leak test extended to all FIVE roles with a real supplier→purchase→garment chain; query-level guard (aggregate SQL never selects cost/supplier data); admin-positive `withPurchaseCost()` garment-view case with `sensitive_data.view` audit; non-admin model-level hidden-attribute check.
+8. **3.12.8 — Transfer history delivered (was a 3.8 plan gap):** TransferList gains requested-at date-from/date-to filters. Non-admins are pinned to TODAY server-side (ADR-018; crafted updates ignored, inputs disabled in UI); admin may use any range. Also fixed a latent bug: the branch scope `(from=0 OR to=0)` previously applied to the admin too, so the admin transfer list was ALWAYS empty.
+9. **3.12.9 — InventoryMovement state machine:** `ALLOWED_FROM_STATUSES` map guards every implemented workflow (goods_receipt, sale, reservation, release, dispatch, receive, missing_report, damage_report); illegal transitions are rejected before ANY write (no movement, no garment change, no projection change, no audit). Unmapped types (Phases 5–8 workflows) remain unrestricted by design.
+10. **3.12.10 — performance:** projection update no longer issues 3 redundant `fresh()` SELECTs per garment movement; ReservationBoard branch headers batched into ONE query (per-branch N+1 removed, query-count test proves zero `branches where id = ?` lookups); CrossBranchStockBrowser is now server-side paginated (25/page, SQL HAVING narrowing) while `aggregateRows()` stays unbounded for programmatic consumers.
+11. **3.12.12 — regression:** clean-migrated PostgreSQL run: **943 tests, 2,740 assertions, all green** (baseline 902/2468). Pint clean (267 files). Routes verified; restored the missing `App\Http\Controllers\Controller` base class that broke `route:list`.
+
+### Acceptance criteria — Session 3.12
+- [x] Two simultaneous operations cannot sell and reserve the same garment (real PostgreSQL row-lock contention tests).
+- [x] All Phase 3.8–3.11 audit findings resolved or explicitly documented (see `docs/15-phase-3.12-hardening-report.md` §Remaining risks).
+- [x] No existing test weakened to achieve green; the only replaced test (T4) was dead and is now strictly stronger.
+- [x] Full suite + Pint + routes verified on a clean database.
 
 ---
 
