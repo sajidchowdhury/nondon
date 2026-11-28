@@ -212,15 +212,28 @@ describe('MovementHistoryService — garment lifecycle', function () {
         $movementService = app(InventoryMovementService::class);
         $historyService = app(MovementHistoryService::class);
 
+        $movementService->record($garment, InventoryMovement::TYPE_RESERVATION, ['reference_type' => 'test', 'reference_id' => 1]);
+        // Walk the garment through the legal WF-7 prefix before receiving:
+        // reserved → dispatched (in_transit) → received at branch B.
+        $movementService->record($garment, InventoryMovement::TYPE_TRANSFER_DISPATCH, [
+            'to_branch_id' => $branchB->id,
+        ]);
         $movementService->record($garment, InventoryMovement::TYPE_TRANSFER_RECEIVE, [
             'to_branch_id' => $branchB->id,
         ]);
 
         $history = $historyService->getGarmentHistory($garment);
-        $transferEntry = $history->first();
 
-        expect($transferEntry['from_branch'])->toContain($branchA->code);
-        expect($transferEntry['to_branch'])->toContain($branchB->code);
+        // The branch TRANSITION (A → B) is captured by the DISPATCH entry:
+        // dispatch sets the garment's current branch to the destination
+        // (in-transit tracking), so the later receive entry reads B1 → B1.
+        $dispatchEntry = $history->firstWhere('movement_type', InventoryMovement::TYPE_TRANSFER_DISPATCH);
+
+        expect($dispatchEntry)->not->toBeNull()
+            ->and($dispatchEntry['from_branch'])->toContain($branchA->code)
+            ->and($dispatchEntry['to_branch'])->toContain($branchB->code)
+            ->and($history->last()['movement_type'])->toBe(InventoryMovement::TYPE_TRANSFER_RECEIVE)
+            ->and($history->last()['to_branch'])->toContain($branchB->code);
     });
 });
 

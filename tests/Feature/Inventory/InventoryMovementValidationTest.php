@@ -1,0 +1,177 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| InventoryMovement state-machine validation — Session 3.12.9
+|--------------------------------------------------------------------------
+|
+| InventoryMovementService::record() is the single write path for all stock
+| changes. Before 3.12.9 it accepted ANY movement on ANY garment state —
+| e.g. a sale could be recorded on a reserved garment, or a receive on an
+| available one, silently corrupting the ledger/projection consistency.
+|
+| These tests pin the ALLOWED_FROM_STATUSES map for every movement type
+| governed by an implemented workflow (goods receipt, sale, reservation,
+| release, dispatch, receive, missing report, damage report) and verify:
+|   1. Illegal transitions are rejected BEFORE anything is written —
+|      no movement row, no garment change, no projection change, no audit.
+|   2. The legal real-workflow paths still pass (positive controls).
+|   3. Types not yet governed by a workflow (Phase 5–8) remain
+|      unrestricted, so this validation never blocks future phases.
+*/
+
+use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Identity\Models\User;
+use App\Modules\Inventory\Models\Garment;
+use App\Modules\Inventory\Models\GarmentCurrentStock;
+use App\Modules\Inventory\Models\InventoryMovement;
+use App\Modules\Inventory\Services\InventoryMovementService;
+use App\Modules\Organization\Models\Branch;
+use Database\Seeders\BranchSeeder;
+use Database\Seeders\FiscalYearSeeder;
+use Illuminate\Validation\ValidationException;
+
+beforeEach(function () {
+    $this->seed(BranchSeeder::class);
+    $this->seed(FiscalYearSeeder::class);
+});
+
+function movementGarment(string $status = Garment::STATUS_AVAILABLE): Garment
+{
+    // The movement service stamps performed_by from the authenticated user
+    // (NOT NULL column) — authenticate a plain operator for direct calls.
+    if (! auth()->check()) {
+        auth()->login(User::factory()->create());
+    }
+
+    $garment = Garment::factory()->available()->create();
+
+    if ($status !== Garment::STATUS_AVAILABLE) {
+        $garment->update(['current_status' => $status]);
+        GarmentCurrentStock::where('garment_id', $garment->id)->update(['current_status' => $status]);
+    }
+
+    return $garment->fresh();
+}
+
+describe('illegal transitions are rejected before any write', function () {
+    $cases = [
+        'sale on a reserved garment' => [InventoryMovement::TYPE_SALE, Garment::STATUS_RESERVED],
+        'sale on an in_transit garment' => [InventoryMovement::TYPE_SALE, Garment::STATUS_IN_TRANSIT],
+        'sale on a sold garment' => [InventoryMovement::TYPE_SALE, Garment::STATUS_SOLD],
+        'reservation on an already reserved garment (double reservation)' => [InventoryMovement::TYPE_RESERVATION, Garment::STATUS_RESERVED],
+        'reservation on a sold garment' => [InventoryMovement::TYPE_RESERVATION, Garment::STATUS_SOLD],
+        'reservation release on an available garment' => [InventoryMovement::TYPE_RESERVATION_RELEASE, Garment::STATUS_AVAILABLE],
+        'dispatch of an available garment (never reserved)' => [InventoryMovement::TYPE_TRANSFER_DISPATCH, Garment::STATUS_AVAILABLE],
+        'dispatch of an in_transit garment (double dispatch)' => [InventoryMovement::TYPE_TRANSFER_DISPATCH, Garment::STATUS_IN_TRANSIT],
+        'receive of an available garment (never dispatched)' => [InventoryMovement::TYPE_TRANSFER_RECEIVE, Garment::STATUS_AVAILABLE],
+        'receive of a sold garment' => [InventoryMovement::TYPE_TRANSFER_RECEIVE, Garment::STATUS_SOLD],
+        'missing report on an available garment' => [InventoryMovement::TYPE_MISSING_REPORT, Garment::STATUS_AVAILABLE],
+        'damage report on a sold garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_SOLD],
+    ];
+
+    foreach ($cases as $label => [$type, $status]) {
+        it("rejects {$label}", function () use ($type, $status) {
+            $garment = movementGarment($status);
+            $service = app(InventoryMovementService::class);
+
+            expect(fn () => $service->record($garment, $type))->toThrow(ValidationException::class);
+
+            // Nothing was written: no movement row, garment unchanged,
+            // projection unchanged, no inventory.movement audit row.
+            expect(InventoryMovement::where('garment_id', $garment->id)
+                ->where('movement_type', $type)->exists())->toBeFalse()
+                ->and($garment->fresh()->current_status)->toBe($status)
+                ->and(GarmentCurrentStock::find($garment->id)->current_status)->toBe($status)
+                ->and(AuditLog::where('action', 'inventory.movement')
+                    ->where('reference_type', 'garment')
+                    ->where('reference_id', $garment->id)->exists())->toBeFalse();
+        });
+    }
+});
+
+describe('legal workflow paths still pass (positive controls)', function () {
+    it('records goods_receipt on a newly created (available) garment', function () {
+        $garment = movementGarment(Garment::STATUS_AVAILABLE);
+        $branch = Branch::where('code', 'M')->first();
+
+        $movement = app(InventoryMovementService::class)->record($garment, InventoryMovement::TYPE_GOODS_RECEIPT, [
+            'to_branch_id' => $branch->id,
+            'reference_type' => 'purchase',
+            'reference_id' => 1,
+        ]);
+
+        expect($movement->to_status)->toBe(Garment::STATUS_AVAILABLE);
+    });
+
+    it('records a sale on a clearance garment (canBeSold includes clearance)', function () {
+        $garment = movementGarment(Garment::STATUS_CLEARANCE);
+
+        $movement = app(InventoryMovementService::class)->record($garment, InventoryMovement::TYPE_SALE);
+
+        expect($movement->from_status)->toBe(Garment::STATUS_CLEARANCE)
+            ->and($movement->to_status)->toBe(Garment::STATUS_SOLD);
+    });
+
+    it('walks the full legal transfer lifecycle: reserve → release → reserve → dispatch → receive', function () {
+        $service = app(InventoryMovementService::class);
+        $garment = movementGarment(Garment::STATUS_AVAILABLE);
+        $b1 = Branch::where('code', 'B1')->first();
+
+        $service->record($garment, InventoryMovement::TYPE_RESERVATION, ['reference_type' => 'transfer_request', 'reference_id' => 1]);
+        expect($garment->fresh()->current_status)->toBe(Garment::STATUS_RESERVED);
+
+        $service->record($garment, InventoryMovement::TYPE_RESERVATION_RELEASE);
+        expect($garment->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE);
+
+        $service->record($garment, InventoryMovement::TYPE_RESERVATION, ['reference_type' => 'transfer_request', 'reference_id' => 2]);
+        $service->record($garment, InventoryMovement::TYPE_TRANSFER_DISPATCH, ['to_branch_id' => $b1->id]);
+        expect($garment->fresh()->current_status)->toBe(Garment::STATUS_IN_TRANSIT);
+
+        $service->record($garment, InventoryMovement::TYPE_TRANSFER_RECEIVE, ['to_branch_id' => $b1->id]);
+        expect($garment->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE)
+            ->and($garment->fresh()->current_branch_id)->toBe($b1->id);
+    });
+});
+
+describe('types not yet governed by a workflow stay unrestricted', function () {
+    it('allows stock_adjustment from any status (Phase 7 will govern it)', function () {
+        $garment = movementGarment(Garment::STATUS_SOLD);
+        $service = app(InventoryMovementService::class);
+
+        // Unmapped types pass without a state error — but note the stock
+        // adjustment's to-status is still whatever it was, so nothing here
+        // fabricates an illegal state.
+        $movement = $service->record($garment, InventoryMovement::TYPE_STOCK_ADJUSTMENT, [
+            'to_status' => Garment::STATUS_AVAILABLE,
+        ]);
+
+        expect($movement->from_status)->toBe(Garment::STATUS_SOLD)
+            ->and($movement->to_status)->toBe(Garment::STATUS_AVAILABLE);
+    });
+
+    it('allows recovery of a missing garment (Phase 7 workflow)', function () {
+        $garment = movementGarment(Garment::STATUS_MISSING);
+
+        $movement = app(InventoryMovementService::class)->record($garment, InventoryMovement::TYPE_RECOVERY);
+
+        expect($movement->to_status)->toBe(Garment::STATUS_AVAILABLE);
+    });
+});
+
+describe('rejection message is actionable', function () {
+    it('names the garment, the attempted type and the allowed statuses', function () {
+        $garment = movementGarment(Garment::STATUS_RESERVED);
+        $service = app(InventoryMovementService::class);
+
+        try {
+            $service->record($garment, InventoryMovement::TYPE_SALE);
+            $this->fail('Expected ValidationException');
+        } catch (ValidationException $e) {
+            $message = collect($e->errors())->flatten()->first();
+            expect($message)->toContain($garment->barcode)
+                ->and($message)->toContain('sale')
+                ->and($message)->toContain('reserved');
+        }
+    });
+});

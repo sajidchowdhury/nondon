@@ -60,6 +60,9 @@ describe('movement recording', function () {
         $garment = Garment::factory()->atBranch($branchA)->create();
         $service = app(InventoryMovementService::class);
 
+        // Legal WF-7 prefix: reserve (available → reserved) before dispatch.
+        $service->record($garment, InventoryMovement::TYPE_RESERVATION, ['reference_type' => 'test', 'reference_id' => 1]);
+
         $movement = $service->record($garment, InventoryMovement::TYPE_TRANSFER_DISPATCH, [
             'to_branch_id' => $branchB->id,
         ]);
@@ -112,6 +115,12 @@ describe('movement recording', function () {
         $branchB = Branch::where('code', 'B1')->first();
         $garment = Garment::factory()->atBranch($branchA)->create();
         $service = app(InventoryMovementService::class);
+
+        // Legal WF-7 prefix: reserve → dispatch (in_transit) → receive.
+        $service->record($garment, InventoryMovement::TYPE_RESERVATION, ['reference_type' => 'test', 'reference_id' => 1]);
+        $service->record($garment, InventoryMovement::TYPE_TRANSFER_DISPATCH, [
+            'to_branch_id' => $branchB->id,
+        ]);
 
         $service->record($garment, InventoryMovement::TYPE_TRANSFER_RECEIVE, [
             'to_branch_id' => $branchB->id,

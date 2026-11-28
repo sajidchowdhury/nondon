@@ -10,19 +10,59 @@ use App\Modules\Organization\Models\Branch;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class InventoryMovementService
 {
+    /*
+     * The garment status state machine (Session 3.12.9).
+     *
+     * For each movement type governed by an IMPLEMENTED workflow, this maps
+     * the garment from-statuses the movement may legally start from. A
+     * movement whose type is absent from the map is NOT yet governed by any
+     * implemented workflow (inspection, stock counts, clearance marking,
+     * disposal, returns, adjustments — Phases 5–8) and stays unrestricted
+     * until its owning phase defines its rules.
+     *
+     * Sources: every caller in app/ (ReceivingService, SaleService,
+     * TransferService) + the garment status machine in doc 03 §3.5 / doc 04
+     * WF-3/WF-6/WF-7.
+     */
+    protected const ALLOWED_FROM_STATUSES = [
+        // Garments are created 'available' by GarmentIdentityService; the
+        // receipt movement is recorded afterwards (available → available).
+        InventoryMovement::TYPE_GOODS_RECEIPT => [Garment::STATUS_AVAILABLE],
+
+        // POS sells available or clearance stock (Garment::canBeSold()).
+        InventoryMovement::TYPE_SALE => [Garment::STATUS_AVAILABLE, Garment::STATUS_CLEARANCE],
+
+        // WF-6: implicit reservation reserves available stock only.
+        InventoryMovement::TYPE_RESERVATION => [Garment::STATUS_AVAILABLE],
+        InventoryMovement::TYPE_RESERVATION_RELEASE => [Garment::STATUS_RESERVED],
+
+        // WF-7: dispatch moves reserved → in_transit.
+        InventoryMovement::TYPE_TRANSFER_DISPATCH => [Garment::STATUS_RESERVED],
+
+        // WF-7: receive/missing act on in-transit garments only.
+        InventoryMovement::TYPE_TRANSFER_RECEIVE => [Garment::STATUS_IN_TRANSIT],
+        InventoryMovement::TYPE_MISSING_REPORT => [Garment::STATUS_IN_TRANSIT],
+
+        // Damaged stock is reported on floor stock (Phase 5 widens if needed).
+        InventoryMovement::TYPE_DAMAGE_REPORT => [Garment::STATUS_AVAILABLE],
+    ];
+
     /**
      * Record a new inventory movement.
      *
      * This is the primary method for recording all stock changes.
      * It performs the following atomically within a transaction:
-     * 1. Creates a new movement record (append-only)
-     * 2. Captures from_status/to_status and from_branch/to_branch automatically
-     * 3. Updates the garment's current_status and current_branch_id
-     * 4. Updates the GarmentCurrentStock projection
-     * 5. Dispatches InventoryMovementRecorded event for audit
+     * 1. Validates the garment's current status against the movement's
+     *    state-machine rules (rejected movements never write anything)
+     * 2. Creates a new movement record (append-only)
+     * 3. Captures from_status/to_status and from_branch/to_branch automatically
+     * 4. Updates the garment's current_status and current_branch_id
+     * 5. Updates the GarmentCurrentStock projection
+     * 6. Dispatches InventoryMovementRecorded event for audit
      *
      * @param  string  $movementType  One of InventoryMovement::TYPES
      * @param  array  $context  {
@@ -33,9 +73,16 @@ class InventoryMovementService
      *                          - notes: string|null
      *                          - performed_by: int|null (defaults to authenticated user)
      *                          }
+     *
+     * @throws ValidationException when the garment's current status may not
+     *                             legally undergo this movement
      */
     public function record(Garment $garment, string $movementType, array $context = []): InventoryMovement
     {
+        // State-machine guard FIRST — an invalid transition never writes a
+        // movement row, never touches the garment, and never audits.
+        $this->assertTransitionAllowed($movementType, $garment);
+
         // Capture current state as "from" values
         $fromStatus = $garment->current_status;
         $fromBranchId = $garment->current_branch_id;
@@ -99,6 +146,33 @@ class InventoryMovementService
     }
 
     /**
+     * Validate the garment's current status against the movement type's
+     * state-machine rules. Types without an entry are not governed by an
+     * implemented workflow yet and pass unrestricted.
+     *
+     * @throws ValidationException on an illegal transition
+     */
+    protected function assertTransitionAllowed(string $movementType, Garment $garment): void
+    {
+        $allowed = self::ALLOWED_FROM_STATUSES[$movementType] ?? null;
+
+        if ($allowed === null) {
+            return;
+        }
+
+        if (! in_array($garment->current_status, $allowed, true)) {
+            throw ValidationException::withMessages([
+                'movement' => __('Invalid inventory transition: cannot record :type on garment :barcode while in status :status (allowed: :allowed).', [
+                    'type' => $movementType,
+                    'barcode' => $garment->barcode,
+                    'status' => $garment->current_status,
+                    'allowed' => implode(', ', $allowed),
+                ]),
+            ]);
+        }
+    }
+
+    /**
      * Determine the "to" status based on the movement type.
      */
     protected function determineToStatus(string $movementType, Garment $garment, array $context): string
@@ -128,15 +202,22 @@ class InventoryMovementService
 
     /**
      * Update the GarmentCurrentStock projection.
+     *
+     * Session 3.12.10: the three ->fresh() calls were redundant — record()
+     * has already applied the new state to the in-memory garment via
+     * $garment->update() BEFORE updateProjection runs, so the instance
+     * attributes ARE the committed values. Each fresh() was an extra SELECT
+     * per garment per movement (3 extra queries on every bulk receive /
+     * dispatch / checkout).
      */
     protected function updateProjection(Garment $garment, InventoryMovement $movement, array $context): void
     {
         GarmentCurrentStock::updateOrCreate(
             ['garment_id' => $garment->id],
             [
-                'current_status' => $garment->fresh()->current_status,
-                'current_branch_id' => $garment->fresh()->current_branch_id,
-                'current_location_id' => $garment->fresh()->current_location_id,
+                'current_status' => $garment->current_status,
+                'current_branch_id' => $garment->current_branch_id,
+                'current_location_id' => $garment->current_location_id,
                 'reservation_reference_type' => $movement->movement_type === InventoryMovement::TYPE_RESERVATION
                     ? ($context['reference_type'] ?? null) : null,
                 'reservation_reference_id' => $movement->movement_type === InventoryMovement::TYPE_RESERVATION
