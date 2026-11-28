@@ -6,10 +6,12 @@ use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductSize;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Organization\Models\Branch;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 /**
  * CrossBranchStockBrowser — read-only all-branches stock visibility (Session 3.9).
@@ -21,10 +23,21 @@ use Livewire\Component;
  *
  * Performance targets (doc 06 §1.1): single aggregation query, no N+1,
  * all-branches query < 500ms.
+ *
+ * Session 3.12.10: the aggregate is now SERVER-SIDE PAGINATED (25 per page
+ * per doc 06 §6.3). The raw aggregate rows (one per product×size×branch
+ * combination) grow with the catalog and would otherwise all be loaded into
+ * memory on every render. aggregateRows() is kept public and UNBOUNDED for
+ * programmatic consumers (the Session 3.9 lifecycle and performance tests
+ * call it directly); the rendered view uses paginateRows(), which narrows
+ * the displayed rows via SQL HAVING clauses (equivalent to the old
+ * filterRowsForDisplay) and applies LIMIT/OFFSET in PostgreSQL.
  */
 #[Title('All-Branch Stock')]
 class CrossBranchStockBrowser extends Component
 {
+    use WithPagination;
+
     public string $search = '';
 
     public ?int $sizeFilter = null;
@@ -36,22 +49,22 @@ class CrossBranchStockBrowser extends Component
 
     public function updatingSearch(): void
     {
-        $this->resetPageless();
+        $this->resetPage();
     }
 
     public function updatingSizeFilter(): void
     {
-        $this->resetPageless();
+        $this->resetPage();
     }
 
     public function updatingBranchFilter(): void
     {
-        $this->resetPageless();
+        $this->resetPage();
     }
 
     public function updatingStatusFilter(): void
     {
-        $this->resetPageless();
+        $this->resetPage();
     }
 
     public function clearFilters(): void
@@ -60,13 +73,14 @@ class CrossBranchStockBrowser extends Component
         $this->sizeFilter = null;
         $this->branchFilter = null;
         $this->statusFilter = 'available';
+        $this->resetPage();
     }
 
     public function render()
     {
         $this->authorize('viewAny', Garment::class);
 
-        $rows = $this->filterRowsForDisplay($this->aggregateRows());
+        $rows = $this->paginateRows();
 
         $branches = Branch::active()->orderBy('code')->get(['id', 'code', 'name']);
         $sizes = ProductSize::with('product:id,name')->active()->orderBy('size_label')->limit(200)->get();
@@ -85,17 +99,12 @@ class CrossBranchStockBrowser extends Component
     }
 
     /**
-     * Single aggregation query: per product/size/branch counts of
-     * available, reserved and in_transit garments.
-     *
-     * Uses PostgreSQL FILTER clauses so one grouped query returns all
-     * three status counts (no N+1, bounded query count). Returns every
-     * row regardless of the current status filter — view narrowing is
-     * applied separately by filterRowsForDisplay().
-     *
-     * @return Collection<int, object>
+     * Build the single-aggregation query (PostgreSQL FILTER clauses — one
+     * grouped query returns all three status counts, no N+1) with the
+     * current filters applied. Callers execute it with get(), paginate()
+     * or count().
      */
-    public function aggregateRows(): Collection
+    protected function aggregateQueryBuilder(): QueryBuilder
     {
         $statuses = [
             Garment::STATUS_AVAILABLE,
@@ -145,29 +154,43 @@ class CrossBranchStockBrowser extends Component
             $query->where('g.product_size_id', $this->sizeFilter);
         }
 
-        return $query->orderBy('p.name')->orderBy('ps.size_label')->orderBy('b.code')->get();
+        return $query->orderBy('p.name')->orderBy('ps.size_label')->orderBy('b.code');
     }
 
     /**
-     * Narrow which aggregate rows are displayed for the current status
-     * filter. Rows always carry all three counts; the filter selects rows
-     * where the chosen status count is > 0 ('all' keeps every row).
+     * Single aggregation query, executed in full. Programmatic consumers
+     * (Session 3.9 lifecycle/performance tests) use this unbounded view of
+     * EVERY product/size/branch row with all three counts — the current
+     * statusFilter is NOT applied here.
      *
      * @return Collection<int, object>
      */
-    protected function filterRowsForDisplay(Collection $rows): Collection
+    public function aggregateRows(): Collection
     {
-        return match ($this->statusFilter) {
-            Garment::STATUS_AVAILABLE => $rows->filter(fn ($r) => $r->available_count > 0)->values(),
-            Garment::STATUS_RESERVED => $rows->filter(fn ($r) => $r->reserved_count > 0)->values(),
-            Garment::STATUS_IN_TRANSIT => $rows->filter(fn ($r) => $r->in_transit_count > 0)->values(),
-            default => $rows->filter(fn ($r) => ($r->available_count + $r->reserved_count + $r->in_transit_count) > 0)->values(),
-        };
+        return $this->aggregateQueryBuilder()->get();
     }
 
-    protected function resetPageless(): void
+    /**
+     * The paginated, status-filtered view used by render(). SQL HAVING
+     * clauses mirror the old filterRowsForDisplay() narrowing, so the
+     * LIMIT/OFFSET applies to exactly the rows that would have been shown.
+     */
+    protected function paginateRows()
     {
-        // Read-only aggregate browser — no pagination to reset. Kept as a
-        // hook for future paging so filter updates stay consistent.
+        $query = $this->aggregateQueryBuilder();
+
+        // Every grouped row has at least one garment of the three tracked
+        // statuses (the WHERE restricts them), so 'all' needs no HAVING.
+        match ($this->statusFilter) {
+            Garment::STATUS_AVAILABLE => $query->havingRaw(
+                "COUNT(*) FILTER (WHERE g.current_status = 'available') > 0"),
+            Garment::STATUS_RESERVED => $query->havingRaw(
+                "COUNT(*) FILTER (WHERE g.current_status = 'reserved') > 0"),
+            Garment::STATUS_IN_TRANSIT => $query->havingRaw(
+                "COUNT(*) FILTER (WHERE g.current_status = 'in_transit') > 0"),
+            default => null,
+        };
+
+        return $query->paginate(25);
     }
 }

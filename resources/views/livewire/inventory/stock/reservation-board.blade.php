@@ -34,7 +34,7 @@
     {{-- Reserved garments list --}}
     @if($reservedGarments->isNotEmpty())
     @foreach($reservedGarments as $branchId => $garments)
-    @php $branch = \App\Modules\Organization\Models\Branch::find($branchId); @endphp
+    @php $branch = $branches->get($branchId); @endphp
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4">
         <h3 class="text-sm font-medium text-gray-900 dark:text-white mb-3">
             {{ $branch?->code ?? __('N/A') }} — {{ $branch?->name ?? __('Unassigned') }}

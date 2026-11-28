@@ -103,6 +103,9 @@
             </tbody>
         </table>
     </div>
+    @if($rows->hasPages())
+    <div class="px-4 py-3 border-t border-gray-200 dark:border-gray-700">{{ $rows->links() }}</div>
+    @endif
     @else
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-12 text-center">
         <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No stock matches the current filters.') }}</p>

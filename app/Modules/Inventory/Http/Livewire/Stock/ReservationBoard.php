@@ -4,6 +4,7 @@ namespace App\Modules\Inventory\Http\Livewire\Stock;
 
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Services\StockQueryService;
+use App\Modules\Organization\Models\Branch;
 use App\Modules\Transfers\Models\TransferRequest;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -71,6 +72,14 @@ class ReservationBoard extends Component
             'reservations' => $reservations,
             'reservedGarments' => $reservedGarments,
             'transferRequests' => $transferRequests,
+            // Session 3.12.10: resolve the branch headers in ONE query (the
+            // garment rows are already eager-loaded with currentBranch, but
+            // the grouped view needs them by group key — batched here, not
+            // with a per-branch Branch::find inside the Blade loop).
+            'branches' => Branch::query()
+                ->whereIn('id', $reservedGarments->keys())
+                ->get(['id', 'code', 'name'])
+                ->keyBy('id'),
         ])->layout('layouts.app');
     }
 }
