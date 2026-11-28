@@ -4,6 +4,7 @@ use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\GarmentCurrentStock;
 use App\Modules\Organization\Models\Branch;
+use Tests\ConcurrencyTestCase;
 use Tests\TestCase;
 
 /*
@@ -33,6 +34,20 @@ use Tests\TestCase;
 |
 */
 uses(TestCase::class)->in('Feature', 'Unit');
+
+/*
+|--------------------------------------------------------------------------
+| Concurrency Test Case
+|--------------------------------------------------------------------------
+|
+| Real PostgreSQL concurrency tests (Session 3.12.2) use a dedicated base
+| test case WITHOUT RefreshDatabase — its per-test outer transaction would
+| hide committed fixture rows from the second database connection that
+| genuine row-lock contention requires. See tests/ConcurrencyTestCase.php.
+|
+*/
+
+uses(ConcurrencyTestCase::class)->in('Concurrency');
 
 /*
 |--------------------------------------------------------------------------
