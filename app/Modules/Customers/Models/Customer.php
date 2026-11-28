@@ -4,6 +4,7 @@ namespace App\Modules\Customers\Models;
 
 use App\Modules\Audit\Traits\Auditable;
 use App\Modules\Identity\Models\User;
+use App\Modules\Sales\Models\SaleInvoice;
 use Database\Factories\CustomerFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -88,13 +89,13 @@ class Customer extends Model
     }
 
     /**
-     * Completed sales for this customer.
-     *
-     * Wired up in Phase 3 Session 3.2 once the sale_invoices table exists.
-     * Until then the relationship is declared against a model that does not
-     * yet exist, so it is intentionally not added here — see Session 3.10 for
-     * the full purchase-history implementation.
+     * All sale invoices linked to this customer (draft + completed).
+     * Completed history is exposed via CustomerService::getPurchaseHistory().
      */
+    public function saleInvoices(): HasMany
+    {
+        return $this->hasMany(SaleInvoice::class, 'customer_id');
+    }
 
     /*
     |--------------------------------------------------------------------------

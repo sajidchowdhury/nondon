@@ -62,32 +62,45 @@
         </dl>
     </div>
 
-    {{-- Purchase history (placeholder — populated in Session 3.10) --}}
+    {{-- Purchase history (Session 3.10 — completed sales only; returns history is Phase 5) --}}
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
         <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ __('Purchase History') }}</h3>
         @if($history->isEmpty())
-        <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Purchase history will appear here once the Sales module is built (Session 3.2).') }}</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No completed purchases yet. This customer has not made any sale.') }}</p>
         @else
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Invoice') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Date') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Total') }}</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Invoice') }}</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Date') }}</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Branch') }}</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Salesperson') }}</th>
+                        <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Items') }}</th>
+                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Total') }}</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Payment') }}</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                     @foreach($history as $invoice)
-                    <tr>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ $invoice->invoice_number ?? $invoice->id }}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ $invoice->completed_at ?? $invoice->created_at }}</td>
-                        <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ $invoice->total_amount ?? '—' }}</td>
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
+                        <td class="px-4 py-3 text-sm font-mono text-gray-900 dark:text-white">
+                            <a href="{{ route('pos.print-receipt', $invoice) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ $invoice->invoice_number }}</a>
+                        </td>
+                        <td class="px-4 py-3 text-sm text-gray-900 dark:text-white">{{ $invoice->completed_at?->format('Y-m-d H:i') }}</td>
+                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{{ $invoice->branch?->code }}</td>
+                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{{ $invoice->salesperson?->full_name ?? $invoice->salesperson?->username ?? __('N/A') }}</td>
+                        <td class="px-4 py-3 text-sm text-center text-gray-900 dark:text-white">{{ $invoice->items->count() }}</td>
+                        <td class="px-4 py-3 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $invoice->total_amount, 2) }}</td>
+                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
+                            {{ $invoice->payments->pluck('payment_method')->implode(', ') ?: __('—') }}
+                        </td>
                     </tr>
                     @endforeach
                 </tbody>
             </table>
         </div>
+        <p class="mt-3 text-xs text-gray-400 dark:text-gray-500">{{ __('Completed sales only. Return history appears with the Returns module (Phase 5).') }}</p>
         @endif
     </div>
 </div>

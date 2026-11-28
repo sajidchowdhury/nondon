@@ -54,8 +54,13 @@ class CustomerList extends Component
             'include_merged' => $this->includeMerged,
         ], $viewer);
 
+        // Admin-only: possible duplicates for the WF-25 merge workflow
+        // (same normalized name + same 5-digit phone prefix heuristic).
+        $suggestions = $customerService->getPossibleDuplicates($viewer);
+
         return view('livewire.customers.list', [
             'customers' => $customers,
+            'suggestions' => $suggestions,
         ])->layout('layouts.app');
     }
 }

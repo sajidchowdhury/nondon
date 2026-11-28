@@ -13,6 +13,19 @@ class CustomerView extends Component
 
     public function mount(Customer $customer, CustomerService $customerService): void
     {
+        // A merged (inactive duplicate) customer redirects to the primary it
+        // was merged into, with a banner (WF-25, Session 3.10).
+        if ($customer->isMerged() && $customer->merged_into_id) {
+            session()->flash('info', __(
+                'This customer record was merged into :primary.',
+                ['primary' => $customer->mergedInto?->display_name ?? '#'.$customer->merged_into_id],
+            ));
+
+            $this->redirect(route('customers.show', $customer->merged_into_id), navigate: true);
+
+            return;
+        }
+
         $this->authorize('view', $customer);
 
         /** @var User $viewer */
@@ -26,8 +39,6 @@ class CustomerView extends Component
         /** @var User $viewer */
         $viewer = auth()->user();
 
-        // Purchase history is a stub in 3.1 (returns empty); fully wired in
-        // Session 3.10 once sale_invoices exist.
         $history = $customerService->getPurchaseHistory($this->customer, $viewer);
 
         return view('livewire.customers.view', [

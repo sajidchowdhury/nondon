@@ -2,8 +2,10 @@
 
 namespace App\Modules\Customers\Services;
 
+use App\Modules\Audit\Events\AuditableEvent;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Identity\Models\User;
+use App\Modules\Sales\Models\SaleInvoice;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -246,15 +248,166 @@ class CustomerService
     /**
      * Purchase history for a customer.
      *
-     * STUB (Phase 3 Session 3.1): returns an empty collection. Fully
-     * implemented in Session 3.10 once the sale_invoices table exists and the
-     * Customer → sale_invoices relationship is wired up. Kept here so the
-     * CustomerView component can call it now and render a placeholder.
+     * Returns the customer's COMPLETED sale invoices with items (garment,
+     * product, final_price) and payment rows, newest first. Single-record
+     * lookup is allowed on any date (ADR-018) — the today-only rule applies
+     * to aggregate customer reports, not a single customer's history.
+     *
+     * Returns re-linking (return invoices) is Phase 5 — completed sales only.
+     *
+     * @throws AuthorizationException if the viewer may not see this customer
      */
     public function getPurchaseHistory(Customer $customer, User $viewer): Collection
     {
-        // @todo Phase 3.10 — join to sale_invoices once Sales module lands.
-        return new Collection;
+        if (! $viewer->can('view', $customer)) {
+            throw new AuthorizationException(__('You do not have permission to view this customer.'));
+        }
+
+        return SaleInvoice::with([
+            'items.product:id,code,name',
+            'items.productSize:id,size_label',
+            'branch:id,code,name',
+            'salesperson:id,username,full_name',
+            'payments',
+        ])
+            ->completed()
+            ->forCustomer($customer->id)
+            ->orderByDesc('completed_at')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    /**
+     * Merge a duplicate customer into a primary (WF-25).
+     *
+     * Admin-only. Within a single DB transaction:
+     *  - all sale_invoices.customer_id move from the duplicate to the primary
+     *    (return/online-order re-linking is deferred to Phase 5/4),
+     *  - the duplicate is marked inactive with merged_into_id = primary,
+     *  - an audit entry records which invoices moved.
+     *
+     * After the merge, POS findOrCreateByPhone() resolves the duplicate's
+     * phone to the primary, and the duplicate's view redirects to the primary.
+     *
+     * @throws AuthorizationException if the actor is not admin / lacks customer.merge
+     * @throws ValidationException on invalid merge configuration
+     */
+    public function merge(Customer $primary, Customer $duplicate, User $actor): Customer
+    {
+        if (! $actor->can('merge', Customer::class)) {
+            throw new AuthorizationException(__('Only Main Branch Admin can merge customers.'));
+        }
+
+        if ($primary->id === $duplicate->id) {
+            throw ValidationException::withMessages([
+                'duplicate' => __('A customer cannot be merged into itself.'),
+            ]);
+        }
+
+        if ($duplicate->isMerged()) {
+            throw ValidationException::withMessages([
+                'duplicate' => __('This customer has already been merged.'),
+            ]);
+        }
+
+        if (! $primary->is_active) {
+            throw ValidationException::withMessages([
+                'primary' => __('The primary customer must be active.'),
+            ]);
+        }
+
+        return DB::transaction(function () use ($primary, $duplicate) {
+            // Which invoices move (for the audit record)?
+            $movedInvoiceIds = SaleInvoice::query()
+                ->where('customer_id', $duplicate->id)
+                ->pluck('id')
+                ->all();
+
+            // Re-link the duplicate's sale invoices to the primary.
+            if ($movedInvoiceIds !== []) {
+                SaleInvoice::whereIn('id', $movedInvoiceIds)
+                    ->update(['customer_id' => $primary->id]);
+            }
+
+            // Mark the duplicate inactive and point it at the primary.
+            $duplicate->update([
+                'is_active' => false,
+                'merged_into_id' => $primary->id,
+            ]);
+
+            event(new AuditableEvent('customer.merge', [
+                'category' => 'customers',
+                'reference_type' => 'customer',
+                'reference_id' => $primary->id,
+                'previous_values' => [
+                    'duplicate_id' => $duplicate->id,
+                    'duplicate_phone' => $duplicate->phone,
+                    'moved_invoice_ids' => $movedInvoiceIds,
+                    'moved_invoice_count' => count($movedInvoiceIds),
+                ],
+                'new_values' => [
+                    'primary_id' => $primary->id,
+                    'primary_phone' => $primary->phone,
+                    'duplicate_is_active' => false,
+                    'duplicate_merged_into_id' => $primary->id,
+                ],
+                'reason' => null,
+            ]));
+
+            return $primary->fresh();
+        });
+    }
+
+    /**
+     * Suggest possible duplicate customers for the admin merge workflow.
+     *
+     * Simple heuristic (full fuzzy matching is out of scope, doc 14 §3.10):
+     * pairs of active customers sharing the same normalized name whose
+     * phones share the same 5-digit local prefix (e.g. both "01712…").
+     *
+     * @return array<int, array{primary: Customer, duplicate: Customer}>
+     */
+    public function getPossibleDuplicates(User $viewer, int $limit = 500): array
+    {
+        if (! $viewer->can('merge', Customer::class)) {
+            return [];
+        }
+
+        $customers = Customer::query()->active()->orderBy('id')->limit($limit)->get();
+
+        // Group by normalized name (non-empty only).
+        $byName = $customers
+            ->filter(fn (Customer $c) => filled($c->name))
+            ->groupBy(fn (Customer $c) => mb_strtolower(trim($c->name)));
+
+        $suggestions = [];
+
+        foreach ($byName as $group) {
+            if ($group->count() < 2) {
+                continue;
+            }
+
+            // Within the same name, flag pairs sharing a phone prefix.
+            $byPrefix = $group->groupBy(fn (Customer $c) => substr($c->phone, 0, 5));
+
+            foreach ($byPrefix as $prefixGroup) {
+                if ($prefixGroup->count() < 2) {
+                    continue;
+                }
+
+                // Oldest record becomes the suggested primary.
+                $ordered = $prefixGroup->sortBy('id')->values();
+
+                for ($i = 1; $i < $ordered->count(); $i++) {
+                    $suggestions[] = [
+                        'primary' => $ordered[0],
+                        'duplicate' => $ordered[$i],
+                    ];
+                }
+            }
+        }
+
+        return $suggestions;
     }
 
     /*
