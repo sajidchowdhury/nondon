@@ -3,6 +3,7 @@
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferCreate;
+use App\Modules\Transfers\Http\Livewire\Transfers\TransferList;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferView;
 use App\Modules\Transfers\Models\TransferRequest;
 use App\Modules\Transfers\Services\TransferService;
@@ -68,6 +69,96 @@ describe('transfer list', function () {
         $response = $this->actingAs($b1Sup)->get(route('transfers.index'));
         $response->assertStatus(200);
         $response->assertSee($request->request_number);
+    });
+
+    it('admin can filter transfer history by an arbitrary date range (3.12.8)', function () {
+        $main = Branch::where('code', 'M')->first();
+        $b1 = Branch::where('code', 'B1')->first();
+        $mainSup = supervisor($main);
+
+        [$product] = productWithPrice(1000, 500);
+        $g = availableGarmentAtBranch($main, $product);
+        $request = app(TransferService::class)->createRequest($mainSup, $main, $b1, [$g->id]);
+
+        // Backdate the request so it is NOT in today's activity window.
+        TransferRequest::whereKey($request->id)->update(['requested_at' => now()->subDays(5)]);
+
+        $admin = adminUser();
+
+        // A range covering the backdated transfer finds it.
+        $response = $this->actingAs($admin)->get(route('transfers.index'), [
+            'dateFrom' => now()->subDays(6)->toDateString(),
+            'dateTo' => now()->subDays(4)->toDateString(),
+        ]);
+        // (HTTP query params are not the Livewire path — the component binds
+        // via wire:model; assert through the component below instead.)
+
+        $component = Livewire::actingAs($admin)
+            ->withQueryParams([])
+            ->test(TransferList::class)
+            ->set('dateFrom', now()->subDays(6)->toDateString())
+            ->set('dateTo', now()->subDays(4)->toDateString());
+
+        expect($component->viewData('transfers')->getCollection()->pluck('id'))->toContain($request->id);
+
+        // A range that excludes the backdated transfer hides it.
+        $component->set('dateFrom', now()->subDay()->toDateString())
+            ->set('dateTo', now()->toDateString());
+
+        expect($component->viewData('transfers')->getCollection()->pluck('id'))->not->toContain($request->id);
+
+        // Clearing the filters restores the full history for the admin.
+        $component->call('clearFilters');
+        expect($component->get('dateFrom'))->toBe('')
+            ->and($component->viewData('transfers')->getCollection()->pluck('id'))->toContain($request->id);
+    });
+
+    it('non-admin transfer history is pinned to today — server ignores crafted date values (ADR-018, 3.12.8)', function () {
+        $main = Branch::where('code', 'M')->first();
+        $b1 = Branch::where('code', 'B1')->first();
+        $mainSup = supervisor($main);
+
+        [$product] = productWithPrice(1000, 500);
+
+        // Today's transfer — visible to the branch supervisor.
+        $gToday = availableGarmentAtBranch($main, $product);
+        $todayRequest = app(TransferService::class)->createRequest($mainSup, $main, $b1, [$gToday->id]);
+
+        // A 5-day-old transfer — NOT part of today's activity.
+        $gOld = availableGarmentAtBranch($main, $product);
+        $oldRequest = app(TransferService::class)->createRequest($mainSup, $main, $b1, [$gOld->id]);
+        TransferRequest::whereKey($oldRequest->id)->update(['requested_at' => now()->subDays(5)]);
+
+        $component = Livewire::actingAs($mainSup)
+            ->test(TransferList::class);
+
+        // Mount pins the window to today.
+        expect($component->get('dateFrom'))->toBe(now()->toDateString())
+            ->and($component->get('dateTo'))->toBe(now()->toDateString());
+
+        // Even a crafted (stale-widened) update is ignored by the server.
+        $component->set('dateFrom', now()->subDays(30)->toDateString())
+            ->set('dateTo', now()->subDays(2)->toDateString());
+
+        $visibleIds = $component->viewData('transfers')->getCollection()->pluck('id');
+        expect($visibleIds)->toContain($todayRequest->id)
+            ->and($visibleIds)->not->toContain($oldRequest->id);
+    });
+
+    it('non-admin date inputs are rendered disabled with the today-only hint (3.12.8)', function () {
+        $main = Branch::where('code', 'M')->first();
+        $supervisor = supervisor($main);
+
+        $response = $this->actingAs($supervisor)->get(route('transfers.index'));
+
+        $response->assertStatus(200);
+        $html = $response->getContent();
+        expect($html)->toContain('disabled')
+            ->and($html)->toContain('Date-range history is admin-only');
+
+        // The admin does NOT get disabled inputs.
+        $adminHtml = $this->actingAs(adminUser())->get(route('transfers.index'))->getContent();
+        expect($adminHtml)->not->toContain('Date-range history is admin-only');
     });
 
     it('redirects a guest to login', function () {

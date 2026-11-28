@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerMerge;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Services\CustomerService;
@@ -201,6 +202,45 @@ describe('duplicate merge', function () {
             'reference_type' => 'customer',
             'reference_id' => $primary->id,
         ]);
+    });
+
+    it('the customer.merge audit payload records the moved invoice ids, the duplicate and the primary (3.12.5)', function () {
+        $admin = adminUser();
+        $branch = Branch::where('code', 'B1')->first();
+
+        $primary = Customer::factory()->walkIn()->create(['phone' => '01712000010', 'name' => 'Payload Primary']);
+        $duplicate = Customer::factory()->walkIn()->create(['phone' => '01712000090', 'name' => 'Payload Dup']);
+
+        $movedA = completeSaleFor($duplicate, $branch, 1000);
+        $movedB = completeSaleFor($duplicate, $branch, 500);
+        $primarysOwn = completeSaleFor($primary, $branch, 300); // already the primary's — never listed as moved
+
+        app(CustomerService::class)->merge($primary, $duplicate, $admin);
+
+        $audit = AuditLog::where('action', 'customer.merge')
+            ->where('reference_type', 'customer')
+            ->where('reference_id', $primary->id)
+            ->latest('id')->first();
+
+        expect($audit)->not->toBeNull()
+            ->and($audit->user_id)->toBe($admin->id)
+            ->and($audit->category)->toBe('customers');
+
+        $previous = $audit->previous_values;
+        $new = $audit->new_values;
+
+        // previous_values: which duplicate, its phone, exactly which invoices moved.
+        expect($previous['duplicate_id'])->toBe($duplicate->id)
+            ->and($previous['duplicate_phone'])->toBe($duplicate->phone)
+            ->and($previous['moved_invoice_ids'])->toBe([$movedA->id, $movedB->id])
+            ->and($previous['moved_invoice_count'])->toBe(2)
+            ->and($previous['moved_invoice_ids'])->not->toContain($primarysOwn->id);
+
+        // new_values: the merge target and the duplicate's inactive state.
+        expect($new['primary_id'])->toBe($primary->id)
+            ->and($new['primary_phone'])->toBe($primary->phone)
+            ->and($new['duplicate_is_active'])->toBeFalse()
+            ->and($new['duplicate_merged_into_id'])->toBe($primary->id);
     });
 
     it('after merge the duplicate sales appear under the primary history', function () {

@@ -6,6 +6,7 @@ use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Services\CustomerService;
 use App\Modules\Inventory\Http\Livewire\Stock\CrossBranchStockBrowser;
 use App\Modules\Inventory\Models\Garment;
+use App\Modules\Inventory\Models\GarmentCurrentStock;
 use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\FiscalYear;
@@ -782,7 +783,7 @@ describe('sensitive data access is audit-logged', function () {
 */
 
 describe('audit completeness — all Phase 3 actions', function () {
-    it('every Phase 3 action writes an audit row with the correct category', function () {
+    it('every Phase 3 action writes an audit row with the correct category, actor and movement types', function () {
         $main = Branch::where('code', 'M')->first();
         $b1 = Branch::where('code', 'B1')->first();
         $admin = adminUser();
@@ -793,6 +794,10 @@ describe('audit completeness — all Phase 3 actions', function () {
         // customer.create
         auth()->login($salesperson);
         $customer = app(CustomerService::class)->create(['phone' => '01747700001', 'name' => 'Audit Flow'], $salesperson);
+
+        // customer.update (Auditable model trait — changed values recorded)
+        auth()->login($admin);
+        app(CustomerService::class)->update($customer, ['name' => 'Audit Flow Updated'], $admin);
 
         // sale.complete
         [$product] = productWithPrice(1000, 500);
@@ -808,18 +813,38 @@ describe('audit completeness — all Phase 3 actions', function () {
         // inventory.movement (sale)
         $this->assertDatabaseHas('audit_logs', ['action' => 'inventory.movement', 'category' => 'inventory']);
 
-        // transfer.request → reject (covers transfer.request + transfer.reject)
+        // transfer.request → reject (covers transfer.request + transfer.reject
+        // + the reservation / reservation_release movement audits)
         auth()->login($supervisor);
         $garment2 = availableGarmentAtBranch($main, $product);
         $request = app(TransferService::class)->createRequest($supervisor, $main, $b1, [$garment2->id]);
         app(TransferService::class)->reject($request, $supervisor, 'Not needed');
 
-        // transfer.request → approve → dispatch (on a fresh garment)
+        // transfer.request → approve → dispatch → receive (full lifecycle)
         $garment3 = availableGarmentAtBranch($main, $product);
         $request2 = app(TransferService::class)->createRequest($supervisor, $main, $b1, [$garment3->id]);
         app(TransferService::class)->approve($request2, $supervisor);
         app(TransferService::class)->dispatch($request2, $supervisor);
         app(TransferService::class)->receive($request2->fresh(), supervisor($b1), [$garment3->id]);
+
+        // transfer.cancel (requester cancels their own request)
+        $garment4 = availableGarmentAtBranch($main, $product);
+        $request3 = app(TransferService::class)->createRequest($supervisor, $main, $b1, [$garment4->id]);
+        app(TransferService::class)->cancel($request3, $supervisor, 'Cancel audit flow');
+
+        // shortage receive → missing_report movement audit
+        $shortageGarments = [
+            availableGarmentAtBranch($main, $product),
+            availableGarmentAtBranch($main, $product),
+        ];
+        $request4 = app(TransferService::class)->createRequest(
+            $supervisor, $main, $b1, collect($shortageGarments)->pluck('id')->all(),
+        );
+        app(TransferService::class)->approve($request4, $supervisor);
+        app(TransferService::class)->dispatch($request4, $supervisor);
+        app(TransferService::class)->receive(
+            $request4->fresh(), supervisor($b1), [$shortageGarments[0]->id], 'one lost in transit',
+        );
 
         // customer.merge
         auth()->login($admin);
@@ -830,7 +855,7 @@ describe('audit completeness — all Phase 3 actions', function () {
         // Assert each audited action with its inferred category
         $expected = [
             'customer.create' => 'customers',
-            'customer.update' => null, // not exercised here — see CustomerManagementTest
+            'customer.update' => 'customers',
             'sale.complete' => 'sales',
             'inventory.movement' => 'inventory',
             'transfer.request' => 'transfers',
@@ -838,17 +863,139 @@ describe('audit completeness — all Phase 3 actions', function () {
             'transfer.reject' => 'transfers',
             'transfer.dispatch' => 'transfers',
             'transfer.receive' => 'transfers',
+            'transfer.cancel' => 'transfers',
             'customer.merge' => 'customers',
         ];
 
         foreach ($expected as $action => $category) {
-            if ($category === null) {
-                continue;
-            }
-
             $exists = AuditLog::where('action', $action)->where('category', $category)->exists();
             expect($exists)->toBeTrue("Expected an audit row for {$action} ({$category})");
         }
+
+        // Actor attribution on the actions that carry a distinct actor.
+        expect(AuditLog::where('action', 'sale.complete')->where('user_id', $salesperson->id)->exists())->toBeTrue()
+            ->and(AuditLog::where('action', 'customer.update')->where('user_id', $admin->id)->exists())->toBeTrue()
+            ->and(AuditLog::where('action', 'transfer.cancel')->where('user_id', $supervisor->id)->exists())->toBeTrue();
+
+        // Every inventory movement TYPE in the Phase 3 flows was audited:
+        // sale, reservation, reservation_release, transfer_dispatch,
+        // transfer_receive, missing_report.
+        $movementTypes = AuditLog::where('action', 'inventory.movement')
+            ->get()
+            ->pluck('new_values.movement_type')
+            ->filter()
+            ->unique()
+            ->values();
+
+        foreach ([
+            'sale',
+            'reservation',
+            'reservation_release',
+            'transfer_dispatch',
+            'transfer_receive',
+            'missing_report',
+        ] as $type) {
+            expect($movementTypes)->toContain($type);
+        }
+
+        // customer.update records the changed field in before/after values.
+        $updateAudit = AuditLog::where('action', 'customer.update')
+            ->where('reference_type', 'customer')
+            ->where('reference_id', $customer->id)
+            ->latest('id')->first();
+        expect($updateAudit)->not->toBeNull()
+            ->and($updateAudit->previous_values['name'] ?? null)->toBe('Audit Flow')
+            ->and($updateAudit->new_values['name'] ?? null)->toBe('Audit Flow Updated');
+    });
+
+    it('a rolled-back transaction writes no audit rows (audit is atomic with the business write)', function () {
+        $main = Branch::where('code', 'M')->first();
+        $b1 = Branch::where('code', 'B1')->first();
+        $supervisor = supervisor($main);
+        auth()->login($supervisor);
+        AuditLog::query()->delete();
+
+        // 1. Below-minimum sale → rolled back → no sale.complete audit and
+        //    no inventory.movement audit for that garment.
+        [$product] = productWithPrice(1000, 900);
+        $garment = availableGarmentAtBranch($main, $product);
+
+        $salesperson = salesperson($main);
+        auth()->login($salesperson);
+        expect(fn () => app(SaleService::class)->complete($salesperson, $main, [
+            'sale_type' => 'retail',
+            'items' => [['garment_id' => $garment->id, 'discount' => 200]],
+            'payments' => [['method' => 'cash', 'amount' => 800]],
+        ]))->toThrow(BelowMinimumPriceException::class);
+
+        expect(AuditLog::where('action', 'sale.complete')->exists())->toBeFalse()
+            ->and(AuditLog::where('action', 'inventory.movement')
+                ->where('reference_type', 'garment')
+                ->where('reference_id', $garment->id)->exists())->toBeFalse();
+
+        // 2. Receiving a non-dispatched transfer → rolled back → no
+        //    transfer.receive audit. The DESTINATION supervisor is authorized
+        //    (policy passes) so the STATUS guard is what rejects the attempt.
+        auth()->login($supervisor);
+        $garment2 = availableGarmentAtBranch($main, $product);
+        $request = app(TransferService::class)->createRequest($supervisor, $main, $b1, [$garment2->id]);
+
+        expect(fn () => app(TransferService::class)->receive($request, supervisor($b1), [$garment2->id]))
+            ->toThrow(ValidationException::class);
+
+        expect(AuditLog::where('action', 'transfer.receive')
+            ->where('reference_type', 'transfer_request')
+            ->where('reference_id', $request->id)->exists())->toBeFalse();
+
+        // 3. A receive that fails MID-TRANSACTION: the dispatched garment
+        //    was sold by a concurrent committed sale after dispatch (the
+        //    realistic race). The receive rejects it inside the lock, the
+        //    whole transaction rolls back — the garment keeps sold, the
+        //    request stays dispatched, and NO receive audit is written.
+        $garment3 = availableGarmentAtBranch($main, $product);
+        $request2 = app(TransferService::class)->createRequest($supervisor, $main, $b1, [$garment3->id]);
+        app(TransferService::class)->approve($request2, $supervisor);
+        app(TransferService::class)->dispatch($request2, $supervisor);
+
+        $garment3->update(['current_status' => Garment::STATUS_SOLD]);
+        GarmentCurrentStock::where('garment_id', $garment3->id)->update(['current_status' => Garment::STATUS_SOLD]);
+
+        expect(fn () => app(TransferService::class)->receive($request2->fresh(), supervisor($b1), [$garment3->id]))
+            ->toThrow(ValidationException::class);
+
+        // Rolled back: no transfer.receive audit, garment NOT left available.
+        expect(AuditLog::where('action', 'transfer.receive')->exists())->toBeFalse()
+            ->and($garment3->fresh()->current_status)->toBe(Garment::STATUS_SOLD)
+            ->and($request2->fresh()->status)->toBe(TransferRequest::STATUS_DISPATCHED);
+    });
+
+    it('the transfer.cancel audit row is complete, correctly attributed and not duplicated', function () {
+        $main = Branch::where('code', 'M')->first();
+        $b1 = Branch::where('code', 'B1')->first();
+        $supervisor = supervisor($main);
+        auth()->login($supervisor);
+        AuditLog::query()->delete();
+
+        [$product] = productWithPrice(1000, 500);
+        $garment = availableGarmentAtBranch($main, $product);
+        $request = app(TransferService::class)->createRequest($supervisor, $main, $b1, [$garment->id]);
+        app(TransferService::class)->cancel($request, $supervisor, 'Customer changed mind');
+
+        $rows = AuditLog::where('action', 'transfer.cancel')
+            ->where('reference_type', 'transfer_request')
+            ->where('reference_id', $request->id)
+            ->get();
+
+        // Exactly one cancel audit entry — no duplicates.
+        expect($rows->count())->toBe(1);
+
+        $audit = $rows->first();
+        expect($audit->category)->toBe('transfers')
+            ->and($audit->user_id)->toBe($supervisor->id)
+            ->and($audit->reason)->toBe('Customer changed mind')
+            ->and($audit->performed_at)->not->toBeNull()
+            ->and($audit->performed_at->greaterThan(now()->subMinute()))->toBeTrue()
+            ->and($audit->new_values['request_number'] ?? null)->toBe($request->request_number);
     });
 });
 

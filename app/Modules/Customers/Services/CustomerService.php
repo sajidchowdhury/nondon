@@ -316,7 +316,7 @@ class CustomerService
             ]);
         }
 
-        return DB::transaction(function () use ($primary, $duplicate) {
+        return DB::transaction(function () use ($primary, $duplicate, $actor) {
             // Which invoices move (for the audit record)?
             $movedInvoiceIds = SaleInvoice::query()
                 ->where('customer_id', $duplicate->id)
@@ -339,6 +339,10 @@ class CustomerService
                 'category' => 'customers',
                 'reference_type' => 'customer',
                 'reference_id' => $primary->id,
+                // The actor is passed explicitly (Session 3.12.5): the audit
+                // must record WHO performed the merge, not whoever happens
+                // to hold the current session.
+                'user_id' => $actor->id,
                 'previous_values' => [
                     'duplicate_id' => $duplicate->id,
                     'duplicate_phone' => $duplicate->phone,

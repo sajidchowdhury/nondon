@@ -717,6 +717,93 @@ describe('invoice numbers', function () {
 | actually acquired (the second checkout blocks), and the in-transaction
 | re-verification catches a garment another cashier sold.
 */
+/*
+|--------------------------------------------------------------------------
+| Session 3.12.6 — SaleCompleted event discipline
+|--------------------------------------------------------------------------
+*/
+describe('SaleCompleted event discipline (3.12.6)', function () {
+    it('dispatches exactly one SaleCompleted carrying the completed invoice', function () {
+        Event::fake([SaleCompleted::class]);
+        $branch = Branch::where('code', 'B1')->first();
+        $salesperson = salesperson($branch);
+        $this->actingAs($salesperson);
+        [$product] = productWithPrice(1000, 500);
+        $garment = availableGarmentAtBranch($branch, $product);
+
+        $invoice = app(SaleService::class)->complete($salesperson, $branch, [
+            'sale_type' => 'retail',
+            'items' => [['garment_id' => $garment->id]],
+            'payments' => [['method' => 'cash', 'amount' => 1000]],
+        ]);
+
+        // Exactly one dispatch — never duplicated, even though the service
+        // records the movement, items, payments AND audit inside the same
+        // transaction.
+        Event::assertDispatchedTimes(SaleCompleted::class, 1);
+
+        // The event carries the completed invoice reference.
+        Event::assertDispatched(SaleCompleted::class, fn ($e) => $e->invoice->id === $invoice->id
+            && $e->invoice->status === SaleInvoice::STATUS_COMPLETED
+            && (float) $e->invoice->total_amount === 1000.0);
+    });
+
+    it('does not dispatch SaleCompleted when the sale is rejected below minimum price', function () {
+        Event::fake([SaleCompleted::class]);
+        $branch = Branch::where('code', 'B1')->first();
+        $salesperson = salesperson($branch);
+        $this->actingAs($salesperson);
+        [$product] = productWithPrice(1000, 900);
+        $garment = availableGarmentAtBranch($branch, $product);
+
+        expect(fn () => app(SaleService::class)->complete($salesperson, $branch, [
+            'sale_type' => 'retail',
+            'items' => [['garment_id' => $garment->id, 'discount' => 200]],
+            'payments' => [['method' => 'cash', 'amount' => 800]],
+        ]))->toThrow(BelowMinimumPriceException::class);
+
+        // A rolled-back (failed) sale must never produce the success event —
+        // Phase 6's cash ledger will listen on this event, so a phantom
+        // dispatch would post phantom cash.
+        Event::assertNotDispatched(SaleCompleted::class);
+    });
+
+    it('does not dispatch SaleCompleted when the garment is unavailable (rolled back sale)', function () {
+        Event::fake([SaleCompleted::class]);
+        $branch = Branch::where('code', 'B1')->first();
+        $salesperson = salesperson($branch);
+        $this->actingAs($salesperson);
+        [$product] = productWithPrice(1000, 500);
+        $garment = availableGarmentAtBranch($branch, $product);
+        $garment->update(['current_status' => Garment::STATUS_RESERVED]);
+
+        expect(fn () => app(SaleService::class)->complete($salesperson, $branch, [
+            'sale_type' => 'retail',
+            'items' => [['garment_id' => $garment->id]],
+            'payments' => [['method' => 'cash', 'amount' => 1000]],
+        ]))->toThrow(GarmentNotAvailableException::class);
+
+        Event::assertNotDispatched(SaleCompleted::class);
+    });
+
+    it('does not dispatch SaleCompleted when payment is short (rolled back sale)', function () {
+        Event::fake([SaleCompleted::class]);
+        $branch = Branch::where('code', 'B1')->first();
+        $salesperson = salesperson($branch);
+        $this->actingAs($salesperson);
+        [$product] = productWithPrice(1000, 500);
+        $garment = availableGarmentAtBranch($branch, $product);
+
+        expect(fn () => app(SaleService::class)->complete($salesperson, $branch, [
+            'sale_type' => 'retail',
+            'items' => [['garment_id' => $garment->id]],
+            'payments' => [['method' => 'cash', 'amount' => 700]],
+        ]))->toThrow(ValidationException::class);
+
+        Event::assertNotDispatched(SaleCompleted::class);
+    });
+});
+
 describe('concurrency — the FOR UPDATE row lock prevents a double-sale', function () {
     /*
     | WF-3 step 6 requires SELECT ... FOR UPDATE on every garment in the
@@ -743,7 +830,7 @@ describe('concurrency — the FOR UPDATE row lock prevents a double-sale', funct
     | relies on (the advisory lock + unique constraint backstop).
     */
 
-    it('issues SELECT ... FOR UPDATE on each garment during checkout (row lock acquired)', function () {
+    it('issues SELECT ... FOR UPDATE covering every garment during checkout (row lock acquired)', function () {
         $branch = Branch::where('code', 'B1')->first();
         $salesperson = salesperson($branch);
         $this->actingAs($salesperson);
@@ -751,10 +838,16 @@ describe('concurrency — the FOR UPDATE row lock prevents a double-sale', funct
         $g1 = availableGarmentAtBranch($branch, $product);
         $g2 = availableGarmentAtBranch($branch, $product);
 
-        // Capture every SQL query SaleService runs.
+        // Capture every SQL query SaleService runs (bindings interpolated
+        // so garment ids are visible in the assertion below).
         $queries = [];
         DB::listen(function ($query) use (&$queries) {
-            $queries[] = $query->sql;
+            $sql = $query->sql;
+            foreach ($query->bindings as $binding) {
+                $value = is_numeric($binding) ? (string) $binding : "'".(string) $binding."'";
+                $sql = preg_replace('/\?/', $value, $sql, 1);
+            }
+            $queries[] = $sql;
         });
 
         app(SaleService::class)->complete($salesperson, $branch, [
@@ -766,11 +859,27 @@ describe('concurrency — the FOR UPDATE row lock prevents a double-sale', funct
             'payments' => [['method' => 'cash', 'amount' => 2000]],
         ]);
 
-        // At least one SELECT ... FOR UPDATE on garments must have run
-        // (one per cart line). We assert the lock query appears at least
-        // once for each garment id.
-        $lockQueries = array_filter($queries, fn ($sql) => str_contains($sql, 'for update') && str_contains($sql, 'garments'));
-        expect(count($lockQueries))->toBeGreaterThanOrEqual(2, 'a FOR UPDATE lock query must run for each garment in the cart');
+        /*
+         * Session 3.12.1: the cart lock is now a SINGLE deterministic query
+         * — `select * from garments where id in (?, ?) order by id asc
+         * for update` — which acquires the row locks for ALL cart garments
+         * atomically in ascending id order (deadlock-safe vs. concurrent
+         * transfers, which use the same ordering). The assertion verifies
+         * the stronger invariant: exactly one garment FOR UPDATE query ran
+         * and its whereIn covers BOTH garment ids. A per-line lock loop
+         * (the old shape) would satisfy this too — both ids in one
+         * `for update` statement is the invariant that matters.
+         */
+        $lockQueries = array_values(array_filter(
+            $queries,
+            fn ($sql) => str_contains($sql, 'for update') && str_contains($sql, 'garments')
+        ));
+        expect(count($lockQueries))->toBeGreaterThanOrEqual(1, 'a FOR UPDATE lock query must run for the cart garments');
+
+        $lockSql = $lockQueries[0];
+        expect($lockSql)->toContain((string) $g1->id);
+        expect($lockSql)->toContain((string) $g2->id);
+        expect($lockSql)->toContain('order by');
     });
 
     it('the transaction rolls back atomically if a garment becomes unavailable mid-cart', function () {

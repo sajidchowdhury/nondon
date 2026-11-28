@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Inventory\Http\Livewire\Stock\CrossBranchStockBrowser;
 use App\Modules\Inventory\Http\Livewire\Stock\ReservationBoard;
@@ -8,6 +9,7 @@ use App\Modules\Inventory\Models\GarmentCurrentStock;
 use App\Modules\Inventory\Services\GarmentIdentityService;
 use App\Modules\Inventory\Services\StockQueryService;
 use App\Modules\Organization\Models\Branch;
+use App\Modules\Purchasing\Models\Purchase;
 use App\Modules\Purchasing\Models\Supplier;
 use App\Modules\Transfers\Services\TransferService;
 use Database\Seeders\BranchSeeder;
@@ -226,25 +228,100 @@ describe('cross-branch browser — data', function () {
 |--------------------------------------------------------------------------
 */
 
-describe('cross-branch browser — sensitive data', function () {
-    it('never renders purchase_cost or supplier info for any role', function () {
+describe('cross-branch browser — sensitive data (3.12.7)', function () {
+    it('never renders purchase_cost or supplier info for ANY of the five roles, with a real supplier→purchase→garment chain', function () {
         $main = Branch::where('code', 'M')->first();
 
         [$product] = seedGarmentsAcrossBranches(['M' => 2], Garment::STATUS_AVAILABLE);
 
-        // A real supplier exists in the database but must never surface here.
-        Supplier::factory()->create(['name' => 'SupplierXYZ123']);
+        // A REAL commercial chain — supplier → purchase → garment — so a
+        // leak of supplier or cost data is actually detectable (the Phase 3
+        // fixture created an unlinked supplier, which could never leak).
+        $supplier = Supplier::factory()->create(['name' => 'SupplierXYZ123']);
+        $purchase = Purchase::factory()->create([
+            'supplier_id' => $supplier->id,
+        ]);
+        $planted = Garment::where('product_id', $product->id)->first();
+        $planted->update(['purchase_cost' => 777.77, 'purchase_id' => $purchase->id]);
 
-        foreach ([adminUser(), salesperson($main), supervisor($main)] as $user) {
+        // All five project roles (doc 05 §4.1): admin, branch supervisor,
+        // salesperson, online team, online supervisor.
+        $users = [
+            'main_branch_admin' => adminUser(),
+            'branch_supervisor' => supervisor($main),
+            'salesperson' => salesperson($main),
+            'online_team' => onlineTeamMember(),
+            'online_supervisor' => onlineSupervisor(),
+        ];
+
+        foreach ($users as $role => $user) {
             $response = $this->actingAs($user)->get(route('stock.cross-branch'));
 
             $response->assertOk();
             $html = $response->getContent();
 
-            expect($html)->not->toContain('777.77')
-                ->and($html)->not->toContain('purchase_cost')
-                ->and($html)->not->toContain('SupplierXYZ123');
+            expect($html)->not->toContain('777.77', "{$role} must not see purchase_cost")
+                ->and($html)->not->toContain('purchase_cost', "{$role} must not see the cost field")
+                ->and($html)->not->toContain('SupplierXYZ123', "{$role} must not see supplier data")
+                ->and($html)->not->toContain((string) $supplier->id, "{$role} must not see supplier ids");
         }
+    });
+
+    it('the aggregation QUERY itself never selects purchase_cost or supplier data (query-level guard)', function () {
+        $captured = [];
+        DB::listen(function ($query) use (&$captured) {
+            $captured[] = $query->sql;
+        });
+
+        app(CrossBranchStockBrowser::class)->aggregateRows();
+
+        $aggregateSql = implode(' ', $captured);
+        expect($aggregateSql)->not->toContain('purchase_cost')
+            ->and($aggregateSql)->not->toContain('supplier');
+    });
+
+    it('Main Branch Admin sees purchase_cost on the garment view via withPurchaseCost() (authorized positive case)', function () {
+        $main = Branch::where('code', 'M')->first();
+        [$product] = seedGarmentsAcrossBranches(['M' => 1], Garment::STATUS_AVAILABLE);
+        $garment = Garment::where('product_id', $product->id)->first();
+        $garment->update(['purchase_cost' => 777.77]);
+
+        $response = $this->actingAs(adminUser())->get(route('garments.show', $garment));
+
+        $response->assertOk();
+        // The admin's authorized view renders the cost…
+        $response->assertSee('777.77');
+        $response->assertSee('Purchase Cost');
+        // …and the access is audit-logged as sensitive-data access.
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'sensitive_data.view',
+            'reference_type' => 'garment',
+            'reference_id' => $garment->id,
+        ]);
+    });
+
+    it('non-admin roles never see purchase_cost on the garment view even at the model level', function () {
+        $main = Branch::where('code', 'M')->first();
+        [$product] = seedGarmentsAcrossBranches(['M' => 1], Garment::STATUS_AVAILABLE);
+        $garment = Garment::where('product_id', $product->id)->first();
+        $garment->update(['purchase_cost' => 777.77]);
+
+        foreach ([salesperson($main), supervisor($main)] as $user) {
+            $response = $this->actingAs($user)->get(route('garments.show', $garment));
+
+            $response->assertOk();
+            $html = $response->getContent();
+            expect($html)->not->toContain('777.77')
+                ->and($html)->not->toContain('Purchase Cost');
+
+            // Query-level: the hidden attribute stays hidden for non-admin —
+            // the serialized model has NO purchase_cost key at all.
+            $fresh = $garment->fresh();
+            expect($fresh->toArray())->not->toHaveKey('purchase_cost');
+        }
+
+        // No sensitive_data.view audit for non-admin access.
+        expect(AuditLog::where('action', 'sensitive_data.view')->exists())->toBeFalse();
     });
 
     it('salesperson sees the same aggregate rows as admin', function () {
@@ -513,5 +590,81 @@ describe('performance', function () {
             ->and($found->id)->toBe($target->id)
             // Doc 06 §1.1: POS barcode lookup < 100ms.
             ->and($elapsedMs)->toBeLessThan(100.0);
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| Session 3.12.10 — query discipline & pagination
+|--------------------------------------------------------------------------
+*/
+describe('query discipline (3.12.10)', function () {
+    it('reservation board resolves branch headers in ONE batched query — no per-branch lookups during render', function () {
+        $main = Branch::where('code', 'M')->first();
+        $b1 = Branch::where('code', 'B1')->first();
+        $b2 = Branch::where('code', 'B2')->first();
+
+        [$product] = productWithPrice(1000, 500);
+        $mainSup = supervisor($main);
+        $service = app(TransferService::class);
+
+        // Reserved garments at THREE different branches (in/out mixes).
+        $g1 = availableGarmentAtBranch($main, $product);
+        $r1 = $service->createRequest($mainSup, $main, $b1, [$g1->id]);
+        $g2 = availableGarmentAtBranch($main, $product);
+        $r2 = $service->createRequest($mainSup, $main, $b2, [$g2->id]);
+        $g3 = availableGarmentAtBranch($b1, $product);
+        $b1Sup = supervisor($b1);
+        $r3 = $service->createRequest($b1Sup, $b1, $b2, [$g3->id]);
+
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            $queries[] = $query->sql;
+        });
+
+        $this->actingAs(adminUser())->get(route('stock.reservations'))->assertOk();
+
+        // The eliminated N+1 pattern: a single-branch lookup by primary key
+        // issued once per branch group inside the Blade loop. With three
+        // branch groups the old view issued THREE such queries; the batched
+        // render issues ZERO.
+        $perBranchLookups = collect($queries)
+            ->filter(fn ($sql) => str_contains($sql, 'from "branches"') && str_contains($sql, 'where "id" = ?'))
+            ->count();
+
+        expect($perBranchLookups)->toBe(0);
+
+        // The board still renders the branch headers (correctness intact).
+        $html = $this->actingAs(adminUser())->get(route('stock.reservations'))->getContent();
+        expect($html)->toContain($r1->request_number)
+            ->and($html)->toContain($r2->request_number)
+            ->and($html)->toContain($r3->request_number);
+    });
+
+    it('cross-branch browser paginates server-side — 26 aggregate rows render 25 per page with a second page', function () {
+        // 13 products × 2 branches × 1 garment each = 26 aggregate rows
+        // (one product/size/branch row per garment) — just over one page.
+        $main = Branch::where('code', 'M')->first();
+        $b1 = Branch::where('code', 'B1')->first();
+
+        for ($i = 0; $i < 13; $i++) {
+            [$product] = productWithPrice(1000 + $i, 500);
+            Garment::factory()->available()->atBranch($main)->forProduct($product)->create();
+            Garment::factory()->available()->atBranch($b1)->forProduct($product)->create();
+        }
+
+        $component = Livewire::actingAs(adminUser())
+            ->test(CrossBranchStockBrowser::class)
+            ->set('statusFilter', 'all');
+
+        $rows = $component->viewData('rows');
+        expect($rows->total())->toBe(26)
+            ->and($rows->count())->toBe(25)
+            ->and($rows->hasPages())->toBeTrue();
+
+        // Page 2 carries the remaining row.
+        $component->call('gotoPage', 2);
+        $page2 = $component->viewData('rows');
+        expect($page2->count())->toBe(1);
     });
 });
