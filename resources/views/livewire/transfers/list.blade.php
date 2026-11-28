@@ -14,7 +14,7 @@
 
     {{-- Filters --}}
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-6">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Status') }}</label>
                 <select wire:model.live="statusFilter" class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
@@ -32,9 +32,24 @@
                     <option value="outgoing">{{ __('Outgoing') }}</option>
                 </select>
             </div>
+            <div>
+                <label for="tl-date-from" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Requested from') }}</label>
+                <input id="tl-date-from" type="date" wire:model.live="dateFrom" value="{{ $dateFrom }}"
+                    @if($dateFilterLocked) disabled title="{{ __('Branch activity history is limited to today (admin-only range).') }}" @endif
+                    class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white {{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
+            </div>
+            <div>
+                <label for="tl-date-to" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Requested to') }}</label>
+                <input id="tl-date-to" type="date" wire:model.live="dateTo" value="{{ $dateTo }}"
+                    @if($dateFilterLocked) disabled title="{{ __('Branch activity history is limited to today (admin-only range).') }}" @endif
+                    class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white {{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
+            </div>
         </div>
-        @if($statusFilter || $directionFilter)
+        @if($statusFilter || $directionFilter || ($dateFrom && $dateTo && !$dateFilterLocked))
         <div class="mt-3"><button wire:click="clearFilters" class="text-sm text-gray-500 hover:text-gray-700">{{ __('Clear filters') }}</button></div>
+        @endif
+        @if($dateFilterLocked)
+        <p class="mt-3 text-xs text-gray-400 dark:text-gray-500">{{ __('Showing today transfer activity for your branch. Date-range history is admin-only (ADR-018).') }}</p>
         @endif
     </div>
 
