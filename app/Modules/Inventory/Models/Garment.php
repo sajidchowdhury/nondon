@@ -12,6 +12,7 @@ use Database\Factories\GarmentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Garment extends Model
 {
@@ -153,6 +154,15 @@ class Garment extends Model
     public function currentBranch(): BelongsTo
     {
         return $this->belongsTo(Branch::class, 'current_branch_id');
+    }
+
+    /**
+     * The current stock projection row for this garment.
+     * Holds the reservation reference (transfer_request / online_order).
+     */
+    public function currentStock(): HasOne
+    {
+        return $this->hasOne(GarmentCurrentStock::class, 'garment_id');
     }
 
     public function currentLocation(): BelongsTo

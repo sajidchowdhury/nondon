@@ -1,7 +1,21 @@
 <div>
-    <div class="mb-6">
-        <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Reservation Board') }}</h1>
-        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('Currently reserved garments across all branches. Reservations are released manually — no automatic expiry.') }}</p>
+    <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Reservation Board') }}</h1>
+            <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('Currently reserved garments across all branches. Reservations are released manually — no automatic expiry.') }}</p>
+        </div>
+        <div class="w-full sm:w-56">
+            <label for="rb-ref-filter" class="sr-only">{{ __('Filter by reservation source') }}</label>
+            <select
+                id="rb-ref-filter"
+                wire:model.live="referenceFilter"
+                class="w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm"
+            >
+                <option value="all">{{ __('All reservation sources') }}</option>
+                <option value="transfer_request">{{ __('Transfer requests') }}</option>
+                <option value="online_order">{{ __('Online orders') }}</option>
+            </select>
+        </div>
     </div>
 
     @if($reservations->isNotEmpty())
@@ -34,16 +48,39 @@
                         <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">{{ __('Serial') }}</th>
                         <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">{{ __('Product') }}</th>
                         <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">{{ __('Size') }}</th>
+                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">{{ __('Reserved For') }}</th>
+                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">{{ __('Route') }}</th>
                         <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">{{ __('Actions') }}</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                     @foreach($garments as $garment)
+                    @php
+                        $ref = $garment->currentStock;
+                        $refLabel = __('—');
+                        $routeLabel = __('—');
+                        $transfer = null;
+                        if ($ref?->reservation_reference_type === 'transfer_request') {
+                            $transfer = $transferRequests->get($ref->reservation_reference_id);
+                            $refLabel = $transfer?->request_number ?? '#'.$ref->reservation_reference_id;
+                            if ($transfer) {
+                                $routeLabel = ($transfer->fromBranch?->code ?? '?').' → '.($transfer->toBranch?->code ?? '?');
+                            }
+                        } elseif ($ref?->reservation_reference_type === 'online_order') {
+                            $refLabel = __('Order').' #'.$ref->reservation_reference_id;
+                        }
+                    @endphp
                     <tr>
                         <td class="px-3 py-2 font-mono text-gray-900 dark:text-white">{{ $garment->barcode }}</td>
                         <td class="px-3 py-2 font-mono text-gray-500 dark:text-gray-400">{{ $garment->fiscal_year_serial }}</td>
                         <td class="px-3 py-2 text-gray-900 dark:text-white">{{ $garment->product?->name }}</td>
                         <td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ $garment->productSize?->size_label ?? __('N/A') }}</td>
+                        <td class="px-3 py-2">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 font-mono">
+                                {{ $refLabel }}
+                            </span>
+                        </td>
+                        <td class="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">{{ $routeLabel }}</td>
                         <td class="px-3 py-2 text-right">
                             <a href="{{ route('garments.history', $garment) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900 text-xs">{{ __('History') }}</a>
                         </td>

@@ -24,6 +24,7 @@ use App\Modules\Identity\Services\AuthService;
 use App\Modules\Inventory\Http\Livewire\Garments\GarmentList;
 use App\Modules\Inventory\Http\Livewire\Garments\GarmentLookup;
 use App\Modules\Inventory\Http\Livewire\Garments\GarmentView;
+use App\Modules\Inventory\Http\Livewire\Stock\CrossBranchStockBrowser;
 use App\Modules\Inventory\Http\Livewire\Stock\GarmentHistory;
 use App\Modules\Inventory\Http\Livewire\Stock\ReservationBoard;
 use App\Modules\Inventory\Http\Livewire\Stock\StockAvailability;
@@ -174,11 +175,12 @@ Route::middleware('auth')->group(function () {
         Route::get('/{garment}', GarmentView::class)->name('show');
     });
 
-    // Stock visibility routes (Session 1.11)
+    // Stock visibility routes (Session 1.11 + 3.9)
     Route::prefix('stock')->name('stock.')->group(function () {
         Route::get('/', StockAvailability::class)->name('availability');
         Route::get('/overview', StockOverview::class)->name('overview');
         Route::get('/reservations', ReservationBoard::class)->name('reservations');
+        Route::get('/cross-branch', CrossBranchStockBrowser::class)->name('cross-branch');
     });
 
     // Audit Log routes (Session 1.12)
