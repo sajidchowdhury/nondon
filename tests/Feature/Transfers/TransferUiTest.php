@@ -391,14 +391,35 @@ describe('dispatch note', function () {
 |--------------------------------------------------------------------------
 */
 describe('online supervisor', function () {
-    it('can create a request TO the online channel', function () {
+    it('can create a request FROM the online channel (own branch scope)', function () {
         $main = Branch::where('code', 'M')->first();
         $online = Branch::where('code', 'ONLINE')->first();
         $onlineSup = onlineSupervisor();
-        // The online supervisor needs transfer.request.create to create
-        // transfers sourcing stock to the online channel. Grant it for this
-        // test (the RolePermissionSeeder will be updated when the online
-        // orders module lands in Phase 4).
+        // The online supervisor needs transfer.request.create to move stock
+        // out of the online channel. Grant it for this test (the
+        // RolePermissionSeeder will be updated when the online orders module
+        // lands in Phase 4).
+        $onlineSup->givePermissionTo('transfer.request.create');
+
+        [$product] = productWithPrice(1000, 500);
+        $g = availableGarmentAtBranch($online, $product);
+
+        Livewire::actingAs($onlineSup)
+            ->test(TransferCreate::class)
+            ->set('fromBranchId', $online->id)
+            ->set('toBranchId', $main->id)
+            ->set('selectedGarmentIds', [$g->id])
+            ->call('submit')
+            ->assertHasNoErrors();
+
+        expect(TransferRequest::count())->toBe(1);
+        expect($g->fresh()->current_status)->toBe(Garment::STATUS_RESERVED);
+    });
+
+    it('cannot request a transfer sourcing stock from another branch (branch scope, Session 3.11)', function () {
+        $main = Branch::where('code', 'M')->first();
+        $online = Branch::where('code', 'ONLINE')->first();
+        $onlineSup = onlineSupervisor();
         $onlineSup->givePermissionTo('transfer.request.create');
 
         [$product] = productWithPrice(1000, 500);
@@ -410,10 +431,9 @@ describe('online supervisor', function () {
             ->set('toBranchId', $online->id)
             ->set('selectedGarmentIds', [$g->id])
             ->call('submit')
-            ->assertHasNoErrors();
+            ->assertHasErrors(['branches']);
 
-        expect(TransferRequest::count())->toBe(1);
-        expect($g->fresh()->current_status)->toBe(Garment::STATUS_RESERVED);
+        expect(TransferRequest::count())->toBe(0);
     });
 });
 

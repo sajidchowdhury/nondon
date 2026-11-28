@@ -503,6 +503,14 @@ class TransferService
         if (! $user->can('create', TransferRequest::class)) {
             throw new AuthorizationException(__('You do not have permission to create a transfer request.'));
         }
+
+        // Branch scope (Security §5.2, Session 3.11 hardening): the requester
+        // must belong to the SOURCE branch — a supervisor at B1 cannot request
+        // a transfer of garments held at B2. Admin is exempt (main branch HQ).
+        if (! $user->hasRole('main_branch_admin')
+            && (int) $user->assigned_branch_id !== (int) $fromBranch->id) {
+            throw new AuthorizationException(__('You can only request transfers from your own branch.'));
+        }
     }
 
     protected function authorizeApprove(TransferRequest $request, User $user): void
