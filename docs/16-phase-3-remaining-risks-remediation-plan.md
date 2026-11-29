@@ -97,7 +97,7 @@ The complete inventory of code paths that write `garments.current_status`:
 
 ### Session R5 — Phase 4 Pre-Implementation Safety Review (owner's requirement — the Phase 4 gate)
 
-**Goal:** executed at the START of Phase 4 (before the first Phase 4 session writes production code). It converts the owner's five safety questions into checked acceptance criteria so the documented limitations cannot compound inside the new architecture. Deliverable: `docs/17-phase-4-pre-implementation-safety-review.md` with each item checked and evidenced (code reference + test name).
+**Goal:** executed at the START of Phase 4 (before the first Phase 4 session writes production code). It converts the owner's five safety questions into checked acceptance criteria so the documented limitations cannot compound inside the new architecture. Deliverable: `docs/18-phase-4-pre-implementation-safety-review.md` with each item checked and evidenced (code reference + test name). (Numbering note: docs/17 is now the Phase 4 session breakdown — `docs/17-phase-4-session-breakdown.md` — which executes this review as its Session 4.0.)
 
 **The checklist (all five mandatory):**
 1. **Online order reservation follows the one locking convention** — the online reservation path acquires `SELECT … FOR UPDATE` on garment rows inside its transaction, re-validates after the lock, locks in ascending id order (ADR-020), and is proven by a real PostgreSQL contention test in `tests/Concurrency/` (POS sale vs online reservation; transfer vs online reservation).
@@ -133,7 +133,7 @@ The complete inventory of code paths that write `garments.current_status`:
 | ৪. Movement state machine: Phase 3 types safe; new phases must validate; unknown types must not be silently accepted | Session R2 (unknown-type rejection now) + roadmap anchors for Phases 5–8 + R5 checklist item 4 |
 | ৪. Do not pre-restrict Phase 5–8 statuses without their rules | Explicit non-goal (§1 scope guard); R2.2 test proves the extension point stays open |
 | ৫. CI two-connection test acceptable; OS-level not mandatory; load testing later | Accepted as-is; honest CI-infrastructure finding recorded; roadmap Phase 10 anchors (CI stand-up, optional process-parallel harness, mandatory load testing) |
-| Final advice: Phase 4 Pre-Implementation Safety Review | Session R5 — mandatory gate at Phase 4 start, deliverable docs/17 |
+| Final advice: Phase 4 Pre-Implementation Safety Review | Session R5 — mandatory gate at Phase 4 start, deliverable docs/18 (executed as Session 4.0 of docs/17) |
 
 ---
 
@@ -146,6 +146,19 @@ The complete inventory of code paths that write `garments.current_status`:
 | 3 | R2 — unknown movement type rejection | `fix(inventory): reject unknown movement types explicitly` |
 | 4 | R3 — consistency test | `test(inventory): three-way projection/ledger/browser consistency coverage` |
 | 5 | R4 — decision record | (landed with this document set — no separate commit required) |
-| 6 | R5 — Phase 4 gate | executed as the first Phase 4 activity; deliverable docs/17 |
+| 6 | R5 — Phase 4 gate | executed as the first Phase 4 activity; deliverable docs/18 |
 
 Regression gate after sessions R1–R3 (R4 is documentation-only): full Pest suite on clean migrated PostgreSQL, all green; Pint clean. The suite is the owner's non-negotiable acceptance evidence — "tests pass" must always mean *these* tests, run fresh, on PostgreSQL.
+
+### 5.1 Execution status (updated 29 November 2026)
+
+| Session | Status | Commit | Suite after session |
+|---|---|---|---|
+| Docs set (R1–R5 plan + roadmap anchors + R4 decision record) | DONE | 5dce4cf | — |
+| R1 — locking convention | DONE | 4899c88 | 941 / 2,760 (was 943 / 2,740) |
+| R2 — unknown-type rejection | DONE | e8318af | 956 / 2,793 |
+| R3 — consistency test | DONE | f4489d8 | 961 / 2,864 (re-verified 29 Nov: green, 148.9s) |
+| R4 — decision record | DONE (landed in 5dce4cf, §3-R4) | — | — |
+| R5 — Phase 4 gate | PENDING — executed as Session 4.0 of docs/17; deliverable docs/18 | — | — |
+
+**Note on the R1 test-count change (943 → 941 tests, 2,740 → 2,760 assertions):** R1 deleted the seven dead legacy mutators on the `Garment` model (zero callers in `app/` — verified by search at deletion time), which removed the 6 tests that existed ONLY to exercise those dead methods (the "status transitions" block in `GarmentIdentityTest.php`), and added 4 stronger `GarmentWriterGuardTest` tests. Net: −6 +4 = −2 tests. Assertions ROSE (+20) because the guard tests assert more deeply (dynamic source-scan assertions). No behavior coverage was lost: every behavior those dead-method tests exercised (reserve, release, mark-sold/damaged/missing, in-transit, relocate + projection sync) is covered through the sanctioned service paths (`SaleService`, `TransferService`, `InventoryMovementService` — see `TransferServiceTest`, `TransferReceivingTest`, `SaleServiceTest`, `InventoryMovementValidationTest`, `ProjectionConsistencyTest`). Testing deleted dead code is impossible; testing its REAL paths was already done. The −2 is dead-code tests leaving, not coverage.

@@ -271,7 +271,7 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 - Online Orders
 - Courier Reconciliation
 
-**Pre-implementation gate (MANDATORY, before Session 4.1 writes code):** execute the Phase 4 Pre-Implementation Safety Review (docs/16 §Session R5) and deliver docs/17 with all five items evidenced: (1) online order reservations use the ADR-020 garment row-locking convention (same primitive as SaleService/TransferService, proven by real PostgreSQL contention tests), (2) reservations are released on payment failure/expiry with ownership checks — never orphaned, (3) payment callbacks are idempotent — replaying the same callback cannot duplicate a sale or double-deduct stock, (4) any new Phase 4 movement type is registered in `InventoryMovement::TYPES` + `ALLOWED_FROM_STATUSES` with tests, (5) fast-read extension points (projection/index plans) are documented for new read-heavy screens.
+**Session breakdown:** the full phase is split into 10 sessions (4.0–4.9) in `docs/17-phase-4-session-breakdown.md`, with mandatory per-session execution rules (§2 of that document). **Pre-implementation gate (MANDATORY, before Session 4.1 writes code):** execute the Phase 4 Pre-Implementation Safety Review (docs/16 §Session R5, executed as Session 4.0) and deliver docs/18 with all five items evidenced: (1) online order reservations use the ADR-020 garment row-locking convention (same primitive as SaleService/TransferService, proven by real PostgreSQL contention tests), (2) reservations are released on payment failure/expiry with ownership checks — never orphaned, (3) payment callbacks are idempotent — replaying the same callback cannot duplicate a sale or double-deduct stock, (4) any new Phase 4 movement type is registered in `InventoryMovement::TYPES` + `ALLOWED_FROM_STATUSES` with tests, (5) fast-read extension points (projection/index plans) are documented for new read-heavy screens.
 
 **Tasks:**
 1. **Online order management:**
@@ -308,7 +308,7 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 - Online channel cash account tracks settlements.
 
 **Exit criteria:**
-- Pre-implementation safety review (docs/16 §R5) completed and delivered as docs/17 — all five items evidenced.
+- Pre-implementation safety review (docs/16 §R5) completed and delivered as docs/18 — all five items evidenced.
 - Online reservation contention tests green (POS sale vs online reservation; transfer vs online reservation).
 - Payment callback replay test green (identical callback fired twice → exactly one sale, one stock deduction).
 - Multi-branch online order tested (2+ source branches).
