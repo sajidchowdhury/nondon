@@ -14,6 +14,8 @@ use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Policies\UserPolicy;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Policies\GarmentPolicy;
+use App\Modules\Online\Models\OnlineOrder;
+use App\Modules\Online\Policies\OnlineOrderPolicy;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\FiscalYear;
 use App\Modules\Organization\Models\StockLocation;
@@ -52,6 +54,7 @@ class AuthServiceProvider extends ServiceProvider
         Customer::class => CustomerPolicy::class,
         SaleInvoice::class => SaleInvoicePolicy::class,
         TransferRequest::class => TransferRequestPolicy::class,
+        OnlineOrder::class => OnlineOrderPolicy::class,
     ];
 
     /**

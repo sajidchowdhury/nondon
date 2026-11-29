@@ -308,13 +308,15 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 - Online channel cash account tracks settlements.
 
 **Exit criteria:**
-- Pre-implementation safety review (docs/16 §R5) completed and delivered as docs/18 — all five items evidenced.
+- Pre-implementation safety review (docs/16 §R5) completed and delivered as docs/18 — all five items evidenced. **DONE (7f92d0e).**
 - Online reservation contention tests green (POS sale vs online reservation; transfer vs online reservation).
 - Payment callback replay test green (identical callback fired twice → exactly one sale, one stock deduction).
 - Multi-branch online order tested (2+ source branches).
 - COD settlement reconciliation tested.
 - Order cancellation before and after dispatch tested.
 - Manual reservation release tested.
+
+**Progress (docs/17 tracker is the authoritative status):** 4.0 GATE PASS (7f92d0e, docs/18). **4.1 COMPLETE** — Online module data model (`online_orders`/`online_order_items` per docs/03 §3.8 with DB CHECK enums + docs/03-named indexes), `OnlineOrderNumberService` (advisory offset 9000003, real two-connection 55P03 contention proof), `OnlineOrderService::createOrder()` (pure document write — zero stock impact test), full-advance-only rule, customer phone resolution (existing/new/merged-duplicate), `OnlineOrderPolicy` + 5-role matrix tests, `OnlineOrderCreated` after-commit discipline, audit inside transaction. Suite 961/2,864 → 986/2,974 on fresh PostgreSQL; Pint clean. Next: 4.2 confirmation & multi-branch sourcing core.
 
 ---
 

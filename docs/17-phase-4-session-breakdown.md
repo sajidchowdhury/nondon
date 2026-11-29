@@ -15,8 +15,8 @@
 
 | Session | Status | Commit |
 |---|---|---|
-| 4.0 Phase 4 Pre-Implementation Safety Review (GATE) | COMPLETE | (this delivery — see commit history, docs/18) |
-| 4.1 Online Orders Data Model & Order Creation Core | PLANNED | — |
+| 4.0 Phase 4 Pre-Implementation Safety Review (GATE) | COMPLETE | 7f92d0e (docs/18) |
+| 4.1 Online Orders Data Model & Order Creation Core | COMPLETE | (this delivery — see commit history) |
 | 4.2 Order Confirmation & Multi-Branch Sourcing Core (Atomic, Contention-Tested) | PLANNED | — |
 | 4.3 Cancellation Before Dispatch & Manual Reservation Release Core | PLANNED | — |
 | 4.4 Online Orders UI — Create, Source, Confirm, Track, Cancel | PLANNED | — |
@@ -144,7 +144,7 @@ Phase 3 (COMPLETE — POS, transfers, reservations, customers, receiving)
 | `SaleService` | `app/Modules/Sales/Services/SaleService.php` | Reference implementation of deterministic two-pass garment locking (lock all in ascending id, then write). |
 | `InventoryMovementService` | `app/Modules/Inventory/Services/InventoryMovementService.php` | The ONE sanctioned garment-state mutation path (ADR-020) with R2's unknown-type rejection. Courier dispatch (4.6) marks garments `sold` through `record('sale', reference: online_order)` — **no new movement type is needed in Phase 4** (§3.6 decision 3). |
 | `GarmentWriterGuardTest` | `tests/Unit/Architecture/GarmentWriterGuardTest.php` | Mechanical proof that no writer bypasses the locking convention. Must stay green through every Phase 4 session (rule 5). |
-| `ConcurrencyTestCase` | `tests/Concerns/ConcurrencyTestCase.php` (see `tests/Concurrency/TransferConcurrencyTest.php`) | Two-connection real row-lock contention harness (bounded `lock_timeout`, table truncation between tests). Session 4.2 adds `OnlineOrderConcurrencyTest.php` on this harness. |
+| `ConcurrencyTestCase` | `tests/ConcurrencyTestCase.php` (see `tests/Concurrency/TransferConcurrencyTest.php`) | Two-connection real row-lock contention harness (bounded `lock_timeout`, table truncation between tests). Session 4.2 adds `OnlineOrderConcurrencyTest.php` on this harness. (Path correction: earlier revisions said `tests/Concerns/` — the file has always lived at `tests/ConcurrencyTestCase.php`; verified 4.1.) |
 | `Customer` module | `app/Modules/Customers/` | Customer lookup/creation by phone (mandatory in online orders, WF-8 1d) — reuse `CustomerService::findOrCreateByPhone`; merged duplicates already excluded. |
 | `StockQueryService` / `CrossBranchStockBrowser` | `app/Modules/Inventory/` | Source-branch recommendation and the staff override picker consume these read-only services (purchase-cost-safe since 3.12.7). |
 | `Branch` model | `app/Modules/Organization/Models/Branch.php` | `type = 'online'`, `isOnlineChannel()` — the online channel branch already exists in `BranchSeeder`. |
@@ -158,8 +158,7 @@ Phase 3 (COMPLETE — POS, transfers, reservations, customers, receiving)
 - No `app/Modules/Online/` module (models, `OnlineOrderService`, `OnlinePaymentService`, policies, events, Livewire components).
 - No `app/Modules/Courier/` module (`CourierSettlementService`, policy).
 - No `online_orders` / `online_order_items` / `courier_settlements` / `courier_settlement_lines` tables; no minimal `cash_accounts` / `cash_transactions` footprint (docs/03 §3.11/§3.13).
-- No online-order/courier nav links, routes, or Blade views.
-- `AuditService::inferCategory()` does not yet map `online.*`/`courier.*` prefixes.
+- No online-order/courier nav links, Blade views, or routes (`AuditService::inferCategory()` DOES already map `online.`/`courier.` — verified at 4.1; the earlier "not yet mapped" note was stale. `OnlineOrderNumberService` uses the free `9000003` offset as planned).
 
 ### 3.4 Naming conventions (must follow doc 03 exactly)
 
@@ -281,15 +280,17 @@ Branch scope: online team/supervisor operate on the online channel branch; admin
 - Audit `online_order.create` exists with correct category; event dispatched exactly once after commit; rolled-back creation leaves no audit row.
 - Number generation: two sequential creations get distinct numbers; the advisory-lock docblock claim verified by parallel-creation test (two connections → no duplicate number, both committed).
 
-### Acceptance criteria — Session 4.1
-- [ ] `online_orders` / `online_order_items` match docs/03 §3.8 exactly (enums, indexes, names) plus the three forward-created payment columns (documented).
-- [ ] Order creation is a pure document write — provably zero stock/ledger/reservation impact (test).
-- [ ] Full-advance-only rule enforced (test); customer phone mandatory; merged duplicates resolved (test).
-- [ ] `ORD-YY-NNNNN` via advisory-lock offset 9000003; parallel creation cannot duplicate (test).
-- [ ] Policy + permission enforced for create/view across all 5 roles (test).
-- [ ] Audit inside transaction; `OnlineOrderCreated` exactly once, after commit (tests).
-- [ ] Full suite green on fresh PostgreSQL + Pint clean; numbers recorded in commit message.
-- [ ] Committed AND pushed (`feat(online): online orders data model + order creation core`).
+### Acceptance criteria — Session 4.1 (COMPLETE — see commit history)
+- [x] `online_orders` / `online_order_items` match docs/03 §3.8 exactly (enums, indexes, names) plus the three forward-created payment columns (documented). Verified live in PostgreSQL: 3 order CHECKs + 1 item CHECK, `idx_online_orders_status` / `idx_online_orders_customer`, item indexes on `online_order_id` + `transfer_request_id` (the docs/18 §5.1 binding), unique `order_number`.
+- [x] Order creation is a pure document write — provably zero stock/ledger/reservation impact (test: `zero stock impact (create-then-confirm race safety)`).
+- [x] Full-advance-only rule enforced (test); customer phone mandatory; merged duplicates resolved (tests).
+- [x] `ORD-YY-NNNNN` via advisory-lock offset 9000003; parallel creation cannot duplicate (tests). **Home correction:** the two-connection contention proof lives in `tests/Concurrency/OnlineOrderNumberConcurrencyTest.php`, not inside the Feature file — RefreshDatabase's outer transaction hides committed fixtures from a second PDO session (the same constraint Phase 3 documented for INV numbers; SaleServiceTest :825). The lock genuinely blocks: held `pg_advisory_xact_lock(9000003+fy)` on a second connection → generation on the first fails with SQLSTATE 55P03, counter untouched.
+- [x] Policy + permission enforced for create/view across all 5 roles (tests, both routes).
+- [x] Audit inside transaction; `OnlineOrderCreated` exactly once, after commit (tests; rolled-back creation leaves no order, no audit row, no orphan customer — verified by a mid-transaction failure test).
+- [x] Full suite green on fresh PostgreSQL + Pint clean; numbers recorded in commit message: **961/2,864 → 986/2,974** (+23 Feature tests in `OnlineOrderCreationTest`, +2 Concurrency tests, +110 assertions; no test removed or weakened).
+- [x] Committed AND pushed (`feat(online): online orders data model + order creation core`).
+
+**Plan-vs-reality corrections landed in this session's commit (rule 2):** (1) `AuditService::inferCategory()` already mapped `online.`/`courier.` — §3.3's "not yet mapped" gap line was stale; the model's explicit `auditCategory` is the mechanism, `inferCategory` the safety net (both verified). (2) `ConcurrencyTestCase` path corrected to `tests/ConcurrencyTestCase.php` (§3.3). (3) `transfer_requests.online_order_id` column already existed (Phase 3 forward-compat); its FK added by 4.1's migration per the Phase 3 docblock plan — §4.5 deliverable 3 corrected. (4) The advisory-lock parallel test moved to `tests/Concurrency/` (infrastructure constraint above).
 
 ---
 
@@ -467,7 +468,7 @@ Branch scope: online team/supervisor operate on the online channel branch; admin
 
 **2. Order-view integration:** per-item transfer status live-updates (link + badge); order-level gate display ("Ready for courier dispatch" only when `transfers_received`); discrepancy banner for shortage-flagged items with the two resolution paths.
 
-**3. TransferList cross-reference:** an online-bound transfer (`to_branch = online channel`, `online_order_id` set once the FK from docs/03 §3.7 note exists — add `online_order_id` nullable to `transfer_requests` in this session's migration, the docs/14 Appendix B-8 forward-compatible column) shows the linked order number; the 3.12.8 admin-branch-scope behavior is unaffected (verify by regression).
+**3. TransferList cross-reference:** an online-bound transfer (`to_branch = online channel`) shows the linked order number once `online_order_id` is populated. **Path correction (4.1):** the nullable `transfer_requests.online_order_id` column was ALREADY created in Phase 3's `transfer_requests` migration as a forward-compat column, and its FK (→ `online_orders`) was added by Session 4.1's migration — exactly as that migration's docblock planned ("the FK will be added when online_orders is created"). 4.2 sets the value on confirmation; nothing to add here.
 
 **4. Tests (`tests/Feature/Online/OnlineOrderTransferSyncTest.php`):**
 - Full happy path: confirm → (transfers approved+dispatched via TransferService) → items/order mirror each transition automatically (no manual status writes anywhere).

@@ -7,6 +7,7 @@ use App\Modules\Catalog\CatalogServiceProvider;
 use App\Modules\Customers\CustomersServiceProvider;
 use App\Modules\Identity\IdentityServiceProvider;
 use App\Modules\Inventory\InventoryServiceProvider;
+use App\Modules\Online\OnlineServiceProvider;
 use App\Modules\Organization\OrganizationServiceProvider;
 use App\Modules\Purchasing\PurchasingServiceProvider;
 use App\Modules\Sales\SalesServiceProvider;
@@ -57,6 +58,7 @@ class AppServiceProvider extends ServiceProvider
             CustomersServiceProvider::class,
             SalesServiceProvider::class,
             TransfersServiceProvider::class,
+            OnlineServiceProvider::class,
             // \App\Modules\OnlineOrders\OnlineOrdersServiceProvider::class,
             // \App\Modules\Returns\ReturnsServiceProvider::class,
             // \App\Modules\Cash\CashServiceProvider::class,

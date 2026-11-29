@@ -30,6 +30,7 @@ use App\Modules\Inventory\Http\Livewire\Stock\GarmentHistory;
 use App\Modules\Inventory\Http\Livewire\Stock\ReservationBoard;
 use App\Modules\Inventory\Http\Livewire\Stock\StockAvailability;
 use App\Modules\Inventory\Http\Livewire\Stock\StockOverview;
+use App\Modules\Online\Http\Controllers\OnlineOrderController;
 use App\Modules\Organization\Http\Livewire\Branches\BranchCreate;
 use App\Modules\Organization\Http\Livewire\Branches\BranchEdit;
 use App\Modules\Organization\Http\Livewire\Branches\BranchList;
@@ -229,6 +230,13 @@ Route::middleware('auth')->group(function () {
         Route::get('/merge', CustomerMerge::class)->name('merge');
         Route::get('/{customer}/edit', CustomerEdit::class)->name('edit');
         Route::get('/{customer}', CustomerView::class)->name('show');
+    });
+
+    // Online Order routes (Session 4.1 — list placeholder + creation endpoint;
+    // the full management UI is Session 4.4)
+    Route::prefix('online')->name('online.')->group(function () {
+        Route::get('/orders', [OnlineOrderController::class, 'index'])->name('orders.index');
+        Route::post('/orders', [OnlineOrderController::class, 'store'])->name('orders.store');
     });
 
     // Transfer Management routes (Session 3.7)
