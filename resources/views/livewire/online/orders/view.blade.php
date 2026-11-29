@@ -47,6 +47,43 @@
     </div>
     @endif
 
+    {{-- Session 4.5: ready-for-courier-dispatch gate (WF-8 step 5) —
+         rendered ONLY when the order reached transfers_received, i.e. every
+         item is received_at_online (the sync service's exact-gate rule). --}}
+    @if($order->status === \App\Modules\Online\Models\OnlineOrder::STATUS_TRANSFERS_RECEIVED)
+    <div class="mb-4 rounded-md bg-teal-50 dark:bg-teal-900 border-l-4 border-teal-400 p-4" role="status">
+        <p class="text-sm font-medium text-teal-800 dark:text-teal-200">
+            {{ __('Ready for courier dispatch — every item has been received at the online channel.') }}
+        </p>
+    </div>
+    @endif
+
+    {{-- Session 4.5: shortage-at-online discrepancy banner — the derived
+         missing_at_online items (never stored), with the two documented
+         resolution paths (docs/17 §3.6 decision 9): cancel the order, or a
+         supervisor requests a replacement transfer through the Transfers
+         module. No automatic re-sourcing. --}}
+    @if($missingItems->isNotEmpty())
+    <div class="mb-4 rounded-md bg-amber-50 dark:bg-amber-900 border-l-4 border-amber-400 p-4" role="alert">
+        <h3 class="text-sm font-semibold text-amber-800 dark:text-amber-200">{{ __('Shortage at online receiving') }}</h3>
+        <p class="mt-1 text-sm text-amber-800 dark:text-amber-200">
+            {{ __('The following garments did not arrive with their transfer — the order cannot move to the courier stage while an item is missing:') }}
+        </p>
+        <ul class="mt-2 list-disc list-inside text-sm text-amber-800 dark:text-amber-200">
+            @foreach($missingItems as $missingItem)
+            <li>
+                {{ $this->itemLabel($missingItem) }}
+                @if($missingItem->garment?->barcode) · {{ $missingItem->garment->barcode }}@endif
+                @if($missingItem->transferRequest) · {{ $missingItem->transferRequest->request_number }}@endif
+            </li>
+            @endforeach
+        </ul>
+        <p class="mt-2 text-sm text-amber-800 dark:text-amber-200">
+            {{ __('Resolution paths: cancel the order, or a supervisor creates a replacement transfer request through the Transfers module. Nothing is re-sourced automatically.') }}
+        </p>
+    </div>
+    @endif
+
     {{-- Summary --}}
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
         <dl class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -139,6 +176,15 @@
                         </td>
                         <td class="px-6 py-4 text-sm">
                             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200">{{ ucfirst(str_replace('_', ' ', $item->status)) }}</span>
+                            {{-- Session 4.5: the DERIVED missing-at-online display
+                                 state (docs/17 §4.5 — derived, never stored). The
+                                 item sits dispatched but its garment was flagged
+                                 missing on a discrepancy receive. --}}
+                            @if($missingItems->contains(fn ($missingItem) => $missingItem->id === $item->id))
+                            <span class="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200" title="{{ __('This garment did not arrive at the online channel — see the shortage notice above.') }}">
+                                {{ __('Missing at online') }}
+                            </span>
+                            @endif
                             @if($reservedHours !== null)
                             <span class="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200" title="{{ __('ADR-008: reservations never expire automatically — release manually when stale.') }}">
                                 {{ __('Reserved for :h h', ['h' => $reservedHours]) }}

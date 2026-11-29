@@ -625,13 +625,20 @@ describe('cancel flow in the order view', function () {
         $staff = onlineSupervisor();
         confirmOrderViaService($order, $staff);
 
-        // The transfer is approved + dispatched (garment in transit) — 4.5
-        // will sync the order status, but the cancellation block works on
-        // the live transfer state today (the 4.3 matrix).
+        // The transfer is approved + dispatched (garment in transit) — the
+        // Session 4.5 sync has mirrored the order status to
+        // transfers_dispatched, but the cancellation block works on the
+        // live per-item state (the in-transit garment still blocks with
+        // the named-item message).
         $transfer = TransferRequest::where('online_order_id', $order->id)->first();
         $sourceSupervisor = supervisor($b1);
         app(TransferService::class)->approve($transfer, $sourceSupervisor);
         app(TransferService::class)->dispatch($transfer->fresh(), $sourceSupervisor);
+
+        expect($order->fresh()->status)->toBe(
+            OnlineOrder::STATUS_TRANSFERS_DISPATCHED,
+            'the 4.5 sync mirrored the dispatch into the order status'
+        );
 
         $component = Livewire::actingAs($staff)
             ->test(OnlineOrderView::class, ['order' => $order->fresh()])
@@ -640,7 +647,7 @@ describe('cancel flow in the order view', function () {
             ->call('cancelOrder');
 
         expect($component->get('actionError'))->toContain('in transit')
-            ->and($order->fresh()->status)->toBe(OnlineOrder::STATUS_TRANSFERS_PENDING, 'the cancellation was rejected');
+            ->and($order->fresh()->status)->toBe(OnlineOrder::STATUS_TRANSFERS_DISPATCHED, 'the cancellation was rejected');
     });
 });
 

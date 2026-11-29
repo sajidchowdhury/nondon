@@ -130,6 +130,17 @@ use Illuminate\Validation\ValidationException;
  *     §4.3 matrix). A mixed transfers_pending order containing an already-
  *     dispatched transfer is rejected with the BLOCKING ITEMS NAMED and
  *     zero side effects — no half-dispatched limbo, no partial release.
+ *     Session 4.5 refines the matrix for the shortage case: a transfer
+ *     that settled in `discrepancy` because its garment went MISSING at
+ *     online receiving does NOT block — the garment is neither in transit
+ *     nor reserved, and "cancel the order" is the documented resolution
+ *     path (docs/17 §3.6 decision 9); genuinely in-transit or received
+ *     garments still block exactly as before.
+ *   - transfers_dispatched → cancellable ONLY when no item's garment is
+ *     still in transit or already received (the blocking-items check
+ *     names them) — reachable in practice only for shortage orders
+ *     (Session 4.5: the gate never fires past a missing item, so a
+ *     shortage order sits at transfers_dispatched with nothing in flight).
  *   - cancelled → rejected (idempotent-safe state guard).
  *
  * Authorization: policy `cancel` owns the permission token and the
@@ -174,6 +185,25 @@ class OnlineOrderService
         OnlineOrder::STATUS_PENDING_CONFIRMATION,
         OnlineOrder::STATUS_CONFIRMED,
         OnlineOrder::STATUS_TRANSFERS_PENDING,
+        // Session 4.5 (docs/17 §3.6 decision 9 + §4.5): a shortage order
+        // settles at transfers_dispatched with its missing item, and
+        // "cancel the order" is its documented resolution path — the state
+        // alone no longer hard-blocks. Whether ANY item is genuinely in
+        // transit / received is decided per-item by
+        // blockingItemsForCancellation() below (named-item rejections).
+        OnlineOrder::STATUS_TRANSFERS_DISPATCHED,
+    ];
+
+    /*
+     * The order statuses the Session 4.5 transfer sync may move (the sync
+     * band). Anything outside the band — cancelled, received, courier-
+     * dispatched and beyond — is never touched: the sync mirrors the
+     * transfer lifecycle INTO the order, one-way, and a mirror that could
+     * move a cancelled order would resurrect it.
+     */
+    protected const SYNCABLE_ORDER_STATUSES = [
+        OnlineOrder::STATUS_TRANSFERS_PENDING,
+        OnlineOrder::STATUS_TRANSFERS_DISPATCHED,
     ];
 
     public function __construct(
@@ -607,9 +637,21 @@ class OnlineOrderService
          * concurrent POS sale, confirmation or transfer applies, so the
          * cancellation can never deadlock against them). Items without a
          * transfer (pending on an unconfirmed order) release nothing.
+         *
+         * Session 4.5: items whose transfer is PAST the release engine's
+         * band (dispatched / received / discrepancy — shortage) are
+         * excluded: TransferService::cancel is legally defined for
+         * pending/approved requests only, and a shorted (missing) garment
+         * holds no reservation to release. Such items neither block (the
+         * shortage exception above) nor release — the cancellation simply
+         * proceeds past them.
          */
         $cancellable = $order->items
             ->filter(fn (OnlineOrderItem $item) => $item->transfer_request_id !== null && $item->garment_id !== null)
+            ->filter(fn (OnlineOrderItem $item) => in_array($item->transferRequest?->status, [
+                TransferRequest::STATUS_PENDING,
+                TransferRequest::STATUS_APPROVED,
+            ], true))
             ->sortBy(fn (OnlineOrderItem $item) => (int) $item->garment_id)
             ->values();
 
@@ -885,6 +927,295 @@ class OnlineOrderService
         // with its own audit trail; nothing subscribes to it (ADR-008).
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | Transfer ↔ order status sync (Session 4.5, docs/17 §4.5)
+    |--------------------------------------------------------------------------
+    |
+    | The order mirrors the transfer lifecycle: on TransferDispatched /
+    | TransferReceived the linked items' statuses and the composite order
+    | status are re-derived here. The LISTENERS (app/Modules/Online/
+    | Listeners/) are thin and swallow exceptions (the audit-listener
+    | convention — a failed sync is logged and self-heals through
+    | resyncOrderStatus()); ALL state rules live in THESE methods. There is
+    | no status write for the sync anywhere else (rule: no manual status
+    | writes outside services).
+    |
+    | AUDIT DECISION (deliverable 1 offered `online_order.transfer_sync` or
+    | folding into existing audits — DECIDED: fold, no new action):
+    |   (a) the triggering operation is already audited authoritatively by
+    |       the transfer module (transfer.dispatch / transfer.receive, with
+    |       counts and final status);
+    |   (b) every order-status change below emits the model trait's
+    |       `online_order.update` audit row automatically (previous/new
+    |       values, category 'online') — inside the sync's own transaction;
+    |   (c) a dedicated `transfer_sync` action would triple-log one
+    |       business fact. Item transitions are derivable from the same
+    |       facts (items are the order's children).
+    |
+    | IDEMPOTENCY + ONE-WAY: item transitions only FROM the lower status;
+    | the order moves only forward WITHIN the sync band; every write is
+    | skipped when the mirror already agrees. Re-delivered events (and a
+    | re-run resync) are proven no-ops by test.
+    |
+    | LINKAGE SAFETY: the sync reads items strictly through the order's own
+    | relation filtered by `transfer_request_id`, and the order itself is
+    | resolved FROM `transfer_requests.online_order_id` — a transfer that
+    | is not online-bound (every regular Phase 3 transfer) resolves to null
+    | and the listeners no-op silently.
+    */
+
+    /**
+     * Mirror a dispatched transfer into the order (SyncOrderItemsOnTransferDispatched).
+     *
+     * ONE transaction: the order row is locked (the serialization point
+     * against a concurrent cancel/confirm/release), the band guard runs
+     * UNDER the lock, this transfer's items move `transfer_requested →
+     * transfer_dispatched`, and the composite status is refreshed (all
+     * items dispatched-or-beyond → `transfers_dispatched`).
+     */
+    public function syncFromTransferDispatch(TransferRequest $transfer): void
+    {
+        $order = $this->resolveLinkedOrder($transfer);
+
+        if (! $order) {
+            return; // not an online-bound transfer — nothing to sync
+        }
+
+        DB::transaction(function () use ($transfer, $order) {
+            $order = $this->lockOrder($order->getKey());
+
+            if (! in_array($order->status, self::SYNCABLE_ORDER_STATUSES, true)) {
+                return; // cancelled / received / past — the sync never moves these
+            }
+
+            // One-way transition (only FROM transfer_requested): a
+            // re-delivered event — or a listener that somehow ran twice —
+            // matches zero rows and writes nothing.
+            $order->items()
+                ->where('transfer_request_id', $transfer->id)
+                ->where('status', OnlineOrderItem::STATUS_TRANSFER_REQUESTED)
+                ->update(['status' => OnlineOrderItem::STATUS_TRANSFER_DISPATCHED]);
+
+            $this->refreshOrderStatusFromItems($order);
+        });
+    }
+
+    /**
+     * Mirror a received transfer into the order (SyncOrderItemsOnTransferReceived).
+     *
+     * Arrival is decided PER ITEM from the transfer item's `received` flag
+     * — the authoritative record TransferService::receive() writes only
+     * for garments confirmed to have arrived. A transfer received WITH
+     * SHORTAGE (WF-7 discrepancy) therefore updates nothing for its
+     * missing garment: the item keeps `transfer_dispatched`, and the
+     * composite gate below can never fire for the shorted order — exactly
+     * the deliverable's "shortage order never becomes dispatchable"
+     * (docs/17 §3.6 decision 9; the view derives the missing-at-online
+     * display state — no stored enum change).
+     */
+    public function syncFromTransferReceived(TransferRequest $transfer): void
+    {
+        $order = $this->resolveLinkedOrder($transfer);
+
+        if (! $order) {
+            return;
+        }
+
+        DB::transaction(function () use ($transfer, $order) {
+            $order = $this->lockOrder($order->getKey());
+
+            if (! in_array($order->status, self::SYNCABLE_ORDER_STATUSES, true)) {
+                return;
+            }
+
+            $arrivedIds = $transfer->items()
+                ->where('received', true)
+                ->pluck('garment_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            // One-way transition (only FROM transfer_dispatched, and only
+            // for garments that actually arrived — empty $arrivedIds ⇒ the
+            // whereIn matches nothing and the shortage case is a no-op).
+            $order->items()
+                ->where('transfer_request_id', $transfer->id)
+                ->where('status', OnlineOrderItem::STATUS_TRANSFER_DISPATCHED)
+                ->whereIn('garment_id', $arrivedIds)
+                ->update(['status' => OnlineOrderItem::STATUS_RECEIVED_AT_ONLINE]);
+
+            $this->refreshOrderStatusFromItems($order);
+        });
+    }
+
+    /**
+     * Self-heal (idempotent): re-derive the item statuses FROM THE LIVE
+     * TRANSFER STATES, then the composite order status from the items.
+     *
+     * Called after a listener failure was logged (the sync's catch-and-log
+     * convention): the transfer operation itself is durable (it committed
+     * before its event fired), so replaying the derivation here repairs
+     * the drifted mirror without any re-execution of business writes.
+     * Also safe to run ad-hoc: every transition is one-way (an item never
+     * moves below its stored status) and the order never leaves the sync
+     * band — a cancelled or already-received order is skipped entirely.
+     */
+    public function resyncOrderStatus(OnlineOrder $order): void
+    {
+        DB::transaction(function () use ($order) {
+            $order = $this->lockOrder($order->getKey());
+
+            if (! in_array($order->status, self::SYNCABLE_ORDER_STATUSES, true)) {
+                return;
+            }
+
+            $order->loadMissing('items.transferRequest.items');
+
+            foreach ($order->items as $item) {
+                $transfer = $item->transferRequest;
+
+                if (! $transfer) {
+                    continue; // unconfirmed item — nothing to derive
+                }
+
+                $derived = $this->derivedItemStatus($transfer, $item);
+
+                if ($derived !== null
+                    && $this->itemStatusRank($derived) > $this->itemStatusRank($item->status)) {
+                    $item->update(['status' => $derived]);
+                }
+            }
+
+            $this->refreshOrderStatusFromItems($order);
+        });
+    }
+
+    /**
+     * The order a transfer event syncs, or null when the transfer is not
+     * online-bound (every regular Phase 3 transfer) or the order row is
+     * gone (defensive — the FK makes this impossible today).
+     */
+    protected function resolveLinkedOrder(TransferRequest $transfer): ?OnlineOrder
+    {
+        if ($transfer->online_order_id === null) {
+            return null;
+        }
+
+        return OnlineOrder::find($transfer->online_order_id);
+    }
+
+    /** Re-read the order under its row lock — the sync's serialization point. */
+    protected function lockOrder(int $orderId): OnlineOrder
+    {
+        return OnlineOrder::whereKey($orderId)->lockForUpdate()->firstOrFail();
+    }
+
+    /**
+     * The item status the transfer's LIVE state implies. Rejected and
+     * cancelled transfers derive nothing (null): the item keeps its stored
+     * status — release/ownership for those is the 4.3 world, not a mirror.
+     */
+    protected function derivedItemStatus(TransferRequest $transfer, OnlineOrderItem $item): ?string
+    {
+        return match ($transfer->status) {
+            TransferRequest::STATUS_PENDING,
+            TransferRequest::STATUS_APPROVED => OnlineOrderItem::STATUS_TRANSFER_REQUESTED,
+            TransferRequest::STATUS_DISPATCHED => OnlineOrderItem::STATUS_TRANSFER_DISPATCHED,
+            TransferRequest::STATUS_RECEIVED,
+            TransferRequest::STATUS_PARTIALLY_RECEIVED,
+            TransferRequest::STATUS_DISCREPANCY => $this->isGarmentArrivedOnTransfer($transfer, $item)
+                ? OnlineOrderItem::STATUS_RECEIVED_AT_ONLINE
+                : OnlineOrderItem::STATUS_TRANSFER_DISPATCHED,
+            default => null,
+        };
+    }
+
+    /** The item's garment actually arrived on this transfer (the received flag). */
+    protected function isGarmentArrivedOnTransfer(TransferRequest $transfer, OnlineOrderItem $item): bool
+    {
+        if ($item->garment_id === null) {
+            return false;
+        }
+
+        return $transfer->items()
+            ->where('garment_id', $item->garment_id)
+            ->where('received', true)
+            ->exists();
+    }
+
+    /** One-way rank of the item status lifecycle (docs/03 §3.8 order). */
+    protected function itemStatusRank(string $status): int
+    {
+        return match ($status) {
+            OnlineOrderItem::STATUS_PENDING => 0,
+            OnlineOrderItem::STATUS_TRANSFER_REQUESTED => 1,
+            OnlineOrderItem::STATUS_TRANSFER_DISPATCHED => 2,
+            OnlineOrderItem::STATUS_RECEIVED_AT_ONLINE => 3,
+            OnlineOrderItem::STATUS_COURIER_DISPATCHED => 4,
+            OnlineOrderItem::STATUS_DELIVERED => 5,
+            OnlineOrderItem::STATUS_RETURNED, OnlineOrderItem::STATUS_REFUNDED => 6,
+            default => 99, // unknown status — never move (defensive)
+        };
+    }
+
+    /** One-way rank of the order status lifecycle (docs/03 §3.8 order). */
+    protected function orderStatusRank(string $status): int
+    {
+        return match ($status) {
+            OnlineOrder::STATUS_PENDING_CONFIRMATION => 0,
+            OnlineOrder::STATUS_CONFIRMED => 1,
+            OnlineOrder::STATUS_TRANSFERS_PENDING => 2,
+            OnlineOrder::STATUS_TRANSFERS_DISPATCHED => 3,
+            OnlineOrder::STATUS_TRANSFERS_RECEIVED => 4,
+            OnlineOrder::STATUS_COURIER_DISPATCHED => 5,
+            OnlineOrder::STATUS_DELIVERED => 6,
+            OnlineOrder::STATUS_RETURNED,
+            OnlineOrder::STATUS_REFUND_PENDING,
+            OnlineOrder::STATUS_CANCELLED => 7,
+            default => 99,
+        };
+    }
+
+    /**
+     * THE READY-FOR-DISPATCH GATE (deliverable 1): the order reaches
+     * `transfers_received` exactly when EVERY item is `received_at_online`
+     * (or a beyond state — courier_dispatched/delivered imply arrival).
+     * Any item below — a pending transfer, an in-transit garment, a
+     * shortage-flagged (missing) item — keeps the order at its derived
+     * lower state, so a shorted order can NEVER become dispatchable.
+     *
+     * One-way + no-op: writes only a FORWARD move within the sync band,
+     * and nothing at all when the mirror already agrees (idempotency).
+     */
+    protected function refreshOrderStatusFromItems(OnlineOrder $order): void
+    {
+        $statuses = $order->items()->pluck('status');
+
+        $receivedPlus = [
+            OnlineOrderItem::STATUS_RECEIVED_AT_ONLINE,
+            OnlineOrderItem::STATUS_COURIER_DISPATCHED,
+            OnlineOrderItem::STATUS_DELIVERED,
+        ];
+
+        $dispatchedPlus = array_merge([OnlineOrderItem::STATUS_TRANSFER_DISPATCHED], $receivedPlus);
+
+        $derived = $statuses->isNotEmpty() && $statuses->every(fn ($status) => in_array($status, $receivedPlus, true))
+            ? OnlineOrder::STATUS_TRANSFERS_RECEIVED
+            : ($statuses->isNotEmpty() && $statuses->every(fn ($status) => in_array($status, $dispatchedPlus, true))
+                ? OnlineOrder::STATUS_TRANSFERS_DISPATCHED
+                : OnlineOrder::STATUS_TRANSFERS_PENDING);
+
+        if ($derived === $order->status) {
+            return; // mirror already agrees — the idempotent no-op
+        }
+
+        if ($this->orderStatusRank($derived) <= $this->orderStatusRank($order->status)) {
+            return; // never backward, never out of the band (the guard above)
+        }
+
+        $order->update(['status' => $derived]);
+    }
+
     /**
      * Reject cancellation attempts from every non-cancellable state with
      * the rule that blocks it (docs/17 §4.3 matrix — each blocked state
@@ -900,7 +1231,11 @@ class OnlineOrderService
 
         $message = match ($order->status) {
             OnlineOrder::STATUS_CANCELLED => __('The order is already cancelled.'),
-            OnlineOrder::STATUS_TRANSFERS_DISPATCHED => __('Garments are in transit — the order cannot be cancelled before receipt. Wait for the transfers to be received, then use the post-receipt flow (courier handling).'),
+            // transfers_dispatched is deliberately ABSENT from this match:
+            // since Session 4.5 it is cancellable when nothing is in flight
+            // (the shortage-order resolution path), and genuinely in-transit
+            // / received garments are rejected by the named-item check below
+            // — a state-level message would misdescribe a shortage order.
             OnlineOrder::STATUS_TRANSFERS_RECEIVED => __('The garments have been received at the online channel — cancellation after receipt is handled by the courier dispatch flow.'),
             OnlineOrder::STATUS_COURIER_DISPATCHED => __('The order is with the courier — use the post-dispatch cancellation flow.'),
             OnlineOrder::STATUS_DELIVERED => __('A delivered order cannot be cancelled — returns are handled by the returns workflow.'),
@@ -919,6 +1254,18 @@ class OnlineOrderService
      * (docs/17 §4.3: "already-`dispatched` items BLOCK cancellation with a
      * named-item message").
      *
+     * Session 4.5 SHORTAGE EXCEPTION (docs/17 §3.6 decision 9 + §4.5): a
+     * transfer that settled in `discrepancy` because its garment went
+     * MISSING at online receiving (WF-7) does NOT block. The garment is
+     * neither in transit nor reserved (it was flagged `missing` through
+     * the sanctioned movement path), and "cancel the order" is the
+     * documented resolution path for a shortage order — blocking it would
+     * leave the order permanently stuck. The missing item contributes
+     * NOTHING to release (it is excluded from the cancellable set below);
+     * it just keeps its trail under the cancelled order. A discrepancy
+     * transfer whose garment is NOT `missing` is a data anomaly and still
+     * blocks defensively.
+     *
      * @return array<int, string>
      */
     protected function blockingItemsForCancellation(OnlineOrder $order): array
@@ -929,6 +1276,14 @@ class OnlineOrderService
             $transfer = $item->transferRequest;
 
             if (! $transfer) {
+                continue;
+            }
+
+            // SHORTAGE EXCEPTION — first (it overrides the item-status
+            // check below: the shorted item's own status stays
+            // `transfer_dispatched` by design).
+            if ($transfer->status === TransferRequest::STATUS_DISCREPANCY
+                && $this->isShortageMissingGarment($item, $transfer)) {
                 continue;
             }
 
@@ -958,6 +1313,35 @@ class OnlineOrderService
         }
 
         return $blocked;
+    }
+
+    /**
+     * True when the item's garment did NOT arrive at the online channel —
+     * the WF-7 shortage case (the garment was flagged `missing` through
+     * InventoryMovementService::record() during the discrepancy receive).
+     * The transfer item's `received` flag is the authoritative arrival
+     * record; the garment's live status is the authoritative physical
+     * truth — both must agree on "missing" before cancellation may
+     * proceed past this item.
+     */
+    protected function isShortageMissingGarment(OnlineOrderItem $item, TransferRequest $transfer): bool
+    {
+        if ($item->garment_id === null) {
+            return false;
+        }
+
+        $arrived = $transfer->items()
+            ->where('garment_id', $item->garment_id)
+            ->where('received', true)
+            ->exists();
+
+        if ($arrived) {
+            return false;
+        }
+
+        $status = Garment::whereKey($item->garment_id)->value('current_status');
+
+        return $status === Garment::STATUS_MISSING;
     }
 
     /**

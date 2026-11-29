@@ -4,6 +4,7 @@ namespace App\Modules\Transfers\Models;
 
 use App\Modules\Audit\Traits\Auditable;
 use App\Modules\Identity\Models\User;
+use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Organization\Models\Branch;
 use Database\Factories\TransferRequestFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -144,6 +145,17 @@ class TransferRequest extends Model
     public function discrepancies(): HasMany
     {
         return $this->hasMany(TransferDiscrepancy::class, 'transfer_request_id');
+    }
+
+    /**
+     * The online order this transfer sources (Session 4.2 linkage — null for
+     * every regular Phase 3 transfer). Read-only cross-reference: the online
+     * module owns the write path (confirmOrder sets online_order_id through
+     * TransferService::createRequest) and the transfer module never mutates it.
+     */
+    public function onlineOrder(): BelongsTo
+    {
+        return $this->belongsTo(OnlineOrder::class, 'online_order_id');
     }
 
     /*

@@ -11,6 +11,7 @@ use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Online\Models\OnlineOrderItem;
 use App\Modules\Online\Services\OnlineOrderService;
 use App\Modules\Organization\Models\Branch;
+use App\Modules\Transfers\Models\TransferRequest;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -44,6 +45,20 @@ use Livewire\Component;
  * RESERVATION-AGE VISIBILITY (ADR-008 mitigation, docs/18 §2): items with
  * a live reservation display "reserved for Xh" (hours since the backing
  * transfer request was created — the reservation's start).
+ *
+ * TRANSFER-SYNC SURFACE (Session 4.5): per-item transfer status badges and
+ * the derived `missing_at_online` display state (item dispatched + its
+ * transfer settled `discrepancy` + the garment did NOT arrive — derived,
+ * never stored, docs/03's enum untouched), the "Ready for courier
+ * dispatch" gate banner (rendered ONLY when the order is
+ * `transfers_received` — the 4.5 gate), and the shortage discrepancy
+ * banner with the two documented resolution paths (§3.6 decision 9:
+ * cancel the order — 4.3 — or the supervisor requests a replacement
+ * transfer manually through the Transfers module; no auto re-sourcing).
+ * The cancel button's state list includes `transfers_dispatched` because
+ * that is where a shortage order settles — the service remains the
+ * authority: genuinely in-transit/received items are rejected there with
+ * the named-item 4.3 messages (presentation guard, not business logic).
  *
  * Session 4.6 wires the courier-dispatch form here; Session 4.7 wires the
  * record-payment form — they are intentionally absent in 4.4.
@@ -349,11 +364,21 @@ class OnlineOrderView extends Component
 
         return view('livewire.online.orders.view', [
             'canConfirm' => auth()->user()?->can('confirm', $this->order) && $this->order->isPendingConfirmation(),
+            // Session 4.5: transfers_dispatched joins the render list — the
+            // shortage order settles there, and "cancel the order" is its
+            // documented resolution path (§3.6 decision 9). The service
+            // re-validates every state rule under the lock (in-transit /
+            // received garments are named-item rejections there).
             'canCancel' => auth()->user()?->can('cancel', $this->order)
-                && in_array($this->order->status, [OnlineOrder::STATUS_PENDING_CONFIRMATION, OnlineOrder::STATUS_TRANSFERS_PENDING], true),
+                && in_array($this->order->status, [
+                    OnlineOrder::STATUS_PENDING_CONFIRMATION,
+                    OnlineOrder::STATUS_TRANSFERS_PENDING,
+                    OnlineOrder::STATUS_TRANSFERS_DISPATCHED,
+                ], true),
             'canRelease' => auth()->user()?->can('releaseReservation', $this->order),
             'timeline' => $this->buildTimeline(),
             'branchCodes' => Branch::query()->orderBy('id')->pluck('code', 'id'),
+            'missingItems' => $this->missingAtOnlineItems(),
         ])->layout('layouts.app');
     }
 
@@ -470,7 +495,48 @@ class OnlineOrderView extends Component
         return max(0, (int) floor($startedAt->diffInHours(now())));
     }
 
-    protected function itemLabel(OnlineOrderItem $item): string
+    /*
+     *----------------------------------------------------------------------
+     * Session 4.5 — transfer-sync display helpers (READ-only, derived)
+     *----------------------------------------------------------------------
+     */
+
+    /**
+     * The DERIVED `missing_at_online` display state (docs/17 §4.5
+     * deliverable 1 — derived, NOT stored, docs/03's item enum untouched):
+     * the item sits at `transfer_dispatched` while its transfer settled in
+     * `discrepancy` and the item's garment did NOT arrive (the transfer
+     * item's `received` flag is the authoritative arrival record — eager-
+     * loaded with the order, no per-item query).
+     */
+    public function itemMissingAtOnline(OnlineOrderItem $item): bool
+    {
+        $transfer = $item->transferRequest;
+
+        if ($item->status !== OnlineOrderItem::STATUS_TRANSFER_DISPATCHED
+            || ! $transfer
+            || $transfer->status !== TransferRequest::STATUS_DISCREPANCY) {
+            return false;
+        }
+
+        return ! $transfer->items
+            ->contains(fn ($transferItem) => (int) $transferItem->garment_id === (int) $item->garment_id
+                && $transferItem->received);
+    }
+
+    /** The shortage-flagged items of this order (the discrepancy banner's data). */
+    protected function missingAtOnlineItems(): Collection
+    {
+        return $this->order->items
+            ->filter(fn (OnlineOrderItem $item) => $this->itemMissingAtOnline($item))
+            ->values();
+    }
+
+    /**
+     * Public so the view can label the shortage-banner items (Session 4.5
+     * discrepancy banner) — the same convention as reservationAgeHours().
+     */
+    public function itemLabel(OnlineOrderItem $item): string
     {
         $product = $item->product ?? Product::find($item->product_id);
         $label = $product?->code ?? ('product #'.$item->product_id);
@@ -493,6 +559,9 @@ class OnlineOrderView extends Component
             'items.productSize',
             'items.sourceBranch:id,code,name',
             'items.transferRequest:id,request_number,status,from_branch_id,to_branch_id,requested_at,online_order_id',
+            // Session 4.5: the transfer items' received flags — the derived
+            // missing-at-online state reads them (no per-item query).
+            'items.transferRequest.items:transfer_request_id,garment_id,received',
             'items.garment:id,barcode',
             'customer:id,phone,name,address',
             'staff:id,username,full_name',

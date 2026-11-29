@@ -632,6 +632,48 @@ Two integration frictions surfaced the moment that mandate met the Phase 1 permi
 
 ---
 
+## ADR-022: Transfer→Order Status Sync — Event-Driven One-Way Mirror, Band-Gated, with the Shortage Cancellation Path
+
+**Status:** Accepted
+**Date:** November 2026
+**Session:** Phase 4.5 (docs/17) — transfer tracking & online-channel receiving sync.
+
+### Context
+
+Session 4.2 confirmed orders into per-item transfer requests (ADR-021) but left the item/order statuses at `transfer_requested`/`transfers_pending`: the WF-8 gate could not advance, because nothing linked the transfer lifecycle back to the order. The Phase 3 events `TransferDispatched`/`TransferReceived` already fire AFTER their transactions commit, so the missing piece was a mirror: on each event, move the linked items' statuses and the composite order status — without ever letting a mirror write become an unsanctioned status writer, and without breaking the Session 4.3 cancellation matrix.
+
+Four design tensions had to be resolved before any listener could exist:
+
+1. **Who owns the rules.** Listeners that contain state logic become a second write path that no guard test can reason about. Every rule must live in `OnlineOrderService`, with the listeners thin (catch-and-log, the audit-listener convention) so a failed sync can never corrupt a committed transfer operation.
+2. **What the mirror may touch.** A naive "sync the order" listener could resurrect a cancelled order or advance one that is already with the courier. The mirror needs an explicit BAND (`transfers_pending`/`transfers_dispatched`) beyond which it is a no-op, one-way item transitions (only FROM the lower status), and a composite re-derivation that never moves the order backward or out of the band.
+3. **Shortage at online receiving (WF-7).** A discrepancy receive leaves the missing garment's item at `transfer_dispatched` forever — under the Session 4.3 matrix that would pin the order at `transfers_dispatched` permanently, with "cancel" rejected by the very state the shortage produced. docs/17 §3.6 decision 9 names "cancel the order" as the documented resolution path, which REQUIRES the state alone to stop hard-blocking: per-item reality (a genuinely in-transit or received garment) must decide, named-item messages unchanged.
+4. **Audit and event surface.** Each trigger is already audited authoritatively by the transfer module (`transfer.dispatch`/`transfer.receive`), and every order-status change the mirror makes emits the model trait's `online_order.update` audit row inside the sync's own transaction — a dedicated `online_order.transfer_sync` action would triple-log one business fact. Likewise, `transfers_received` is fully derivable from item states; a new domain event would be redundant surface.
+
+### Decision
+
+1. **Event-driven thin listeners, one service.** `SyncOrderItemsOnTransferDispatched`/`SyncOrderItemsOnTransferReceived` (registered synchronously in `OnlineServiceProvider`) delegate every state rule to `OnlineOrderService::syncFromTransferDispatch/syncFromTransferReceived`, swallow exceptions into a logged error, and observe only committed state (the events fire post-commit). No new domain event is introduced for the `transfers_received` gate (decision recorded; the status is derivable).
+2. **The sync band.** `SYNCABLE_ORDER_STATUSES` = `transfers_pending`, `transfers_dispatched`. Under the locked order row, a mirror for any other status (cancelled, received, courier-handled) is a no-op — a stale or re-delivered event can never resurrect or rewind an order. Item transitions are one-way (only FROM the lower status), so re-delivered events are proven no-ops by test.
+3. **The exact gate.** The order reaches `transfers_received` exactly when EVERY item is `received_at_online` (or a beyond state). Arrival is decided PER ITEM from the transfer item's `received` flag — the authoritative arrival record — so a WF-7 discrepancy receive updates nothing for its missing garment: the item keeps `transfer_dispatched`, the gate can never fire for the shorted order, and the view derives a `missing_at_online` display state (never stored — the docs/03 enum is untouched).
+4. **Shortage cancellation path (extends the 4.3 matrix).** `transfers_dispatched` joins `CANCELLABLE_ORDER_STATUSES`; the state alone no longer hard-blocks. `blockingItemsForCancellation()` remains the authority: a genuinely dispatched/received item still blocks with the named-item message, while a discrepancy-transfer item whose garment is BOTH not-arrived AND physically `missing` (the sanctioned WF-7 flag) is exempted — it contributes nothing to release and keeps its trail under the cancelled order. A discrepancy whose garment is not missing is treated as a data anomaly and still blocks defensively.
+5. **Self-heal instead of retries.** `resyncOrderStatus(order)` re-derives item statuses FROM THE LIVE TRANSFER STATES and re-fires the composite gate — idempotent, one-way, band-guarded. A listener failure (logged) self-heals through this method; no queue, no retry infrastructure, because the transfer operation itself is durable and remains the derivation source.
+6. **Audit folding.** No new `online_order.transfer_sync` audit action: the triggering operation is audited by the transfer module, and the order-status change emits `online_order.update` automatically (previous/new values) inside the sync transaction — one business fact, its authoritative logs.
+
+### Rationale
+
+- Centralizing the rules in `OnlineOrderService` keeps every status write inside the reviewed, guard-tested service layer ("no manual status writes outside services" — docs/17 §4.5); the listeners contain zero business logic and cannot corrupt a committed operation (catch-and-log proven by injected-failure test).
+- The band + one-way + under-lock design makes the mirror monotone and idempotent under re-delivery — the cheapest correct answer to at-least-once event semantics, with no infrastructure.
+- The per-item authority for cancellation matches the phase's philosophy (the 4.3 named-item matrix) and converts the shortage dead-end into the documented resolution path instead of a permanently stuck order.
+- Deriving `missing_at_online` in the view (not storing it) honors docs/03's stable enums and keeps one source of truth (the transfer item's `received` flag).
+
+### Consequences
+
+- The dispatch/receive flows of Phase 3 are untouched: for non-online transfers (`online_order_id` null) the listeners resolve no order and no-op silently — proven by test.
+- Session 4.6 (courier dispatch) builds directly on the gate: `transfers_received` is its ready-for-dispatch input, and the item band it advances (`courier_dispatched`) is already respected as "beyond" by the mirror.
+- The manual-release guard message for a dispatched item now comes from the guard's first branch ("no live reservation to release (item status: transfer_dispatched)") instead of the projection-ownership branch — same protection, clearer message; the 4.3 test documents the change.
+- A cancelled order whose stale events are replayed stays cancelled (band test); `resyncOrderStatus` is safe to run ad-hoc.
+
+---
+
 ## Summary of ADRs
 
 
@@ -658,6 +700,7 @@ Two integration frictions surfaced the moment that mandate met the Phase 1 permi
 | ADR-019 | Barcode Generation Library — picqer/php-barcode-generator | Accepted |
 | ADR-020 | Garment Row Locking Convention — Single Sanctioned Mutation Path | Accepted |
 | ADR-021 | Online Order Confirmation — Orchestrated Transfer Creation | Accepted |
+| ADR-022 | Transfer→Order Status Sync — Event-Driven One-Way Mirror, Band-Gated | Accepted |
 
 ---
 

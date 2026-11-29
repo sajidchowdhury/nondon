@@ -87,7 +87,13 @@ class TransferList extends Component
         $isAdmin = $user?->hasRole('main_branch_admin');
 
         $query = TransferRequest::query()
-            ->with(['fromBranch:id,code,name', 'toBranch:id,code,name', 'requestedBy:id,full_name,username']);
+            ->with(['fromBranch:id,code,name', 'toBranch:id,code,name', 'requestedBy:id,full_name,username'])
+            // Session 4.5 (docs/17 §4.5 deliverable 3): online-bound transfers
+            // (to_branch = the online channel) surface their linked order —
+            // the FK is populated by OnlineOrderService::confirmOrder()
+            // (Session 4.2). Regular Phase 3 transfers have null online_order_id
+            // and simply show nothing here.
+            ->with(['onlineOrder:id,order_number']);
 
         // Branch scope: non-admins see only transfers involving their own
         // branch. The admin is NOT branch-assigned — applying the scope to

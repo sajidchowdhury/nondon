@@ -348,15 +348,21 @@ describe('cancellation matrix — blocked states (named rules, zero side effects
         Event::assertNotDispatched(OnlineOrderCancelled::class);
     });
 
-    it('blocks cancelling a transfers_dispatched order with the in-transit rule, courier_dispatched with the 4.6 pointer, and delivered with the Phase 5 rule', function () {
+    it('blocks cancelling a transfers_received order with the receipt rule, courier_dispatched with the 4.6 pointer, and delivered with the Phase 5 rule', function () {
         $product = Product::factory()->create();
         availableGarmentAtBranch($this->b1, $product); // the order's reservation
         $order = confirmedCancellationOrder($product, 1);
 
-        // Fixture shortcut for states Session 4.5/4.6 will set through
-        // their own sync services (same convention as 4.2's fixture writes).
+        // NOTE (Session 4.5): transfers_dispatched NO LONGER hard-blocks at
+        // the state level (docs/17 §3.6 decision 9 — the shortage-order
+        // resolution path). Per-item reality decides: a genuinely in-transit
+        // garment still blocks with the named-item message (covered by the
+        // mixed-state matrix test above), while a shorted order (nothing in
+        // flight) cancels — tested in OnlineOrderTransferSyncTest. The
+        // fixture here keeps only the three states that block REGARDLESS of
+        // item reality. Fixture shortcut for states Session 4.5/4.6 set
+        // through their own sync services (same convention as 4.2's writes).
         foreach ([
-            OnlineOrder::STATUS_TRANSFERS_DISPATCHED => 'in transit',
             OnlineOrder::STATUS_TRANSFERS_RECEIVED => 'received at the online channel',
             OnlineOrder::STATUS_COURIER_DISPATCHED => 'with the courier',
             OnlineOrder::STATUS_DELIVERED => 'delivered order cannot be cancelled',
@@ -862,9 +868,13 @@ describe('manual reservation release (ADR-008)', function () {
         }
 
         // An in-transit item (garment dispatched — the reservation was
-        // consumed by the dispatch; the item status itself stays
-        // transfer_requested until Session 4.5's sync, so the projection
-        // ownership check is what refuses here).
+        // consumed by the dispatch). SINCE SESSION 4.5 the dispatch sync
+        // marks the item transfer_dispatched (docs/17 §4.5), so the
+        // release guard's FIRST branch refuses — the item no longer holds
+        // a live reservation because it is past the requested band, with
+        // the item status named in the message. Pre-4.5 the item stayed
+        // transfer_requested and the projection-ownership check refused
+        // instead — same protection, clearer message, zero side effects.
         availableGarmentAtBranch($this->b1, $product);
         $confirmed = confirmedCancellationOrder($product, 1);
         $confirmedItem = $confirmed->fresh()->items()->first();
@@ -872,11 +882,14 @@ describe('manual reservation release (ADR-008)', function () {
         app(TransferService::class)->approve($transfer, supervisor($this->b1));
         app(TransferService::class)->dispatch($transfer->fresh(), supervisor($this->b1));
 
+        expect($confirmedItem->fresh()->status)->toBe(OnlineOrderItem::STATUS_TRANSFER_DISPATCHED, 'the 4.5 sync mirrored the dispatch');
+
         try {
             app(OnlineOrderService::class)->releaseReservation($confirmedItem->fresh(), onlineSupervisor(), 'In-transit release');
             $this->fail('an in-transit garment cannot be "released"');
         } catch (ValidationException $e) {
-            expect($e->errors()['item'][0])->toContain('no longer held');
+            expect($e->errors()['item'][0])->toContain('no live reservation');
+            expect($e->errors()['item'][0])->toContain(OnlineOrderItem::STATUS_TRANSFER_DISPATCHED);
         }
 
         expect(InventoryMovement::where('movement_type', 'reservation_release')->count())->toBe(0);

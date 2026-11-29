@@ -74,6 +74,16 @@
                         <td class="px-6 py-4 text-sm font-medium text-gray-900 dark:text-white">{{ $transfer->request_number }}</td>
                         <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">
                             {{ $transfer->fromBranch?->code }} → {{ $transfer->toBranch?->code }}
+                            {{-- Session 4.5 (docs/17 §4.5 deliverable 3): online-bound
+                                 transfers surface the order they source. Regular Phase 3
+                                 transfers have no online_order_id and show nothing. --}}
+                            @if($transfer->onlineOrder)
+                            <a href="{{ route('online.orders.show', $transfer->onlineOrder) }}" wire:navigate
+                               class="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200 hover:bg-teal-200 dark:hover:bg-teal-800"
+                               title="{{ __('This transfer sources an online order') }}">
+                                {{ $transfer->onlineOrder->order_number }}
+                            </a>
+                            @endif
                         </td>
                         <td class="px-6 py-4 text-sm">
                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
