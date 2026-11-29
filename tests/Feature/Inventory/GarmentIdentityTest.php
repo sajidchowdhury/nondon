@@ -287,57 +287,22 @@ describe('status helper methods', function () {
     });
 });
 
-describe('status transitions', function () {
-    it('can reserve a garment', function () {
-        $garment = Garment::factory()->available()->create();
-
-        $garment->reserve('transfer_request', 1);
-
-        expect($garment->fresh()->isReserved())->toBeTrue();
-        $projection = GarmentCurrentStock::where('garment_id', $garment->id)->first();
-        expect($projection->reservation_reference_type)->toBe('transfer_request');
-    });
-
-    it('can release a reservation', function () {
-        $garment = Garment::factory()->available()->create();
-        $garment->reserve('transfer_request', 1);
-        $garment->releaseReservation();
-
-        expect($garment->fresh()->isAvailable())->toBeTrue();
-        $projection = GarmentCurrentStock::where('garment_id', $garment->id)->first();
-        expect($projection->reservation_reference_type)->toBeNull();
-    });
-
-    it('can mark as sold', function () {
-        $garment = Garment::factory()->available()->create();
-        $garment->markSold();
-
-        expect($garment->fresh()->isSold())->toBeTrue();
-    });
-
-    it('can mark as damaged', function () {
-        $garment = Garment::factory()->available()->create();
-        $garment->markDamaged();
-
-        expect($garment->fresh()->isDamaged())->toBeTrue();
-    });
-
-    it('can mark as missing', function () {
-        $garment = Garment::factory()->available()->create();
-        $garment->markMissing();
-
-        expect($garment->fresh()->isMissing())->toBeTrue();
-    });
-
-    it('can relocate to a different branch', function () {
-        $garment = Garment::factory()->available()->create();
-        $newBranch = Branch::where('code', 'B1')->first();
-
-        $garment->relocate($newBranch->id);
-
-        expect($garment->fresh()->current_branch_id)->toBe($newBranch->id);
-    });
-});
+/*
+|--------------------------------------------------------------------------
+| Status transitions
+|--------------------------------------------------------------------------
+|
+| The Garment model intentionally exposes NO status-mutating methods
+| (remediation Session R1, docs/16): the legacy reserve()/releaseReservation()/
+| markSold()/markDamaged()/markMissing()/markInTransit()/relocate() mutators
+| bypassed the movement ledger, the audit trail, and the row locks required
+| by ADR-020. Real transitions are exercised where they actually happen —
+| through the services: SaleService (sale), TransferService (reserve /
+| release / dispatch / receive / missing) and InventoryMovementService
+| (state machine, see InventoryMovementValidationTest).
+|
+| GarmentWriterGuardTest mechanically asserts the model stays write-free.
+*/
 
 describe('query scopes', function () {
     it('scopeAvailable returns only available garments', function () {

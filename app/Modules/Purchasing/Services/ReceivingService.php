@@ -189,8 +189,10 @@ class ReceivingService
                 'notes' => $notes,
             ]);
 
-            // Link all created garments to this goods receipt
-            Garment::whereIn('id', $createdGarmentIds)->update([
+            // Bookkeeping FK on rows created by THIS receive — never touches
+            // current_status; the goods-receipt movement row (via
+            // InventoryMovementService) is the sanctioned state write.
+            Garment::whereIn('id', $createdGarmentIds)->update([ // guard-allow: non-status bookkeeping FK on just-created rows (ADR-020)
                 'goods_receipt_id' => $receipt->id,
             ]);
 

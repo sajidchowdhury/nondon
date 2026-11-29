@@ -559,6 +559,41 @@ Use `picqer/php-barcode-generator` (Composer package `picqer/php-barcode-generat
 
 ---
 
+## ADR-020: Garment Row Locking Convention — Single Sanctioned Mutation Path
+
+**Status:** Accepted
+**Date:** November 2026
+**Session:** Remediation R1 (docs/16) — triggered by the Phase 3.12 hardening and the project owner's requirement that *SaleService and TransferService follow one garment row-locking convention and no writer can bypass it*.
+
+### Context
+
+A garment's state (`garments.current_status`, `current_branch_id`, `current_location_id`, and the mirrored `garment_current_stock` projection row) is contended by multiple concurrent writers: POS sales (SaleService), inter-branch transfer reservations/dispatches/receiving (TransferService), and — from Phase 4 — online order reservations. Phase 3.12 proved the core primitive with real PostgreSQL contention tests: `SELECT … FOR UPDATE` row locks + in-lock re-validation, with multi-garment sets locked in ascending id order to make deadlocks structurally impossible.
+
+That primitive was, however, only a convention in two services. The `Garment` model still exposed seven public mutators inherited from Phase 1 (`reserve()`, `releaseReservation()`, `markSold()`, `markDamaged()`, `markMissing()`, `markInTransit()`, `relocate()`), each of which updated the status and projection directly — no movement ledger row, no audit entry, and no lock. They had zero callers (the real workflows all go through the services), but every future session — including Phase 4's online reservations — was one careless `$garment->reserve(...)` away from silently corrupting the ledger and dodging every lock.
+
+### Decision
+
+1. **Single sanctioned mutation path.** Garment state is mutated EXCLUSIVELY by `InventoryMovementService::record()`, which atomically writes the append-only movement ledger, updates the garment, syncs the projection, and emits the audit event — all inside the CALLER's transaction. Creation of new garments (`GarmentIdentityService`, initial `available` state) is the only unlocked write, because the rows do not exist yet and cannot be contended.
+2. **Caller locking obligation.** Every caller of `record()` MUST, inside its own DB transaction, first acquire `SELECT … FOR UPDATE` on every garment row it is about to mutate, and MUST lock multi-garment sets in ascending `garments.id` order. `record()` itself never locks — it runs inside the caller's lock. This is already the implemented behaviour of `SaleService` and `TransferService` (Session 3.12.1); this ADR makes it binding rather than incidental.
+3. **In-lock re-validation.** Availability/saleability checks MUST be repeated AFTER the lock is acquired, against the locked (committed) row — a pre-check outside the transaction is an optimization for clear error messages, never authoritative.
+4. **No bypass methods.** The legacy model mutators are deleted (not deprecated — deprecation keeps the trap armed). The `Garment` model exposes state READS and query scopes only. A mechanical guard test (`tests/Unit/Architecture/GarmentWriterGuardTest.php`) fails the suite if any code outside the allow-list (`InventoryMovementService`, `GarmentIdentityService`, `StockProjectionService` for projection-only utilities) attempts a garment-state write, or if the `Garment` model ever regains a status mutator.
+5. **Reservation ownership.** Reservation identity is carried by `garment_current_stock.reservation_reference_type/id` — a workflow may only dispatch/release/fulfil a reservation that ITS OWN reference still holds. Phase 4 online orders participate on exactly these terms.
+
+### Rationale
+
+- Row locks are the only mechanism PostgreSQL offers that serializes concurrent writers on the SAME row; optimistic retries would explode the POS code paths.
+- A convention enforced only by review discipline erodes across sessions; a failing test cannot be argued with.
+- Ascending-id lock ordering removes the sale-vs-transfer deadlock class entirely (proven by the 3.12 concurrency suite).
+- Deleting dead-but-dangerous code is cheaper and safer than fencing it.
+
+### Consequences
+
+- Phase 4 (online orders) and Phases 5–8 must route every garment-state change through `record()` under the caller-lock rule; the guard test makes this the path of least resistance.
+- Projection-only writers outside the movement path (`StockProjectionService`, used for rebuild/repair utilities) remain allow-listed but cannot change garment state; the R3 projection/ledger/browser consistency test (docs/16) detects projection drift.
+- The guard test's allow-list is deliberate friction: adding a new garment-state writer REQUIRES updating the allow-list, which makes the decision visible in review.
+
+---
+
 ## Summary of ADRs
 
 | ADR | Title | Status |
@@ -582,6 +617,7 @@ Use `picqer/php-barcode-generator` (Composer package `picqer/php-barcode-generat
 | ADR-017 | Spatie Laravel Permission for RBAC | Accepted |
 | ADR-018 | Search vs. Report Boundary for Date Restrictions | Accepted |
 | ADR-019 | Barcode Generation Library — picqer/php-barcode-generator | Accepted |
+| ADR-020 | Garment Row Locking Convention — Single Sanctioned Mutation Path | Accepted |
 
 ---
 

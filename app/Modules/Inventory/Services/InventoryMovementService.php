@@ -54,7 +54,26 @@ class InventoryMovementService
     /**
      * Record a new inventory movement.
      *
-     * This is the primary method for recording all stock changes.
+     * This is the primary — and ONLY — sanctioned path for mutating garment
+     * state (ADR-020, docs/10): it atomically records the append-only ledger
+     * row, updates the garment, syncs the GarmentCurrentStock projection, and
+     * emits the audit event.
+     *
+     * CALLER OBLIGATIONS (ADR-020 §2 — implemented by SaleService and
+     * TransferService; enforced by tests/Unit/Architecture/GarmentWriterGuardTest):
+     * 1. Call this INSIDE your own DB::transaction().
+     * 2. BEFORE calling, acquire SELECT ... FOR UPDATE on every garment row
+     *    you are about to mutate, and lock multi-garment sets in ascending
+     *    garments.id order (deadlock freedom).
+     * 3. Re-validate availability/saleability AFTER the lock is acquired —
+     *    a pre-check outside the transaction is only a UX optimization,
+     *    never authoritative.
+     *
+     * This method itself performs NO locking — it is called under the
+     * caller's lock. Garment creation is the sole unlocked write (rows do
+     * not exist yet and cannot be contended) and belongs to
+     * GarmentIdentityService.
+     *
      * It performs the following atomically within a transaction:
      * 1. Validates the garment's current status against the movement's
      *    state-machine rules (rejected movements never write anything)

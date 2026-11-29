@@ -298,133 +298,21 @@ class Garment extends Model
 
     /*
     |--------------------------------------------------------------------------
-    | Status Transition Methods
+    | Garment State Mutations — NO status-mutating methods live here.
     |
-    * These methods change the garment's status. They should be called
-    * within a database transaction by the InventoryMovementService
-    * (Session 1.10) which also records the movement in the append-only
-    * ledger. For now, they update the status and create a current stock
-    | projection entry.
+    | Garment state (current_status / branch / reservation reference) is
+    | mutated EXCLUSIVELY through InventoryMovementService::record(), which
+    | writes the append-only movement ledger, keeps the projection in sync,
+    | and audits — inside the CALLER's transaction. Callers MUST hold a
+    | SELECT ... FOR UPDATE row lock on the garment(s) first and lock
+    | multi-garment sets in ascending id order (ADR-020).
+    |
+    | Direct model mutators (markSold(), reserve(), relocate(), ...) were
+    | removed in remediation Session R1 (docs/16): they bypassed the ledger,
+    | the audit trail, and every lock, and were a standing invitation for
+    | future writers to dodge the locking convention.
     |--------------------------------------------------------------------------
     */
-
-    /**
-     * Reserve the garment against a reference (transfer request or online order).
-     */
-    public function reserve(string $referenceType, int $referenceId): self
-    {
-        $this->update([
-            'current_status' => self::STATUS_RESERVED,
-        ]);
-
-        $this->updateCurrentStock([
-            'reservation_reference_type' => $referenceType,
-            'reservation_reference_id' => $referenceId,
-        ]);
-
-        return $this->fresh();
-    }
-
-    /**
-     * Release a reservation (garment returns to available).
-     */
-    public function releaseReservation(): self
-    {
-        $this->update([
-            'current_status' => self::STATUS_AVAILABLE,
-        ]);
-
-        $this->updateCurrentStock([
-            'reservation_reference_type' => null,
-            'reservation_reference_id' => null,
-        ]);
-
-        return $this->fresh();
-    }
-
-    /**
-     * Mark the garment as sold.
-     */
-    public function markSold(): self
-    {
-        $this->update([
-            'current_status' => self::STATUS_SOLD,
-        ]);
-
-        $this->updateCurrentStock([
-            'reservation_reference_type' => null,
-            'reservation_reference_id' => null,
-        ]);
-
-        return $this->fresh();
-    }
-
-    /**
-     * Mark the garment as damaged.
-     */
-    public function markDamaged(): self
-    {
-        $this->update(['current_status' => self::STATUS_DAMAGED]);
-        $this->updateCurrentStock();
-
-        return $this->fresh();
-    }
-
-    /**
-     * Mark the garment as missing.
-     */
-    public function markMissing(): self
-    {
-        $this->update(['current_status' => self::STATUS_MISSING]);
-        $this->updateCurrentStock();
-
-        return $this->fresh();
-    }
-
-    /**
-     * Mark the garment as in transit (during transfer).
-     */
-    public function markInTransit(int $toBranchId): self
-    {
-        $this->update([
-            'current_status' => self::STATUS_IN_TRANSIT,
-        ]);
-
-        $this->updateCurrentStock();
-
-        return $this->fresh();
-    }
-
-    /**
-     * Update the garment's branch and location (e.g., after transfer receiving).
-     */
-    public function relocate(int $branchId, ?int $locationId = null): self
-    {
-        $this->update([
-            'current_branch_id' => $branchId,
-            'current_location_id' => $locationId,
-        ]);
-
-        $this->updateCurrentStock();
-
-        return $this->fresh();
-    }
-
-    /**
-     * Update or create the current stock projection for this garment.
-     */
-    protected function updateCurrentStock(array $overrides = []): void
-    {
-        GarmentCurrentStock::updateOrCreate(
-            ['garment_id' => $this->id],
-            array_merge([
-                'current_status' => $this->current_status,
-                'current_branch_id' => $this->current_branch_id,
-                'current_location_id' => $this->current_location_id,
-                'updated_at' => now(),
-            ], $overrides)
-        );
-    }
 
     /*
     |--------------------------------------------------------------------------
