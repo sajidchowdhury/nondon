@@ -210,6 +210,8 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 
 **Hardening: COMPLETE** (Session 3.12 — see docs/14 §3.12 and docs/15). TransferService/SaleService row-lock concurrency safety proven by real PostgreSQL contention tests; movement state machine; audit completeness; five-role sensitive-data coverage; transfer-history date filters; performance optimizations. Final regression: 943 tests / 2,740 assertions, all green on PostgreSQL.
 
+**Remaining risks: triaged** — the five documented limitations from docs/15 §F are accepted as documented limitations where safe; the subset that must be fixed before Phase 4 is scheduled as remediation sessions R1–R5 in docs/16 (garment row-locking convention enforcement, unknown-movement-type rejection, projection/ledger/browser consistency test, `requested_at` index decision record, and the Phase 4 pre-implementation safety review gate).
+
 **Goal:** Enable physical POS sales and inter-branch transfers.
 
 **Modules:**
@@ -269,6 +271,8 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 - Online Orders
 - Courier Reconciliation
 
+**Pre-implementation gate (MANDATORY, before Session 4.1 writes code):** execute the Phase 4 Pre-Implementation Safety Review (docs/16 §Session R5) and deliver docs/17 with all five items evidenced: (1) online order reservations use the ADR-020 garment row-locking convention (same primitive as SaleService/TransferService, proven by real PostgreSQL contention tests), (2) reservations are released on payment failure/expiry with ownership checks — never orphaned, (3) payment callbacks are idempotent — replaying the same callback cannot duplicate a sale or double-deduct stock, (4) any new Phase 4 movement type is registered in `InventoryMovement::TYPES` + `ALLOWED_FROM_STATUSES` with tests, (5) fast-read extension points (projection/index plans) are documented for new read-heavy screens.
+
 **Tasks:**
 1. **Online order management:**
    - Order creation (online team).
@@ -304,6 +308,9 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 - Online channel cash account tracks settlements.
 
 **Exit criteria:**
+- Pre-implementation safety review (docs/16 §R5) completed and delivered as docs/17 — all five items evidenced.
+- Online reservation contention tests green (POS sale vs online reservation; transfer vs online reservation).
+- Payment callback replay test green (identical callback fired twice → exactly one sale, one stock deduction).
 - Multi-branch online order tested (2+ source branches).
 - COD settlement reconciliation tested.
 - Order cancellation before and after dispatch tested.
@@ -345,6 +352,8 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
    - Transfer to Main Branch for inspection.
    - Disposition decision (admin): repair, supplier return, clearance, dispose.
    - Supplier rejection handling.
+
+**Movement-type rule (mandatory):** every movement type this phase introduces (`return_from_customer`, `return_to_supplier`, widened damage rules, clearance/disposal if landed here) MUST be registered in `InventoryMovementService::ALLOWED_FROM_STATUSES` with transition tests in the same session that implements it (docs/16 §Session R2 / §3). Unknown types are rejected outright by the R2 guard — silent acceptance is no longer possible.
 
 **Deliverables:**
 - Physical returns work with 7-day check and original-branch enforcement.
@@ -457,6 +466,11 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
    - Investigation status.
    - Admin approves location correction.
 
+**Carry-forward work from Phase 3 (docs/16 §3):**
+- Migrate the CrossBranchStockBrowser aggregate (and `StockProjectionService::getAvailableStockForBranch`) onto the `garment_current_stock` projection — the docs/16 R3 consistency test (projection/ledger/browser three-way agreement) is the safety net for this migration.
+- Review the `transfer_requests.requested_at` index decision record (docs/16 §Session R4): if a trigger condition is met (row volume ~10⁵+, EXPLAIN p95 > 100 ms, or user-reported slowness), add the reviewed single-column or composite `(from_branch_id, requested_at)` index using `CREATE INDEX CONCURRENTLY`.
+- Register stock-control movement types (`stock_count_freeze`, `stock_count_release`, `stock_adjustment`, `recovery`) in `ALLOWED_FROM_STATUSES` with tests.
+
 6. **Inventory alerts:**
    - Individual discrepancy alerts.
    - Repeated pattern alerts (same branch, same employee).
@@ -500,6 +514,8 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
    - Push: send offline sales to server.
    - Pull: refresh cache with updated data.
    - Idempotent push (UUID deduplication).
+
+**Movement-type rule (mandatory):** `sale_offline` and any other movement type introduced here MUST be mapped in `InventoryMovementService::ALLOWED_FROM_STATUSES` with transition tests (docs/16 §Session R2 / §3).
 
 4. **Conflict resolution:**
    - Detect garment already sold (server-side check).
@@ -596,6 +612,15 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
    - Acceptance criteria verification.
    - Performance testing.
    - User acceptance testing (UAT).
+
+1b. **CI pipeline stand-up (from docs/16 §Risk 5 finding — the repository currently has no GitHub Actions workflow):**
+   - GitHub Actions workflow running the three suites (Unit + Feature + Concurrency) on PostgreSQL 16.
+   - The Concurrency suite is adopted verbatim — it is deterministic and CI-safe by design (ConcurrencyTestCase, bounded lock_timeout).
+   - Optional decision point: an OS-level parallel-process concurrency harness is NOT mandatory (the two-connection contention pattern is accepted evidence — docs/16 §Risk 5); build one only if production incidents justify it.
+
+1c. **Load & stress testing (mandatory pre-launch):**
+   - Production-like load testing of POS sale, transfer lifecycle, and stock browsing at projected volumes.
+   - Includes the `transfer_requests.requested_at` index re-check from docs/16 §Session R4 if not already triggered in Phase 7.
 
 2. **Security review:**
    - No-auto-logout decision review.

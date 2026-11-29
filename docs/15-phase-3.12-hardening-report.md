@@ -99,6 +99,8 @@ Nothing critical. Documented, deliberate limitations: §F.
 
 ## F. Remaining Risks (explicit)
 
+> **Triage note (29 Nov 2026):** the five items below were reviewed by the project owner and accepted as documented limitations where safe. The remediation plan — what is fixed now (sessions R1–R4), what is deferred with owner phases and trigger conditions, and the mandatory Phase 4 pre-implementation safety review (session R5) — lives in **`docs/16-phase-3-remaining-risks-remediation-plan.md`**, with roadmap anchors in `docs/11-development-roadmap.md`.
+
 1. **In-lock re-validation for `createRequest` is defensive depth**: the deterministic tests prove (a) the service truly blocks on row locks (55P03), and (b) committed-state changes always reject. The narrow in-lock re-check itself only fires when state changes between the fast pre-check and the lock — inherently racy to pin deterministically; the combined guarantees are proven instead.
 2. **CrossBranchStockBrowser aggregates on `garments`** rather than the `garment_current_stock` projection (the plan's letter). Functionally verified; now paginated. Consider migrating the aggregate onto the projection in Phase 7 (stock control) when counts semantics are revisited.
 3. **`transfer_requests.requested_at` has no dedicated index.** Date-range filtering scans the table. Fine at Phase 3 volumes; revisit if transfer volume grows beyond ~10⁵ rows.
