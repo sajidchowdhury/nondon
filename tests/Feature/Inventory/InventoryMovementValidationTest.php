@@ -18,6 +18,10 @@
 |   2. The legal real-workflow paths still pass (positive controls).
 |   3. Types not yet governed by a workflow (Phase 5–8) remain
 |      unrestricted, so this validation never blocks future phases.
+|   4. Session R2 (docs/16): types that are not even KNOWN (outside
+|      InventoryMovement::TYPES) are rejected outright — an unknown type
+|      never silently writes a meaningless ledger row + no-op projection
+|      update.
 */
 
 use App\Modules\Audit\Models\AuditLog;
@@ -157,6 +161,87 @@ describe('types not yet governed by a workflow stay unrestricted', function () {
 
         expect($movement->to_status)->toBe(Garment::STATUS_AVAILABLE);
     });
+});
+
+describe('unknown movement types are rejected outright (Session R2 — docs/16)', function () {
+    it('rejects a movement type outside InventoryMovement::TYPES with zero writes', function () {
+        $garment = movementGarment(Garment::STATUS_AVAILABLE);
+        $service = app(InventoryMovementService::class);
+
+        // An unknown type is a programmer error (typo / arbitrary string),
+        // not a business-rule violation — hence InvalidArgumentException,
+        // thrown BEFORE any write is attempted.
+        expect(fn () => $service->record($garment, 'totally_unknown_type'))
+            ->toThrow(InvalidArgumentException::class);
+
+        // Nothing was written: no ledger row, garment unchanged,
+        // projection unchanged, no audit entry.
+        expect(InventoryMovement::where('garment_id', $garment->id)
+            ->where('movement_type', 'totally_unknown_type')->exists())->toBeFalse()
+            ->and(InventoryMovement::where('garment_id', $garment->id)->exists())->toBeFalse()
+            ->and($garment->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE)
+            ->and(GarmentCurrentStock::find($garment->id)->current_status)->toBe(Garment::STATUS_AVAILABLE)
+            ->and(AuditLog::where('action', 'inventory.movement')
+                ->where('reference_type', 'garment')
+                ->where('reference_id', $garment->id)->exists())->toBeFalse();
+    });
+
+    it('names the offending type and the valid types in the message', function () {
+        $garment = movementGarment(Garment::STATUS_AVAILABLE);
+
+        try {
+            app(InventoryMovementService::class)->record($garment, 'sael');
+            $this->fail('Expected InvalidArgumentException');
+        } catch (InvalidArgumentException $e) {
+            expect($e->getMessage())->toContain('sael')
+                ->and($e->getMessage())->toContain(InventoryMovement::TYPE_SALE);
+        }
+    });
+
+    it('rejects an unknown type even when the state machine would have allowed the operation', function () {
+        // A typo of a legal type must not be rescued by the state machine —
+        // the known-type guard runs FIRST and is authoritative.
+        $garment = movementGarment(Garment::STATUS_RESERVED);
+
+        expect(fn () => app(InventoryMovementService::class)
+            ->record($garment, 'reservation_typo'))
+            ->toThrow(InvalidArgumentException::class);
+
+        expect($garment->fresh()->current_status)->toBe(Garment::STATUS_RESERVED);
+    });
+});
+
+describe('known-but-ungoverned types still pass the known-type guard (extension point preserved)', function () {
+    // Derived from the REAL state-machine map via reflection, so this test
+    // self-maintains: when a phase registers a type in ALLOWED_FROM_STATUSES
+    // it automatically leaves this list, and the state machine's own test
+    // coverage takes over.
+    $ungoverned = (function () {
+        $map = (new ReflectionClass(InventoryMovementService::class))
+            ->getConstant('ALLOWED_FROM_STATUSES');
+
+        return array_values(array_diff(InventoryMovement::TYPES, array_keys($map)));
+    })();
+
+    it('has ungoverned types to protect (the Phase 5–8 extension point is real)', function () use ($ungoverned) {
+        expect(count($ungoverned))->toBeGreaterThan(0);
+    });
+
+    foreach ($ungoverned as $type) {
+        it("executes {$type} without a known-type rejection", function () use ($type) {
+            $garment = movementGarment(Garment::STATUS_AVAILABLE);
+
+            // No exception: the type is KNOWN, just not yet governed by a
+            // workflow. The movement row is recorded (determineToStatus maps
+            // each type's effect; ungoverned-but-known types are forward
+            // declarations for Phases 5–8).
+            $movement = app(InventoryMovementService::class)->record($garment, $type);
+
+            expect(InventoryMovement::where('garment_id', $garment->id)
+                ->where('movement_type', $type)->exists())->toBeTrue()
+                ->and($movement->movement_type)->toBe($type);
+        });
+    }
 });
 
 describe('rejection message is actionable', function () {

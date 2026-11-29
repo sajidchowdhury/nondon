@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 
 class InventoryMovementService
 {
@@ -93,12 +94,23 @@ class InventoryMovementService
      *                          - performed_by: int|null (defaults to authenticated user)
      *                          }
      *
+     * @throws InvalidArgumentException when $movementType is not a known
+     *                                  InventoryMovement::TYPES value — unknown types are never
+     *                                  silently accepted (docs/16 §Session R2)
      * @throws ValidationException when the garment's current status may not
      *                             legally undergo this movement
      */
     public function record(Garment $garment, string $movementType, array $context = []): InventoryMovement
     {
-        // State-machine guard FIRST — an invalid transition never writes a
+        // Unknown-type guard FIRST (Session R2, docs/16): a movement type
+        // outside InventoryMovement::TYPES is a programmer error, not a
+        // business rule violation — reject it loudly instead of silently
+        // writing a meaningless ledger row and a no-op projection update.
+        // Known-but-ungoverned types (Phases 5–8, see ALLOWED_FROM_STATUSES)
+        // continue to pass until their owning phase maps them.
+        $this->assertKnownType($movementType);
+
+        // State-machine guard — an invalid transition never writes a
         // movement row, never touches the garment, and never audits.
         $this->assertTransitionAllowed($movementType, $garment);
 
@@ -162,6 +174,29 @@ class InventoryMovementService
 
             return $movement;
         });
+    }
+
+    /**
+     * Reject movement types that are not defined in InventoryMovement::TYPES.
+     *
+     * Types WITH an ALLOWED_FROM_STATUSES entry are governed by an
+     * implemented workflow (state machine applies). Types WITHOUT one are
+     * known-but-ungoverned (Phase 5–8 forward declarations) and pass the
+     * state machine — but a type that is not even KNOWN (typo, future
+     * developer passing an arbitrary string) is rejected here: writing an
+     * unknown type would produce a ledger row the state machine cannot
+     * reason about and a projection update that means nothing.
+     */
+    protected function assertKnownType(string $movementType): void
+    {
+        if (! in_array($movementType, InventoryMovement::TYPES, true)) {
+            throw new InvalidArgumentException(
+                __('Unknown inventory movement type ":type". Valid types: :types.', [
+                    'type' => $movementType,
+                    'types' => implode(', ', InventoryMovement::TYPES),
+                ])
+            );
+        }
     }
 
     /**
