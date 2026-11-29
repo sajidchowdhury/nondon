@@ -15,7 +15,7 @@
 
 | Session | Status | Commit |
 |---|---|---|
-| 4.0 Phase 4 Pre-Implementation Safety Review (GATE) | PLANNED | — |
+| 4.0 Phase 4 Pre-Implementation Safety Review (GATE) | COMPLETE | (this delivery — see commit history, docs/18) |
 | 4.1 Online Orders Data Model & Order Creation Core | PLANNED | — |
 | 4.2 Order Confirmation & Multi-Branch Sourcing Core (Atomic, Contention-Tested) | PLANNED | — |
 | 4.3 Cancellation Before Dispatch & Manual Reservation Release Core | PLANNED | — |
@@ -228,12 +228,14 @@ Branch scope: online team/supervisor operate on the online channel branch; admin
 
 **3. Roadmap update:** `docs/11-development-roadmap.md` Phase 4 gate line annotated with the docs/18 delivery.
 
-### Acceptance criteria — Session 4.0
-- [ ] `docs/18` exists with all five R5 items checked, each carrying a code reference and a named passing test.
-- [ ] The ADR-008-vs-sweeper and payment-idempotency decisions are recorded in writing (docs/18), referenced from docs/16 §R5 and this document's §3.6.
-- [ ] Full suite green on fresh PostgreSQL + Pint clean (evidence quoted in docs/18).
-- [ ] No feature code, no schema change, no route change in this session's diff.
-- [ ] Committed AND pushed (`docs(phase-4): pre-implementation safety review — five gate items evidenced`).
+### Acceptance criteria — Session 4.0 (COMPLETE — see docs/18)
+- [x] `docs/18` exists with all five R5 items checked, each carrying a code reference and a named passing test.
+- [x] The ADR-008-vs-sweeper and payment-idempotency decisions are recorded in writing (docs/18 §2.3 and §3), referenced from docs/16 §R5 (§5.1 status) and this document's §3.6.
+- [x] Full suite green on fresh PostgreSQL (961/2,864, exit 0, 151.5s) + Pint clean (270 files) — evidence quoted in docs/18 §6.
+- [x] No feature code, no schema change, no route change in this session's diff (docs-only — docs/18 new; docs/11 gate annotation; docs/16 §5.1 status; this tracker).
+- [x] Committed AND pushed (`docs(phase-4): pre-implementation safety review — five gate items evidenced`).
+
+**Gate decisions carried into implementation:** (1) ADR-008 stands — no sweeper/TTL; reservation-age visibility is the mitigation (Session 4.4). (2) Payment idempotency = state machine + row lock + DB backstop + audit; replay test named in Session 4.7; webhook contract recorded for the future. (3) Session 4.8 must add `courier_settlement_lines` indexes (`online_order_id`, `courier_tracking_ref`) in its own migration (docs/18 §5.1 finding). Session 4.5's sync listener must be idempotent with a `resyncOrderStatus()` self-heal path (docs/17 §4.5).
 
 ---
 
