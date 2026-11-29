@@ -1,0 +1,335 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Projection / Ledger / Browser three-way consistency — Session R3 (docs/16)
+|--------------------------------------------------------------------------
+|
+| docs/15 §F risk 2: the stock browser aggregates on the `garments` base
+| table while the `garment_current_stock` projection is the system's
+| fast-read mirror of the movement ledger. Phase 7 will migrate the browser
+| onto the projection; this test is the safety net that makes that
+| migration (and any future projection-relevant change) verifiable:
+|
+| after a realistic battery of committed operations (goods receipt, sale,
+| reservation, dispatch, receive, missing report), for EVERY
+| product×size×branch bucket the three sources must agree exactly:
+|   A. CrossBranchStockBrowser::aggregateRows()  (base-table aggregate)
+|   B. garment_current_stock grouped counts      (the projection)
+|   C. inventory_movements latest-state counts   (the ledger — ground truth)
+|
+| and StockProjectionService::reconcile() must report zero drift.
+|
+| Every status bucket (available / reserved / in_transit) is asserted
+| individually — status mix-ups are the realistic failure mode, not just
+| total-count drift. Dispatched (in_transit) garments group under their
+| DESTINATION branch — all three sources key on the same
+| current_branch_id, so the oracle is convention-independent.
+|
+| The battery drives InventoryMovementService::record() — the single
+| sanctioned write path (ADR-020) that updates both ledger and projection
+| in production. Guard rejections are covered by
+| InventoryMovementValidationTest; here every transition is legal.
+*/
+
+use App\Modules\Catalog\Models\Product;
+use App\Modules\Catalog\Models\ProductSize;
+use App\Modules\Identity\Models\User;
+use App\Modules\Inventory\Http\Livewire\Stock\CrossBranchStockBrowser;
+use App\Modules\Inventory\Models\Garment;
+use App\Modules\Inventory\Models\GarmentCurrentStock;
+use App\Modules\Inventory\Models\InventoryMovement;
+use App\Modules\Inventory\Services\InventoryMovementService;
+use App\Modules\Inventory\Services\StockProjectionService;
+use App\Modules\Organization\Models\Branch;
+use Database\Seeders\BranchSeeder;
+use Database\Seeders\FiscalYearSeeder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+
+beforeEach(function () {
+    $this->seed(BranchSeeder::class);
+    $this->seed(FiscalYearSeeder::class);
+
+    if (! auth()->check()) {
+        auth()->login(User::factory()->create());
+    }
+
+    $this->movementService = app(InventoryMovementService::class);
+    $this->projectionService = app(StockProjectionService::class);
+    $this->main = Branch::where('code', 'M')->firstOrFail();
+    $this->b1 = Branch::where('code', 'B1')->firstOrFail();
+    $this->b2 = Branch::where('code', 'B2')->firstOrFail();
+});
+
+/**
+ * The three-way oracle for one bucket signature
+ * "productId|sizeId|branchId" → counts per tracked status.
+ */
+function consistencyOracles(): array
+{
+    $tracked = [Garment::STATUS_AVAILABLE, Garment::STATUS_RESERVED, Garment::STATUS_IN_TRANSIT];
+
+    // A. Browser aggregate (base table — the source the UI renders today).
+    $browser = app(CrossBranchStockBrowser::class)->aggregateRows()
+        ->mapWithKeys(function ($row) {
+            $key = implode('|', [$row->product_id, $row->product_size_id, $row->current_branch_id]);
+
+            return [
+                $key => [
+                    Garment::STATUS_AVAILABLE => (int) $row->available_count,
+                    Garment::STATUS_RESERVED => (int) $row->reserved_count,
+                    Garment::STATUS_IN_TRANSIT => (int) $row->in_transit_count,
+                ],
+            ];
+        })
+        ->all();
+
+    // B. The projection table, grouped exactly like the browser.
+    $projection = GarmentCurrentStock::query()
+        ->select(
+            'garment_current_stock.current_branch_id',
+            'garments.product_id',
+            'garments.product_size_id',
+            DB::raw("COUNT(*) FILTER (WHERE garment_current_stock.current_status = 'available') as available_count"),
+            DB::raw("COUNT(*) FILTER (WHERE garment_current_stock.current_status = 'reserved') as reserved_count"),
+            DB::raw("COUNT(*) FILTER (WHERE garment_current_stock.current_status = 'in_transit') as in_transit_count"),
+        )
+        ->join('garments', 'garments.id', '=', 'garment_current_stock.garment_id')
+        ->whereIn('garment_current_stock.current_status', $tracked)
+        ->groupBy('garment_current_stock.current_branch_id', 'garments.product_id', 'garments.product_size_id')
+        ->get()
+        ->mapWithKeys(function ($row) {
+            $key = implode('|', [$row->product_id, $row->product_size_id, $row->current_branch_id]);
+
+            return [
+                $key => [
+                    Garment::STATUS_AVAILABLE => (int) $row->available_count,
+                    Garment::STATUS_RESERVED => (int) $row->reserved_count,
+                    Garment::STATUS_IN_TRANSIT => (int) $row->in_transit_count,
+                ],
+            ];
+        })
+        ->all();
+
+    // C. The ledger — ground truth. A garment's CURRENT state is the
+    // to_status/to_branch_id of its latest movement row.
+    $latestRows = DB::table('inventory_movements as m')
+        ->join('garments as g', 'g.id', '=', 'm.garment_id')
+        ->whereIn('m.id', function ($query) {
+            $query->selectRaw('MAX(id)')->from('inventory_movements')->groupBy('garment_id');
+        })
+        ->select('m.to_status', 'm.to_branch_id', 'g.product_id', 'g.product_size_id')
+        ->get();
+
+    $ledger = [];
+    foreach ($latestRows as $row) {
+        if (! in_array($row->to_status, $tracked, true)) {
+            continue; // sold / missing / disposed garments leave the tracked buckets
+        }
+
+        $key = implode('|', [$row->product_id, $row->product_size_id, $row->to_branch_id]);
+        $ledger[$key][$row->to_status] = ($ledger[$key][$row->to_status] ?? 0) + 1;
+    }
+
+    return [$browser, $projection, $ledger];
+}
+
+/**
+ * Assert all three sources agree on every bucket. The bucket set is the
+ * UNION of keys across the three sources — a bucket present in one source
+ * but missing from another is drift (asserted via the 0-vs-N comparison).
+ */
+function expectThreeWayAgreement(): void
+{
+    [$browser, $projection, $ledger] = consistencyOracles();
+
+    $keys = collect($browser)->keys()
+        ->merge(collect($projection)->keys())
+        ->merge(collect($ledger)->keys())
+        ->unique()
+        ->values();
+
+    foreach ($keys as $key) {
+        foreach ([Garment::STATUS_AVAILABLE, Garment::STATUS_RESERVED, Garment::STATUS_IN_TRANSIT] as $status) {
+            $browserCount = $browser[$key][$status] ?? 0;
+            $projectionCount = $projection[$key][$status] ?? 0;
+            $ledgerCount = $ledger[$key][$status] ?? 0;
+
+            expect($browserCount)->toBe($ledgerCount, "browser vs ledger mismatch at bucket {$key} [{$status}]")
+                ->and($projectionCount)->toBe($ledgerCount, "projection vs ledger mismatch at bucket {$key} [{$status}]");
+        }
+    }
+}
+
+test('empty system: three-way oracle agrees and the projection reports zero drift', function () {
+    expectThreeWayAgreement();
+
+    expect($this->projectionService->reconcile())->toBeArray()
+        ->and($this->projectionService->reconcile())->toBeEmpty();
+});
+
+test('battery: receipt, sale, reservation, dispatch, receive, missing — three-way agreement holds', function () {
+    $product = Product::factory()->create();
+    $size = ProductSize::factory()->for($product)->create();
+    $service = $this->movementService;
+
+    // 3 garments received at Main, 2 at B1 (all available after receipt).
+    $mainStock = collect(range(1, 3))->map(function () use ($product, $size, $service) {
+        $garment = Garment::factory()->for($product)->for($size)->create(['current_branch_id' => $this->main->id]);
+        $service->record($garment, InventoryMovement::TYPE_GOODS_RECEIPT, ['to_branch_id' => $this->main->id]);
+
+        return $garment->fresh();
+    });
+
+    $b1Stock = collect(range(1, 2))->map(function () use ($product, $size, $service) {
+        $garment = Garment::factory()->for($product)->for($size)->create(['current_branch_id' => $this->b1->id]);
+        $service->record($garment, InventoryMovement::TYPE_GOODS_RECEIPT, ['to_branch_id' => $this->b1->id]);
+
+        return $garment->fresh();
+    });
+
+    // One Main garment is SOLD (leaves the tracked buckets entirely).
+    $service->record($mainStock[0], InventoryMovement::TYPE_SALE);
+
+    // One Main garment is reserved, dispatched to B1, and received there.
+    $service->record($mainStock[1], InventoryMovement::TYPE_RESERVATION, [
+        'reference_type' => 'transfer_request',
+        'reference_id' => 1,
+    ]);
+    $service->record($mainStock[1], InventoryMovement::TYPE_TRANSFER_DISPATCH, ['to_branch_id' => $this->b1->id]);
+    $service->record($mainStock[1], InventoryMovement::TYPE_TRANSFER_RECEIVE, ['to_branch_id' => $this->b1->id]);
+
+    // One B1 garment is reserved, dispatched toward B2, and reported
+    // MISSING in transit (leaves the tracked buckets entirely).
+    $service->record($b1Stock[0], InventoryMovement::TYPE_RESERVATION, [
+        'reference_type' => 'transfer_request',
+        'reference_id' => 2,
+    ]);
+    $service->record($b1Stock[0], InventoryMovement::TYPE_TRANSFER_DISPATCH, ['to_branch_id' => $this->b2->id]);
+    $service->record($b1Stock[0], InventoryMovement::TYPE_MISSING_REPORT);
+
+    // Expected tracked truth:
+    //   Main: 1 available (3 received − 1 sold − 1 transferred away)
+    //   B1:   2 available (1 remaining original + 1 received from Main)
+    //   sold: 1, missing: 1, in_transit: 0
+    expect(Garment::where('current_status', Garment::STATUS_AVAILABLE)->where('current_branch_id', $this->main->id)->count())->toBe(1)
+        ->and(Garment::where('current_status', Garment::STATUS_AVAILABLE)->where('current_branch_id', $this->b1->id)->count())->toBe(2)
+        ->and(Garment::where('current_status', Garment::STATUS_SOLD)->count())->toBe(1)
+        ->and(Garment::where('current_status', Garment::STATUS_MISSING)->count())->toBe(1)
+        ->and(Garment::where('current_status', Garment::STATUS_IN_TRANSIT)->count())->toBe(0);
+
+    // The three-way oracle must agree on every bucket after the battery.
+    expectThreeWayAgreement();
+
+    // The projection mirror matches the ledger with zero drift.
+    expect($this->projectionService->reconcile())->toBeEmpty();
+
+    // The browser shows exactly the two non-empty tracked buckets.
+    $rows = app(CrossBranchStockBrowser::class)->aggregateRows();
+    $mainRow = $rows->firstWhere('current_branch_id', $this->main->id);
+    $b1Row = $rows->firstWhere('current_branch_id', $this->b1->id);
+
+    expect($rows)->toHaveCount(2)
+        ->and((int) $mainRow->available_count)->toBe(1)
+        ->and((int) $mainRow->reserved_count)->toBe(0)
+        ->and((int) $mainRow->in_transit_count)->toBe(0)
+        ->and((int) $b1Row->available_count)->toBe(2)
+        ->and((int) $b1Row->reserved_count)->toBe(0)
+        ->and((int) $b1Row->in_transit_count)->toBe(0);
+});
+
+test('status-mix bucket: one product/size/branch bucket holds available, reserved AND in_transit garments together', function () {
+    $product = Product::factory()->create();
+    $size = ProductSize::factory()->for($product)->create();
+    $service = $this->movementService;
+
+    // 4 garments in the SAME Main bucket: garments[0] stays reserved,
+    // garments[1] is reserved then dispatched (in_transit at its
+    // destination B1), garments[2..3] stay available.
+    $garments = collect(range(1, 4))->map(function () use ($product, $size, $service) {
+        $garment = Garment::factory()->for($product)->for($size)->create(['current_branch_id' => $this->main->id]);
+        $service->record($garment, InventoryMovement::TYPE_GOODS_RECEIPT, ['to_branch_id' => $this->main->id]);
+
+        return $garment->fresh();
+    });
+
+    $service->record($garments[0], InventoryMovement::TYPE_RESERVATION, [
+        'reference_type' => 'transfer_request',
+        'reference_id' => 10,
+    ]);
+    $service->record($garments[1], InventoryMovement::TYPE_RESERVATION, [
+        'reference_type' => 'transfer_request',
+        'reference_id' => 11,
+    ]);
+    $service->record($garments[1], InventoryMovement::TYPE_TRANSFER_DISPATCH, ['to_branch_id' => $this->b1->id]);
+
+    $rows = app(CrossBranchStockBrowser::class)->aggregateRows();
+    $mainRow = $rows->firstWhere('current_branch_id', $this->main->id);
+    $b1Row = $rows->firstWhere('current_branch_id', $this->b1->id);
+
+    expect((int) $mainRow->available_count)->toBe(2)
+        ->and((int) $mainRow->reserved_count)->toBe(1)
+        ->and((int) $mainRow->in_transit_count)->toBe(0)
+        ->and((int) $b1Row->available_count)->toBe(0)
+        ->and((int) $b1Row->reserved_count)->toBe(0)
+        ->and((int) $b1Row->in_transit_count)->toBe(1);
+
+    expectThreeWayAgreement();
+    expect($this->projectionService->reconcile())->toBeEmpty();
+});
+
+test("multiple products never bleed into each other's buckets", function () {
+    $service = $this->movementService;
+
+    $buckets = collect([1, 2])->map(function () {
+        $product = Product::factory()->create();
+        $size = ProductSize::factory()->for($product)->create();
+
+        // 2 available garments per bucket, all at Main.
+        foreach (range(1, 2) as $i) {
+            $garment = Garment::factory()->for($product)->for($size)->create(['current_branch_id' => $this->main->id]);
+            $this->movementService->record($garment, InventoryMovement::TYPE_GOODS_RECEIPT, ['to_branch_id' => $this->main->id]);
+        }
+
+        return ['product' => $product, 'size' => $size];
+    });
+
+    // One sale in bucket 1 only.
+    $victim = Garment::where('product_id', $buckets[0]['product']->id)
+        ->where('current_status', Garment::STATUS_AVAILABLE)
+        ->first();
+    $service->record($victim, InventoryMovement::TYPE_SALE);
+
+    $rows = app(CrossBranchStockBrowser::class)->aggregateRows()->where('current_branch_id', $this->main->id);
+
+    expect((int) $rows->firstWhere('product_id', $buckets[0]['product']->id)->available_count)->toBe(1)
+        ->and((int) $rows->firstWhere('product_id', $buckets[1]['product']->id)->available_count)->toBe(2);
+
+    expectThreeWayAgreement();
+    expect($this->projectionService->reconcile())->toBeEmpty();
+});
+
+test('rejected operations leave no three-way drift (guards never half-write)', function () {
+    $product = Product::factory()->create();
+    $size = ProductSize::factory()->for($product)->create();
+    $service = $this->movementService;
+
+    $garment = Garment::factory()->for($product)->for($size)->create(['current_branch_id' => $this->main->id]);
+    $service->record($garment, InventoryMovement::TYPE_GOODS_RECEIPT, ['to_branch_id' => $this->main->id]);
+
+    // Rejected: dispatch of an available garment (never reserved).
+    expect(fn () => $service->record($garment, InventoryMovement::TYPE_TRANSFER_DISPATCH, ['to_branch_id' => $this->b1->id]))
+        ->toThrow(ValidationException::class);
+
+    // Rejected: unknown movement type (Session R2 guard).
+    expect(fn () => $service->record($garment, 'unknown_type_xyz'))
+        ->toThrow(InvalidArgumentException::class);
+
+    // The garment is untouched and all three sources still agree.
+    expect($garment->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE);
+
+    expectThreeWayAgreement();
+    expect($this->projectionService->reconcile())->toBeEmpty();
+});

@@ -115,7 +115,17 @@ class StockProjectionService
     /**
      * Get available stock at a specific branch.
      *
-     * Uses the garment_current_stock projection for fast reads.
+     * Reads the `garments` base table (NOT the garment_current_stock
+     * projection — the docblock previously claimed otherwise, which was
+     * wrong; corrected in Session R3, docs/16).
+     *
+     * The projection exists as the fast-read mirror for aggregate/count
+     * queries; per-garment list reads resolve relations (product, size,
+     * fiscal year) from the base tables. Migrating read paths onto the
+     * projection is a deliberate Phase 7 decision (docs/11 Phase 7), gated
+     * by the three-way consistency test
+     * (tests/Feature/Inventory/ProjectionConsistencyTest.php).
+     *
      * Does NOT scan the movement ledger.
      */
     public function getAvailableStockForBranch(Branch $branch): Collection
