@@ -6,26 +6,33 @@ use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductSize;
 use App\Modules\Customers\Services\CustomerService;
 use App\Modules\Identity\Models\User;
+use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Services\StockQueryService;
+use App\Modules\Online\Events\OnlineOrderConfirmed;
 use App\Modules\Online\Events\OnlineOrderCreated;
 use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Online\Models\OnlineOrderItem;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\FiscalYear;
+use App\Modules\Transfers\Events\TransferRequested;
+use App\Modules\Transfers\Models\TransferRequest;
+use App\Modules\Transfers\Services\TransferService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * OnlineOrderService — the WF-8 order lifecycle (Session 4.1: creation).
+ * OnlineOrderService — the WF-8 order lifecycle (Sessions 4.1 + 4.2).
  *
- * createOrder() is a PURE DOCUMENT WRITE (docs/17 §4.1): it creates the
- * online_orders row (status pending_confirmation) and its pending items in
- * ONE transaction, and nothing else — no reservation, no inventory movement,
- * no transfer request, no projection change. Availability is re-checked at
- * CONFIRMATION (Session 4.2) against live stock, which is what makes the
- * between-create-and-confirm race safe: an order placed against stock that
- * a POS sale consumes a minute later is still a valid document; only its
- * confirmation will fail, with a business error naming the item.
+ * CREATION (Session 4.1): createOrder() is a PURE DOCUMENT WRITE (docs/17
+ * §4.1): it creates the online_orders row (status pending_confirmation)
+ * and its pending items in ONE transaction, and nothing else — no
+ * reservation, no inventory movement, no transfer request, no projection
+ * change. Availability is re-checked at CONFIRMATION (below) against live
+ * stock, which is what makes the between-create-and-confirm race safe: an
+ * order placed against stock that a POS sale consumes a minute later is
+ * still a valid document; only its confirmation will fail, with a business
+ * error naming the item.
  *
  * The system-recommended source branch per item (docs/17 §3.6 decision 7)
  * is stored at creation as a UI aid — first branch with available stock in
@@ -35,12 +42,53 @@ use Illuminate\Validation\ValidationException;
  * branch id as the deterministic placeholder) — orders may be created
  * before stock arrives; confirmation enforces reality.
  *
- * Customer resolution (WF-8 1d): the phone is mandatory and resolves via
- * CustomerService::findOrCreateByPhone (merged duplicates resolve to the
- * primary — the Session 3.10 guarantee). Name is recorded on the customer
- * when provided; address is filled when the customer has none. Resolution
- * runs INSIDE the order transaction, so a rolled-back creation cannot
- * orphan a new customer row.
+ * CONFIRMATION (Session 4.2, ADR-021): confirmOrder() is the risk-critical
+ * transaction of Phase 4 (docs/17 §4.2). For an N-item order it creates up
+ * to N transfer requests and reserves up to N garments across up to N
+ * source branches — all inside ONE atomic transaction, through the Phase 3
+ * reservation engine (ADR-006: reservations are always transfer_request-
+ * referenced; this service never writes garment state directly):
+ *
+ *  1. Preconditions outside the transaction: policy confirm
+ *     (online.order.confirm), order still pending_confirmation, an active
+ *     fiscal year, live garment selection per item (committed reads).
+ *  2. ONE outer DB::transaction: the order row is locked (SELECT … FOR
+ *     UPDATE) and its status re-verified INSIDE the lock — two concurrent
+ *     confirmations of the same order serialize here (the loser fails
+ *     cleanly; duplicate transfer requests are impossible). The documented
+ *     transient state `confirmed` is written under the lock; the final
+ *     `transfers_pending` write happens only after ALL items succeeded.
+ *  3. Per item, in ASCENDING garment-id order (the ADR-020 global lock
+ *     discipline — mirrors SaleService/TransferService so concurrent POS
+ *     sales, physical transfers and confirmations can never deadlock):
+ *     the garment row is locked, availability and branch are RE-VALIDATED
+ *     under the lock, and the reservation is created THROUGH
+ *     TransferService::createRequest(..., systemInitiated: true,
+ *     fireDomainEvent: false). That call's own transaction is a savepoint
+ *     here — any failure rolls back the WHOLE confirmation: no partial
+ *     transfer requests, no orphan reservations, no audit rows (audit is
+ *     written inside the transaction and rolls back with it).
+ *  4. Authorization delegation: online staff hold NO transfer.* permissions
+ *     (docs/17 §3.5 — they create transfers only via confirmation), so the
+ *     per-item call skips TransferService's policy check. The composite
+ *     action is authorized HERE, at the online-order level. Validation and
+ *     locking inside the engine are never skipped.
+ *  5. Event orchestration: the per-item TransferRequested events are
+ *     suppressed inside the transaction (firing them in a savepoint would
+ *     dispatch listeners against uncommitted state) and re-fired — one per
+ *     created request — after the outer commit, followed by
+ *     OnlineOrderConfirmed (docs/14 §3.12.6 event discipline).
+ *
+ * Garment selection (docs/17 §4.2): items may or may not carry a specific
+ * garment_id. Auto-selection picks the highest-id available garment of the
+ * product/size at the lowest branch id that has stock (deterministic,
+ * lock-friendly); the online-channel branch itself is never a source. A
+ * caller may pin a garment per item via $garmentOverrides[itemId] — pinned
+ * garments must belong to the item's product/size and must not be claimed
+ * twice. Availability is NEVER trusted from the pre-selection read: the
+ * authoritative verdict happens under the row lock, so a garment a POS
+ * sale claimed mid-transaction aborts the confirmation with a message
+ * naming that garment.
  *
  * Full advance only (docs/01 rule 22): payment_method 'advance' requires
  * advance_amount == total_amount (no partial advances); 'cod' records zero
@@ -48,9 +96,9 @@ use Illuminate\Validation\ValidationException;
  * stores the order-level fields (payment_status stays 'unpaid').
  *
  * Audit + event discipline (Phase 3 convention): the AuditableEvent
- * (online_order.create, category 'online') is written inside the
- * transaction by the model's Auditable trait — atomic with the business
- * write; the OnlineOrderCreated domain event fires ONLY after commit.
+ * (online_order.create / .confirm, category 'online') is written inside
+ * the respective transaction by the model's Auditable trait — atomic with
+ * the business write; domain events fire ONLY after commit.
  */
 class OnlineOrderService
 {
@@ -58,6 +106,7 @@ class OnlineOrderService
         protected CustomerService $customerService,
         protected StockQueryService $stockQueryService,
         protected OnlineOrderNumberService $orderNumberService,
+        protected TransferService $transferService,
     ) {}
 
     /**
@@ -169,6 +218,352 @@ class OnlineOrderService
         event(new OnlineOrderCreated($order->id, $order->items()->count()));
 
         return $order;
+    }
+
+    /**
+     * Confirm an online order (WF-8 steps 2-3, Session 4.2 / ADR-021).
+     *
+     * ONE atomic transaction: for every item the live garment is
+     * re-validated under its row lock and the reservation is created
+     * THROUGH TransferService::createRequest() (ADR-006 — transfer-backed;
+     * ADR-020 — ascending-id locking, post-lock re-validation). Any failure
+     * rolls back the WHOLE confirmation: no partial transfer requests, no
+     * orphan reservations, no audit rows. See the class docblock for the
+     * full design (selection strategy, authorization delegation, savepoint
+     * semantics, event orchestration).
+     *
+     * @param  array<int, int>  $garmentOverrides  per-item garment pin
+     *                                             [item_id => garment_id];
+     *                                             unpinned items auto-select
+     *                                             the highest-id available
+     *                                             garment at the lowest branch
+     *                                             id with stock
+     *
+     * @throws AuthorizationException when the staff member lacks
+     *                                online.order.confirm (policy confirm)
+     * @throws ValidationException on any state/validation failure — always
+     *                             with zero side effects
+     */
+    public function confirmOrder(OnlineOrder $order, User $staff, array $garmentOverrides = []): OnlineOrder
+    {
+        // Authorization: the composite business action is authorized HERE
+        // (docs/17 §3.5). The per-item transfer creation runs with
+        // systemInitiated — online roles hold no transfer.* permission by
+        // design; they create transfers only through confirmation.
+        if (! $staff->can('confirm', $order)) {
+            throw new AuthorizationException(__('You do not have permission to confirm online orders.'));
+        }
+
+        // Fast preconditions before any lock — clear errors, zero side
+        // effects (the authoritative state re-check runs under the lock).
+        if (! $order->isPendingConfirmation()) {
+            throw ValidationException::withMessages([
+                'status' => __('Only pending_confirmation orders can be confirmed.'),
+            ]);
+        }
+
+        if (! FiscalYear::active()->exists()) {
+            throw ValidationException::withMessages([
+                'fiscal_year' => __('No active fiscal year. Cannot confirm an online order.'),
+            ]);
+        }
+
+        $onlineBranch = Branch::where('is_online_channel', true)->first();
+
+        if (! $onlineBranch) {
+            throw ValidationException::withMessages([
+                'branches' => __('The online channel branch is missing — cannot confirm an online order.'),
+            ]);
+        }
+
+        $order->loadMissing('items');
+
+        /*
+         * Pre-selection on committed data (no locks yet): resolve garment
+         * + source branch per item, accumulating per-item failure messages
+         * (WF-8 stock-verification failures name product/size). This is a
+         * fast-fail pass — the AUTHORITATIVE availability verdict happens
+         * under the row locks inside the transaction.
+         */
+        $claims = [];
+        $failures = [];
+        $claimedGarmentIds = [];
+
+        foreach ($order->items->sortBy('id')->values() as $index => $item) {
+            $label = $this->itemProductLabel($item);
+
+            $resolved = $this->resolveGarmentForItem(
+                $item,
+                $index + 1,
+                $label,
+                $onlineBranch,
+                $garmentOverrides,
+                $claimedGarmentIds,
+            );
+
+            if (is_string($resolved)) {
+                $failures[] = $resolved;
+
+                continue;
+            }
+
+            $claims[] = $resolved;
+            $claimedGarmentIds[] = $resolved['garmentId'];
+        }
+
+        if ($failures !== []) {
+            throw ValidationException::withMessages(['items' => $failures]);
+        }
+
+        // ADR-020 global lock discipline: the confirmation touches its
+        // garments strictly in ASCENDING id order — regardless of the item
+        // order — so concurrent confirmations, POS sales (SaleService) and
+        // physical transfers (TransferService) can never deadlock.
+        usort($claims, fn (array $a, array $b) => $a['garmentId'] <=> $b['garmentId']);
+
+        $branches = Branch::whereIn('id', collect($claims)->pluck('branchId')->unique()->values())
+            ->get()
+            ->keyBy('id');
+
+        $createdTransfers = [];
+
+        $order = DB::transaction(function () use ($order, $staff, $claims, $branches, $onlineBranch, &$createdTransfers) {
+            // Lock the ORDER row and re-verify the state INSIDE the lock —
+            // a concurrent confirmation/cancellation is serialized here;
+            // duplicate transfer requests are impossible (the re-confirm
+            // guard is race-safe, not just read-then-write).
+            $order = OnlineOrder::whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+
+            if (! $order->isPendingConfirmation()) {
+                throw ValidationException::withMessages([
+                    'status' => __('Only pending_confirmation orders can be confirmed.'),
+                ]);
+            }
+
+            // Documented transient state (model lifecycle): the order
+            // leaves pending_confirmation under the lock and settles at
+            // transfers_pending only after ALL items succeeded — or the
+            // whole transaction rolls back.
+            $order->update(['status' => OnlineOrder::STATUS_CONFIRMED]);
+
+            foreach ($claims as $claim) {
+                // Lock THE garment row (the ascending-id sequence spans the
+                // whole order) and re-validate under the lock: a POS sale
+                // or a physical transfer that claimed the garment after the
+                // pre-selection read is detected HERE — never overwritten.
+                $garment = Garment::whereKey($claim['garmentId'])
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $garment || ! $garment->isAvailable()) {
+                    throw ValidationException::withMessages([
+                        'items' => [__('Item :index (:product): garment :barcode is no longer available (current status: :status) — confirmation aborted, nothing was reserved.', [
+                            'index' => $claim['index'],
+                            'product' => $claim['label'],
+                            'barcode' => $garment?->barcode ?? ('#'.$claim['garmentId']),
+                            'status' => $garment?->current_status ?? 'unknown',
+                        ])],
+                    ]);
+                }
+
+                if ((int) $garment->current_branch_id !== (int) $claim['branchId']) {
+                    throw ValidationException::withMessages([
+                        'items' => [__('Item :index (:product): garment :barcode moved away from the selected source branch (stale availability) — confirmation aborted, nothing was reserved.', [
+                            'index' => $claim['index'],
+                            'product' => $claim['label'],
+                            'barcode' => $garment->barcode,
+                        ])],
+                    ]);
+                }
+
+                $sourceBranch = $branches->get($claim['branchId']);
+
+                // Reserve THROUGH the Phase 3 engine (ADR-006/ADR-020).
+                // Its own DB::transaction is a SAVEPOINT here — any failure
+                // discards the whole confirmation. systemInitiated: the
+                // composite action was authorized at the online-order level
+                // (see TransferService::createRequest docblock).
+                // fireDomainEvent: suppressed inside the savepoint —
+                // re-fired after the outer commit below.
+                $transfer = $this->transferService->createRequest(
+                    $staff,
+                    $sourceBranch,
+                    $onlineBranch,
+                    [$garment->id],
+                    __('Online order :number', ['number' => $order->order_number]),
+                    systemInitiated: true,
+                    fireDomainEvent: false,
+                );
+
+                // Reverse order↔transfer link (the Session 4.5 sync
+                // listeners look up the order FROM the transfer); the item
+                // stores the forward link and the LIVE source branch — the
+                // creation-time recommendation is overwritten with reality
+                // (docs/17 §3.6 decision 7).
+                $transfer->update(['online_order_id' => $order->id]);
+
+                $claim['item']->update([
+                    'garment_id' => $garment->id,
+                    'transfer_request_id' => $transfer->id,
+                    'source_branch_id' => $sourceBranch->id,
+                    'status' => OnlineOrderItem::STATUS_TRANSFER_REQUESTED,
+                ]);
+
+                $createdTransfers[] = $transfer;
+            }
+
+            // ALL items succeeded — the order settles at its post-confirm
+            // state. (Observers only ever see this value; the `confirmed`
+            // write above is the documented in-transaction transient.)
+            $order->update(['status' => OnlineOrder::STATUS_TRANSFERS_PENDING]);
+
+            // Explicit action audit INSIDE the transaction — atomic with
+            // the business write (a rolled-back confirmation leaves no
+            // audit row; Phase 3 convention).
+            $order->auditCustomAction(
+                'confirm',
+                previousValues: ['status' => OnlineOrder::STATUS_PENDING_CONFIRMATION],
+                newValues: [
+                    'status' => OnlineOrder::STATUS_TRANSFERS_PENDING,
+                    'item_count' => count($claims),
+                    'transfer_request_ids' => array_map(fn (TransferRequest $transfer) => $transfer->id, $createdTransfers),
+                ],
+            );
+
+            return $order;
+        });
+
+        /*
+         * Domain events — AFTER the commit only (docs/14 §3.12.6). The
+         * per-item TransferRequested events were suppressed inside the
+         * savepoints (firing them there would dispatch listeners against
+         * uncommitted state and leak events for transfers an outer rollback
+         * discards — ADR-021); fire them here, then the order-level event.
+         */
+        foreach ($createdTransfers as $transfer) {
+            event(new TransferRequested($transfer));
+        }
+
+        event(new OnlineOrderConfirmed($order->id, $order->items()->count()));
+
+        return $order;
+    }
+
+    /**
+     * Resolve the garment + source branch for one item on committed data
+     * (pre-selection — the under-lock re-validation above is authoritative).
+     *
+     * Auto-selection (no override): the highest-id available garment of the
+     * product/size at the LOWEST branch id that has stock — deterministic,
+     * lock-friendly, mirrors the creation-time recommendation rule. The
+     * online-channel branch is never a source (from == to is impossible).
+     *
+     * Override: the caller pins an exact garment (docs/17 §4.2). It must
+     * exist, belong to the item's product/size, sit at a physical branch,
+     * and not be claimed by another item of the same order. Availability is
+     * deliberately NOT checked here — the authoritative verdict happens
+     * under the row lock.
+     *
+     * @return array{item: OnlineOrderItem, index: int, label: string, garmentId: int, branchId: int}|string
+     *                                                                                                       the claim struct on success, or
+     *                                                                                                       a per-item failure message
+     */
+    protected function resolveGarmentForItem(
+        OnlineOrderItem $item,
+        int $index,
+        string $label,
+        Branch $onlineBranch,
+        array $garmentOverrides,
+        array $claimedGarmentIds,
+    ): array|string {
+        $overrideId = isset($garmentOverrides[$item->id]) ? (int) $garmentOverrides[$item->id] : null;
+
+        if ($overrideId !== null) {
+            $garment = Garment::find($overrideId);
+
+            if (! $garment) {
+                return __('Item :index (:product): the pinned garment :id does not exist.', [
+                    'index' => $index,
+                    'product' => $label,
+                    'id' => $overrideId,
+                ]);
+            }
+
+            if ((int) $garment->product_id !== (int) $item->product_id
+                || ($item->product_size_id !== null && (int) $garment->product_size_id !== (int) $item->product_size_id)) {
+                return __('Item :index (:product): the pinned garment :barcode belongs to a different product/size.', [
+                    'index' => $index,
+                    'product' => $label,
+                    'barcode' => $garment->barcode,
+                ]);
+            }
+
+            if ((int) $garment->current_branch_id === (int) $onlineBranch->id) {
+                return __('Item :index (:product): the pinned garment :barcode is at the online channel branch — it cannot be sourced from there.', [
+                    'index' => $index,
+                    'product' => $label,
+                    'barcode' => $garment->barcode,
+                ]);
+            }
+
+            if (in_array($garment->id, $claimedGarmentIds, true)) {
+                return __('Item :index (:product): the pinned garment :barcode is already assigned to another item of this order.', [
+                    'index' => $index,
+                    'product' => $label,
+                    'barcode' => $garment->barcode,
+                ]);
+            }
+
+            return [
+                'item' => $item,
+                'index' => $index,
+                'label' => $label,
+                'garmentId' => (int) $garment->id,
+                'branchId' => (int) $garment->current_branch_id,
+            ];
+        }
+
+        $garment = Garment::query()
+            ->where('product_id', $item->product_id)
+            ->when($item->product_size_id !== null, fn ($query) => $query->where('product_size_id', $item->product_size_id))
+            ->where('current_status', Garment::STATUS_AVAILABLE)
+            ->whereNotNull('current_branch_id')
+            ->where('current_branch_id', '!=', $onlineBranch->id)
+            ->whereNotIn('id', $claimedGarmentIds)
+            ->orderBy('current_branch_id')
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $garment) {
+            return __('Item :index (:product): no available garment in any branch.', [
+                'index' => $index,
+                'product' => $label,
+            ]);
+        }
+
+        return [
+            'item' => $item,
+            'index' => $index,
+            'label' => $label,
+            'garmentId' => (int) $garment->id,
+            'branchId' => (int) $garment->current_branch_id,
+        ];
+    }
+
+    /**
+     * Human-readable product/size label for per-item messages (WF-8 stock
+     * verification failures name the product and size — docs/17 §4.2).
+     */
+    protected function itemProductLabel(OnlineOrderItem $item): string
+    {
+        $label = $item->product?->code ?? ('product #'.$item->product_id);
+
+        if ($item->productSize !== null) {
+            $label .= ' / '.$item->productSize->size_label;
+        }
+
+        return $label;
     }
 
     /**

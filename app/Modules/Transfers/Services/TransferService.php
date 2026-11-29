@@ -69,13 +69,46 @@ class TransferService
     /**
      * Create a transfer request and implicitly reserve all the garments.
      *
+     * The request runs in its own DB::transaction. When the CALLER is
+     * already inside a transaction (Session 4.2 online-order confirmation),
+     * that transaction becomes a SAVEPOINT: an outer rollback discards
+     * everything created here — the reservation movements, the request
+     * items and the transfer.request audit row. The domain event is the
+     * one exception — see the $fireDomainEvent parameter.
+     *
      * @param  array<int, int>  $garmentIds  garment IDs to transfer (min 1)
+     * @param  bool  $systemInitiated  skip the transfer-policy authorization
+     *                                 (permission + branch scope). Reserved for
+     *                                 ORCHESTRATED flows that have already
+     *                                 authorized the composite business action
+     *                                 at their own level — currently only
+     *                                 OnlineOrderService::confirmOrder(), which
+     *                                 holds online.order.confirm and sources
+     *                                 from any physical branch by design
+     *                                 (docs/17 §3.5: online staff never create
+     *                                 transfers through the generic UI, so
+     *                                 they hold no transfer.* permissions).
+     *                                 Validation and locking are NEVER skipped.
+     * @param  bool  $fireDomainEvent  fire TransferRequested after this
+     *                                 method's transaction block completes.
+     *                                 Leave TRUE for standalone use (this is
+     *                                 the commit boundary — Phase 3 discipline).
+     *                                 An orchestrator wrapping this call inside
+     *                                 its own transaction MUST pass FALSE and
+     *                                 re-fire the collected events itself after
+     *                                 its OUTER commit: firing inside the
+     *                                 savepoint would dispatch listeners against
+     *                                 uncommitted state and leak events for
+     *                                 transfers an outer rollback later discards
+     *                                 (docs/14 §3.12.6, ADR-021).
      *
      * @throws AuthorizationException|ValidationException
      */
-    public function createRequest(User $requester, Branch $fromBranch, Branch $toBranch, array $garmentIds, ?string $notes = null): TransferRequest
+    public function createRequest(User $requester, Branch $fromBranch, Branch $toBranch, array $garmentIds, ?string $notes = null, bool $systemInitiated = false, bool $fireDomainEvent = true): TransferRequest
     {
-        $this->authorize('create', $requester, $fromBranch);
+        if (! $systemInitiated) {
+            $this->authorize('create', $requester, $fromBranch);
+        }
 
         $this->validateCreate($fromBranch, $toBranch, $garmentIds);
 
@@ -176,8 +209,12 @@ class TransferService
             return $request->fresh();
         });
 
-        // Domain event fires only after a successful commit.
-        event(new TransferRequested($request));
+        // Standalone calls own the commit boundary: fire here, after a
+        // successful commit. Orchestrated (nested/savepoint) callers pass
+        // $fireDomainEvent = false and re-fire after their outer commit.
+        if ($fireDomainEvent) {
+            event(new TransferRequested($request));
+        }
 
         return $request;
     }

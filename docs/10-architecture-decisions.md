@@ -594,7 +594,46 @@ That primitive was, however, only a convention in two services. The `Garment` mo
 
 ---
 
+## ADR-021: Online Order Confirmation — Orchestrated Transfer Creation (Authorization Delegation + Post-Commit Event Orchestration)
+
+**Status:** Accepted
+**Date:** November 2026
+**Session:** Phase 4.2 (docs/17) — online order confirmation & multi-branch sourcing core.
+
+### Context
+
+WF-8 step 3 (order confirmation) is the riskiest transaction of Phase 4: for an N-item order it must reserve up to N garments across up to N source branches, atomically, while POS sales and physical transfers race for the same garments. Phase 3 already owns the reservation engine — `TransferService::createRequest()` — with its ADR-020 lock hierarchy, post-lock re-validation, `transfer_request`-referenced reservations (ADR-006) and inside-the-transaction audit. The docs/17 §3.6 decision 1 therefore mandates confirmation to create its transfer requests THROUGH the engine, inside ONE outer transaction (the engine's own `DB::transaction` becomes a savepoint), never beside it.
+
+Two integration frictions surfaced the moment that mandate met the Phase 1 permission model:
+
+1. **Authorization.** Online staff (`online_team`, `online_supervisor`) hold `online.order.confirm` but deliberately NO `transfer.request.create` permission, and they are assigned to the online channel branch — not to the physical branches they source from (docs/17 §3.5 gives them `inventory.view.all_branches` for sourcing). The engine's policy check (`create` on `TransferRequestPolicy` + source-branch scope) would therefore reject every confirmation for exactly the staff who are supposed to perform it. Granting them `transfer.request.create` instead would widen the attack surface: they could create arbitrary physical-branch transfers through the generic transfer UI — a right the permission matrix never intended them to have.
+2. **Domain-event discipline.** The engine fires `TransferRequested` after its own transaction block. Standalone, that is the commit boundary — correct (docs/14 §3.12.6). Nested inside the confirmation's outer transaction, that boundary is a SAVEPOINT release: the event would dispatch listeners against uncommitted state, and an outer rollback (a later item failing) would leave listeners having observed transfers that never existed. Making the event implement `ShouldDispatchAfterCommit` was considered and rejected: under the test suite's RefreshDatabase transactions the deferred dispatch never fires, silently breaking existing `assertDispatched` semantics rather than strengthening them.
+
+### Decision
+
+1. **Authorization delegation.** `TransferService::createRequest()` gains an explicit `systemInitiated` parameter (default `false`). When `true`, the engine skips its policy/branch-scope check — the orchestrating flow has already authorized the COMPOSITE business action at its own level (`OnlineOrderService::confirmOrder` enforces `OnlineOrderPolicy::confirm` = `online.order.confirm`). Validation, locking and audit inside the engine are NEVER skipped. The flag is documented as reserved for orchestrated flows; today exactly one caller uses it.
+2. **Post-commit event orchestration.** `createRequest()` gains an explicit `fireDomainEvent` parameter (default `true`). The orchestrator passes `false`, collects the created requests, and after its OUTER commit re-fires one `TransferRequested` per request, followed by the new `OnlineOrderConfirmed` event. Domain events therefore always observe committed state, and a rolled-back confirmation dispatches nothing — proven by tests (savepoint rollback test asserts zero `TransferRequested`/`OnlineOrderConfirmed` dispatches plus zero audit rows).
+3. **Confirm-side lock discipline (extends ADR-020).** `confirmOrder()` first pre-selects garment/branch per item on committed data (fast-fail with per-item product/size messages), then — inside its one transaction — locks the ORDER row and re-verifies `pending_confirmation` (the double-confirm serialization point), and finally locks its garments ONE per item in ASCENDING garment-id order (regardless of item order), re-validating availability + branch under each lock before reserving through the engine. Ascending order across the whole multi-item confirmation is what keeps confirmations deadlock-free against SaleService/TransferService writers, which use the same ordering.
+4. **Availability is never trusted from a read.** The creation-time `source_branch_id` recommendation is a UI aid only; confirmation re-resolves live reality (lowest branch id with stock, highest garment id within it) and overwrites the stored recommendation with the branch actually sourced. Override (`garment_id` pin) is validated for product/size membership pre-transaction; its availability verdict happens under the row lock like every other path.
+5. **Reverse linkage.** Each confirmation-created transfer request stores `transfer_requests.online_order_id` (FK landed in Session 4.1) alongside the item's forward `online_order_items.transfer_request_id` link, so Session 4.5's sync listeners can resolve the order FROM a transfer without a table scan.
+
+### Rationale
+
+- Delegating authorization at the composite-action level preserves least privilege exactly: online staff can reserve garments ONLY by confirming an order, with the order's own state machine and audit trail around the act.
+- Explicit caller-controlled event firing keeps Phase 3 semantics byte-for-byte unchanged for every existing caller (defaults), avoids framework afterCommit semantics that the test transaction layer cannot observe, and makes the orchestrator's commit boundary — the only boundary listeners care about — the one that fires events.
+- Savepoint semantics give the outer transaction true all-or-nothing behavior for free: the engine's partial writes (transfer row, items, reservation movements, engine audit) roll back with the outer transaction, proven with a REAL mid-transaction failure after a full reservation (mocked number-service failure convention from Session 4.1) and under genuine two-connection contention.
+
+### Consequences
+
+- Future orchestrators that nest `createRequest()` inside their own transaction MUST follow the same two-parameter contract (`systemInitiated` only with their own authorization proof, `fireDomainEvent = false` + post-commit re-fire); the engine docblocks carry the contract.
+- Phase 3 callers are untouched: all existing tests pass with the defaults, and the standalone path still fires `TransferRequested` exactly after its own commit.
+- The confirm-side lock order (order row → garments ascending) is a strict superset of the ADR-020 hierarchy; no other writer locks an order row then garments in descending order, so the deadlock-free property holds compositionally.
+- The `confirmed` order status is an in-transaction transient only (written under the lock, superseded by `transfers_pending` in the same transaction); observers always see `transfers_pending` after a successful confirm — the enum value remains reserved for future flows.
+
+---
+
 ## Summary of ADRs
+
 
 | ADR | Title | Status |
 |---|---|---|
@@ -618,6 +657,7 @@ That primitive was, however, only a convention in two services. The `Garment` mo
 | ADR-018 | Search vs. Report Boundary for Date Restrictions | Accepted |
 | ADR-019 | Barcode Generation Library — picqer/php-barcode-generator | Accepted |
 | ADR-020 | Garment Row Locking Convention — Single Sanctioned Mutation Path | Accepted |
+| ADR-021 | Online Order Confirmation — Orchestrated Transfer Creation | Accepted |
 
 ---
 
