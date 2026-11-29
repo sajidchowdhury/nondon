@@ -2,12 +2,17 @@
 
 namespace App\Modules\Online\Services;
 
+use App\Modules\Audit\Events\AuditableEvent;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductSize;
 use App\Modules\Customers\Services\CustomerService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
+use App\Modules\Inventory\Models\GarmentCurrentStock;
+use App\Modules\Inventory\Models\InventoryMovement;
+use App\Modules\Inventory\Services\InventoryMovementService;
 use App\Modules\Inventory\Services\StockQueryService;
+use App\Modules\Online\Events\OnlineOrderCancelled;
 use App\Modules\Online\Events\OnlineOrderConfirmed;
 use App\Modules\Online\Events\OnlineOrderCreated;
 use App\Modules\Online\Models\OnlineOrder;
@@ -22,7 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * OnlineOrderService — the WF-8 order lifecycle (Sessions 4.1 + 4.2).
+ * OnlineOrderService — the WF-8 order lifecycle (Sessions 4.1 – 4.3).
  *
  * CREATION (Session 4.1): createOrder() is a PURE DOCUMENT WRITE (docs/17
  * §4.1): it creates the online_orders row (status pending_confirmation)
@@ -99,14 +104,84 @@ use Illuminate\Validation\ValidationException;
  * (online_order.create / .confirm, category 'online') is written inside
  * the respective transaction by the model's Auditable trait — atomic with
  * the business write; domain events fire ONLY after commit.
+ *
+ * -----------------------------------------------------------------------
+ * CANCELLATION (Session 4.3, docs/17 §4.3): cancelOrder() is the release
+ * half of the reservation story. ONE transaction per cancellation, order
+ * row locked + state re-verified INSIDE the lock (a concurrent confirm or
+ * cancel serializes here — the loser fails cleanly). The per-state matrix:
+ *
+ *   - pending_confirmation → cancelled; items keep status `pending`
+ *     (history preserved — docs/03's item enum has no cancelled value and
+ *     mutating it would require an ADR); ZERO stock side effects (no
+ *     reservation ever existed).
+ *   - confirmed / transfers_pending → cancelled; every item's transfer
+ *     request is cancelled THROUGH TransferService::cancel(systemInitiated:
+ *     true) — the 3.12.1 ownership-checked release engine: per-garment
+ *     `reservation_reference_*` verification, ascending-id locks,
+ *     `reservation_release` movements. Items keep status
+ *     `transfer_requested` under the cancelled order (transfer rows keep
+ *     history — documented decision). Transfers processed in ASCENDING
+ *     garment-id order (ADR-020 global lock discipline).
+ *   - transfers_dispatched / transfers_received / courier_dispatched /
+ *     delivered / returned / refund_pending → BLOCKED, each with its own
+ *     named rule message (in-transit garments wait for receipt and 4.6;
+ *     delivered orders are the Phase 5 returns workflow; decisions 6 + the
+ *     §4.3 matrix). A mixed transfers_pending order containing an already-
+ *     dispatched transfer is rejected with the BLOCKING ITEMS NAMED and
+ *     zero side effects — no half-dispatched limbo, no partial release.
+ *   - cancelled → rejected (idempotent-safe state guard).
+ *
+ * Authorization: policy `cancel` owns the permission token and the
+ * online_team own-order scope; the SERVICE owns every state rule —
+ * including the online_team pre-confirmation scope, enforced under the
+ * order row lock (a stale in-memory instance must never decide a state
+ * rule). The per-transfer actor bypass (TransferService::cancel with
+ * systemInitiated) is safe because the ownership linkage
+ * transfer.online_order_id === order.id is VERIFIED before each call —
+ * cancelling another operation's transfer through this path is
+ * structurally impossible (negative-tested).
+ *
+ * MANUAL RESERVATION RELEASE (Session 4.3, ADR-008): releaseReservation()
+ * is the ONLY non-transfer-lifecycle release path in the system — manual,
+ * permissioned (`online.reservation.release`: online_supervisor + admin
+ * ONLY — online_team is forbidden by policy), reason-required, audited
+ * with explicit actor attribution (the 3.12.5 pattern). It releases ONE
+ * item's garment reservation WITHOUT mutating the transfer request row
+ * (the transfer keeps its lifecycle status; dispatching it later fails
+ * safely on the per-garment reservation re-verify). The ownership chain is
+ * enforced at three levels: item → order (the item belongs to THIS order),
+ * item → transfer (transfer.online_order_id === order.id — tampered
+ * linkage rejected), garment → transfer (the projection's
+ * reservation_reference_* must point at THIS item's transfer — the 3.12.1
+ * pattern — re-verified under the garment row lock). The item is flagged
+ * (reservation_released_at/_by/_reason — Session 4.3 migration); the order
+ * keeps its status (a fully-released order is deliberately stuck until the
+ * supervisor cancels it or creates a replacement transfer — documented
+ * workflow, no silent auto-cancellation). The released state is visible on
+ * the ReservationBoard (garment no longer reserved) and the 4.4 order view
+ * (flag columns).
  */
 class OnlineOrderService
 {
+    /*
+     * The pre-dispatch states a cancellation may legally start from
+     * (docs/17 §4.3 matrix). `confirmed` is the documented in-transaction
+     * transient of the confirm flow (never committed); it is included for
+     * matrix completeness and defensive symmetry.
+     */
+    protected const CANCELLABLE_STATUSES = [
+        OnlineOrder::STATUS_PENDING_CONFIRMATION,
+        OnlineOrder::STATUS_CONFIRMED,
+        OnlineOrder::STATUS_TRANSFERS_PENDING,
+    ];
+
     public function __construct(
         protected CustomerService $customerService,
         protected StockQueryService $stockQueryService,
         protected OnlineOrderNumberService $orderNumberService,
         protected TransferService $transferService,
+        protected InventoryMovementService $inventoryMovementService,
     ) {}
 
     /**
@@ -448,6 +523,440 @@ class OnlineOrderService
         event(new OnlineOrderConfirmed($order->id, $order->items()->count()));
 
         return $order;
+    }
+
+    /**
+     * Cancel an online order BEFORE courier dispatch (WF-8 cancel path,
+     * Session 4.3) — the per-state matrix is documented on the class.
+     *
+     * ONE transaction: the order row is locked and its status re-verified
+     * INSIDE the lock (concurrent confirmations/cancellations serialize on
+     * this row — the loser fails cleanly with zero side effects). For
+     * confirmed/transfers_pending orders every item's transfer request is
+     * cancelled THROUGH TransferService::cancel(systemInitiated: true) —
+     * the ownership-checked Phase 3 release engine (per-garment
+     * reservation_reference_* verification, ascending-id locks,
+     * reservation_release movements, transfer.cancel audit). Any failure
+     * rolls back the WHOLE cancellation: no partial releases, no
+     * half-cancelled transfers, no audit rows.
+     *
+     * @throws AuthorizationException when the actor lacks the policy cancel
+     *                                grant (online_team: own orders,
+     *                                pending_confirmation only)
+     * @throws ValidationException on any state/validation failure — always
+     *                             with zero side effects (blocked states
+     *                             name their rule; a blocking dispatched
+     *                             item is named exactly)
+     */
+    public function cancelOrder(OnlineOrder $order, User $actor, string $reason): OnlineOrder
+    {
+        // Authorization at the composite level (docs/17 §3.5): the policy
+        // owns the token + the online_team ownership scope; the service owns
+        // the state matrix below.
+        if (! $actor->can('cancel', $order)) {
+            throw new AuthorizationException(__('You do not have permission to cancel this online order.'));
+        }
+
+        // Reason is MANDATORY for both cancel and release (docs/17 §4.3).
+        $reason = trim($reason);
+
+        if ($reason === '') {
+            throw ValidationException::withMessages([
+                'reason' => __('A cancellation reason is mandatory.'),
+            ]);
+        }
+
+        // Fast state guard before any lock — clear errors, zero side
+        // effects. The authoritative re-check runs under the order row lock.
+        $this->assertCancellationAllowed($order);
+
+        // Mixed-state pre-check: a transfers_pending/confirmed order whose
+        // transfers include one ALREADY DISPATCHED (or beyond) cannot be
+        // cancelled — reject with the blocking items NAMED before any write
+        // (docs/17 §4.3: no half-dispatched limbo, no partial release).
+        $order->loadMissing('items.transferRequest');
+
+        $blocking = $this->blockingItemsForCancellation($order);
+
+        if ($blocking !== []) {
+            throw ValidationException::withMessages(['items' => $blocking]);
+        }
+
+        /*
+         * Items whose transfers will be cancelled, in ASCENDING garment-id
+         * order (ADR-020 global lock discipline — the same ordering a
+         * concurrent POS sale, confirmation or transfer applies, so the
+         * cancellation can never deadlock against them). Items without a
+         * transfer (pending on an unconfirmed order) release nothing.
+         */
+        $cancellable = $order->items
+            ->filter(fn (OnlineOrderItem $item) => $item->transfer_request_id !== null && $item->garment_id !== null)
+            ->sortBy(fn (OnlineOrderItem $item) => (int) $item->garment_id)
+            ->values();
+
+        $cancelledTransfers = [];
+
+        $order = DB::transaction(function () use ($order, $actor, $reason, $cancellable, &$cancelledTransfers) {
+            // Lock the ORDER row and re-verify the state INSIDE the lock —
+            // a concurrent confirmation/cancellation is serialized here.
+            $order = OnlineOrder::whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+
+            $this->assertCancellationAllowed($order);
+
+            // Re-run the blocking check under the lock (race-safe vs a
+            // concurrent dispatch that slipped past the fast pre-check).
+            $order->loadMissing('items.transferRequest');
+
+            $blocking = $this->blockingItemsForCancellation($order);
+
+            if ($blocking !== []) {
+                throw ValidationException::withMessages(['items' => $blocking]);
+            }
+
+            $previousStatus = $order->status;
+
+            // The online_team PRE-CONFIRMATION scope, enforced HERE under
+            // the lock — the authoritative, race-free point (the policy
+            // owns the token + ownership only; a stale in-memory instance
+            // must never decide a state rule — docs/17 §4.3). Team members
+            // may cancel their own orders ONLY while pending_confirmation;
+            // confirmed orders need a supervisor/admin.
+            if ($actor->hasRole('online_team') && $order->status !== OnlineOrder::STATUS_PENDING_CONFIRMATION) {
+                throw ValidationException::withMessages([
+                    'status' => __('Online team members can only cancel orders that are still pending confirmation — confirmed orders need a supervisor.'),
+                ]);
+            }
+
+            foreach ($cancellable as $item) {
+                $transfer = $item->transferRequest;
+
+                // Ownership verification (the 3.12.1 pattern at the order
+                // level): this item's transfer MUST belong to THIS order.
+                // A tampered linkage is rejected structurally — cancelling
+                // another operation's transfer through this path is
+                // impossible (negative-tested in Session 4.3).
+                if ((int) $transfer->online_order_id !== (int) $order->id) {
+                    throw ValidationException::withMessages([
+                        'items' => [__('Item :index (:product): its transfer request :number does not belong to order :order — cancellation aborted.', [
+                            'index' => $item->id,
+                            'product' => $this->itemProductLabel($item),
+                            'number' => $transfer->request_number,
+                            'order' => $order->order_number,
+                        ])],
+                    ]);
+                }
+
+                // The Phase 3 release engine, orchestrated: systemInitiated
+                // skips ONLY the requester-or-admin actor check (this
+                // composite action was authorized at the online-order
+                // level); state guards (pending/approved only), locking and
+                // the per-garment reservation_reference_* re-verification
+                // NEVER apply. Any failure rolls back the whole
+                // cancellation (savepoint semantics, proven in 4.2).
+                $this->transferService->cancel($transfer, $actor, $reason, systemInitiated: true);
+
+                $cancelledTransfers[] = (int) $transfer->id;
+            }
+
+            // Items are deliberately NOT re-statused (documented decision):
+            // pending items stay `pending`, transfer-linked items stay
+            // `transfer_requested` under the cancelled order — the transfer
+            // rows keep the history.
+            $order->update([
+                'status' => OnlineOrder::STATUS_CANCELLED,
+                'cancellation_reason' => $reason,
+            ]);
+
+            // Explicit action audit INSIDE the transaction — atomic with
+            // the business write (a rolled-back cancellation leaves no
+            // audit row; Phase 3 convention). Actor attribution is
+            // EXPLICIT (the 3.12.5 pattern) — the cancellation stays
+            // attributable even when run from a non-authenticated context,
+            // mirroring the manual-release audit below.
+            event(new AuditableEvent('online_order.cancel', [
+                'category' => 'online',
+                'reference_type' => 'online_order',
+                'reference_id' => $order->id,
+                'previous_values' => ['status' => $previousStatus],
+                'new_values' => [
+                    'status' => OnlineOrder::STATUS_CANCELLED,
+                    'item_count' => $order->items()->count(),
+                    'cancelled_transfer_request_ids' => $cancelledTransfers,
+                ],
+                'reason' => $reason,
+                'user_id' => $actor->id,
+            ]));
+
+            return $order;
+        });
+
+        // Domain event — AFTER the commit only (docs/14 §3.12.6). The
+        // per-transfer release side effects are durable by the time any
+        // listener runs.
+        event(new OnlineOrderCancelled($order->id, $order->items()->count()));
+
+        return $order;
+    }
+
+    /**
+     * Manually release ONE item's transfer-backed reservation — the ONLY
+     * non-transfer-lifecycle release path in the system (ADR-008): manual,
+     * permissioned (online.reservation.release — online supervisor + admin
+     * ONLY), reason-required, actor-attributed, audited.
+     *
+     * The transfer request row is deliberately NOT mutated (its lifecycle
+     * status is the transfer module's business); the garment returns to
+     * `available` through InventoryMovementService::record() (the single
+     * sanctioned write path, ADR-020) with the reservation_release movement
+     * referencing the transfer request, and the item is flagged
+     * (reservation_released_at/_by/_reason). The order keeps its status —
+     * a fully-released order is deliberately stuck until the supervisor
+     * cancels it or creates a replacement transfer (documented workflow;
+     * no silent auto-cancellation).
+     *
+     * @throws AuthorizationException when the actor lacks
+     *                                online.reservation.release (online_team
+     *                                is forbidden by the policy)
+     * @throws ValidationException on any state/ownership failure — always
+     *                             with zero side effects
+     */
+    public function releaseReservation(OnlineOrderItem $item, User $actor, string $reason): OnlineOrderItem
+    {
+        $order = $item->order()->firstOrFail();
+
+        // Policy gate: online_supervisor + admin ONLY (docs/17 §3.5).
+        if (! $actor->can('releaseReservation', $order)) {
+            throw new AuthorizationException(__('You do not have permission to release online order reservations.'));
+        }
+
+        // Reason is MANDATORY (ADR-008: manual + reason-required).
+        $reason = trim($reason);
+
+        if ($reason === '') {
+            throw ValidationException::withMessages([
+                'reason' => __('A release reason is mandatory.'),
+            ]);
+        }
+
+        // A live reservation exists only on a transfer_requested item whose
+        // garment + transfer linkage is intact.
+        if ($item->status !== OnlineOrderItem::STATUS_TRANSFER_REQUESTED
+            || $item->transfer_request_id === null
+            || $item->garment_id === null) {
+            throw ValidationException::withMessages([
+                'item' => __('Item :index (:product) has no live reservation to release (item status: :status).', [
+                    'index' => $item->id,
+                    'product' => $this->itemProductLabel($item),
+                    'status' => $item->status,
+                ]),
+            ]);
+        }
+
+        $transfer = $item->transferRequest;
+
+        if (! $transfer) {
+            throw ValidationException::withMessages([
+                'item' => __('Item :index references a missing transfer request — release aborted.', [
+                    'index' => $item->id,
+                ]),
+            ]);
+        }
+
+        // OWNERSHIP CHAIN (the 3.12.1 verification pattern), level 1: the
+        // item's transfer must belong to THIS order. Releasing a physical
+        // branch's transfer reservation through this path is structurally
+        // impossible (negative-tested).
+        if ((int) $transfer->online_order_id !== (int) $order->id) {
+            throw ValidationException::withMessages([
+                'item' => __('Item :index: its transfer request :number does not belong to order :order — release aborted.', [
+                    'index' => $item->id,
+                    'number' => $transfer->request_number,
+                    'order' => $order->order_number,
+                ]),
+            ]);
+        }
+
+        return DB::transaction(function () use ($item, $order, $transfer, $actor, $reason) {
+            // Re-read the item under lock context and lock the GARMENT row
+            // (the serialization point against POS sales, transfer
+            // cancellations and dispatches racing for the same garment —
+            // ADR-020: the caller locks, record() writes).
+            $item = OnlineOrderItem::whereKey($item->getKey())->lockForUpdate()->firstOrFail();
+
+            $garment = Garment::whereKey($item->garment_id)->lockForUpdate()->first();
+
+            if (! $garment) {
+                throw ValidationException::withMessages([
+                    'item' => __('Item :index: garment :id not found — release aborted.', [
+                        'index' => $item->id,
+                        'id' => $item->garment_id,
+                    ]),
+                ]);
+            }
+
+            // Level 2 + 3 of the ownership chain, re-verified UNDER the
+            // lock: the garment must still be reserved FOR THIS item's
+            // transfer (projection reference check). A reservation already
+            // released (order cancellation, transfer cancel/reject) or
+            // re-claimed by another document fails here — clean, zero side
+            // effects (the exactly-one-release guarantee).
+            if ($garment->current_status !== Garment::STATUS_RESERVED
+                || ! $this->isReservedForTransfer($garment, (int) $transfer->id)) {
+                throw ValidationException::withMessages([
+                    'item' => __('Item :index (:product): its reservation is no longer held by transfer request :number — release aborted, nothing was released.', [
+                        'index' => $item->id,
+                        'product' => $this->itemProductLabel($item),
+                        'number' => $transfer->request_number,
+                    ]),
+                ]);
+            }
+
+            // The sanctioned write path (ADR-020): ledger row + garment
+            // state + projection sync + inventory audit, atomically in this
+            // transaction. reference_type stays 'transfer_request' (ADR-006
+            // — no online_order-referenced reservation rows exist in this
+            // phase); the notes convention marks it as the MANUAL path.
+            $this->inventoryMovementService->record(
+                garment: $garment,
+                movementType: InventoryMovement::TYPE_RESERVATION_RELEASE,
+                context: [
+                    'reference_type' => 'transfer_request',
+                    'reference_id' => $transfer->id,
+                    'performed_by' => $actor->id,
+                    'notes' => 'Manual release (online order '.$order->order_number.'): '.$reason,
+                ],
+            );
+
+            // Flag the item (Session 4.3 migration columns) — the released
+            // marker the 4.4 order view renders. Item status deliberately
+            // unchanged (docs/03 enum is not extended).
+            $item->update([
+                'reservation_released_at' => now(),
+                'reservation_released_by' => $actor->id,
+                'reservation_release_reason' => $reason,
+            ]);
+
+            // Explicit action audit INSIDE the transaction — atomic with
+            // the release; actor attribution is EXPLICIT (the 3.12.5
+            // pattern: the release must be attributable even when run from
+            // a non-authenticated context).
+            event(new AuditableEvent('online.reservation.release', [
+                'category' => 'online',
+                'reference_type' => 'online_order',
+                'reference_id' => $order->id,
+                'previous_values' => [
+                    'item_status' => OnlineOrderItem::STATUS_TRANSFER_REQUESTED,
+                    'garment_status' => Garment::STATUS_RESERVED,
+                ],
+                'new_values' => [
+                    'item_id' => $item->id,
+                    'garment_id' => $garment->id,
+                    'garment_barcode' => $garment->barcode,
+                    'transfer_request_id' => $transfer->id,
+                    'garment_status' => Garment::STATUS_AVAILABLE,
+                ],
+                'reason' => $reason,
+                'user_id' => $actor->id,
+            ]));
+
+            return $item->fresh();
+        });
+
+        // NOTE: no domain event — the release is a stock-state correction
+        // with its own audit trail; nothing subscribes to it (ADR-008).
+    }
+
+    /**
+     * Reject cancellation attempts from every non-cancellable state with
+     * the rule that blocks it (docs/17 §4.3 matrix — each blocked state
+     * carries its own named message).
+     *
+     * @throws ValidationException
+     */
+    protected function assertCancellationAllowed(OnlineOrder $order): void
+    {
+        if (in_array($order->status, self::CANCELLABLE_STATUSES, true)) {
+            return;
+        }
+
+        $message = match ($order->status) {
+            OnlineOrder::STATUS_CANCELLED => __('The order is already cancelled.'),
+            OnlineOrder::STATUS_TRANSFERS_DISPATCHED => __('Garments are in transit — the order cannot be cancelled before receipt. Wait for the transfers to be received, then use the post-receipt flow (courier handling).'),
+            OnlineOrder::STATUS_TRANSFERS_RECEIVED => __('The garments have been received at the online channel — cancellation after receipt is handled by the courier dispatch flow.'),
+            OnlineOrder::STATUS_COURIER_DISPATCHED => __('The order is with the courier — use the post-dispatch cancellation flow.'),
+            OnlineOrder::STATUS_DELIVERED => __('A delivered order cannot be cancelled — returns are handled by the returns workflow.'),
+            OnlineOrder::STATUS_RETURNED, OnlineOrder::STATUS_REFUND_PENDING => __('A returned or refund-pending order cannot be cancelled — returns are handled by the returns workflow.'),
+            default => __('The order cannot be cancelled in its current status.'),
+        };
+
+        throw ValidationException::withMessages([
+            'status' => $message,
+        ]);
+    }
+
+    /**
+     * Items that BLOCK a cancellation because their transfer has already
+     * dispatched (or completed further) — each with a named message
+     * (docs/17 §4.3: "already-`dispatched` items BLOCK cancellation with a
+     * named-item message").
+     *
+     * @return array<int, string>
+     */
+    protected function blockingItemsForCancellation(OnlineOrder $order): array
+    {
+        $blocked = [];
+
+        foreach ($order->items as $index => $item) {
+            $transfer = $item->transferRequest;
+
+            if (! $transfer) {
+                continue;
+            }
+
+            $pastDispatch = in_array($transfer->status, [
+                TransferRequest::STATUS_DISPATCHED,
+                TransferRequest::STATUS_RECEIVED,
+                TransferRequest::STATUS_PARTIALLY_RECEIVED,
+                TransferRequest::STATUS_DISCREPANCY,
+            ], true);
+
+            $itemPastDispatch = in_array($item->status, [
+                OnlineOrderItem::STATUS_TRANSFER_DISPATCHED,
+                OnlineOrderItem::STATUS_RECEIVED_AT_ONLINE,
+                OnlineOrderItem::STATUS_COURIER_DISPATCHED,
+                OnlineOrderItem::STATUS_DELIVERED,
+                OnlineOrderItem::STATUS_RETURNED,
+                OnlineOrderItem::STATUS_REFUNDED,
+            ], true);
+
+            if ($pastDispatch || $itemPastDispatch) {
+                $blocked[] = __('Item :index (:product) cannot be cancelled: its transfer request :number has already been dispatched (garment in transit) — wait for receipt, then use the post-receipt flow.', [
+                    'index' => $index + 1,
+                    'product' => $this->itemProductLabel($item),
+                    'number' => $transfer->request_number,
+                ]);
+            }
+        }
+
+        return $blocked;
+    }
+
+    /**
+     * Verify the garment's live reservation reference (garment_current_stock
+     * projection) still points at THIS transfer request — the Session 3.12.1
+     * ownership-verification pattern, mirrored locally because the release
+     * ownership chain is an online-order concern (the projection row is the
+     * authoritative record of WHICH document holds the reservation).
+     */
+    protected function isReservedForTransfer(Garment $garment, int $transferId): bool
+    {
+        $projection = GarmentCurrentStock::query()
+            ->where('garment_id', $garment->id)
+            ->first();
+
+        return $projection !== null
+            && $projection->reservation_reference_type === 'transfer_request'
+            && (int) $projection->reservation_reference_id === $transferId;
     }
 
     /**

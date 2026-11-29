@@ -2,28 +2,36 @@
 
 /*
 |--------------------------------------------------------------------------
-| Session 4.2 — Real PostgreSQL contention for online-order confirmation
+| Session 4.3 — Real PostgreSQL contention for cancellation & manual release
 |--------------------------------------------------------------------------
 |
-| The roadmap exit criterion "online reservation contention tests green"
-| (docs/11 Phase 4) — proven here with GENUINE two-connection row-lock
-| contention, the same harness discipline as TransferConcurrencyTest.php
-| (docs/17 §4.2 deliverable 2):
+| docs/17 §4.3 deliverable 4's spot-checks, on the same two-connection
+| harness:
 |
-|   1. POS sale vs online confirmation — a competitor's in-flight sale
-|      holds the garment row lock; confirmOrder genuinely BLOCKS (55P03
-|      under a bounded lock_timeout), then re-validates committed state
-|      and loses cleanly. The garment ends sold exactly once.
-|   2. Transfer vs online confirmation — same serialization against a
-|      competing physical-branch transfer reservation, both directions.
-|   3. Two online orders, one garment — the loser's rollback is proven
-|      ATOMIC ACROSS ITEMS: its earlier item's transfer request (real,
-|      uncommitted, already created mid-transaction) is destroyed by the
-|      outer rollback — no orphan reservations, no partial confirmations.
-|   4. Double-confirm race — the ORDER row lock serializes two
-|      confirmations; the loser fails cleanly with zero duplicates.
-|   5. Lock-ordering discipline — a multi-item confirmation locks its
-|      garments in ASCENDING id order regardless of item order (ADR-020).
+|   6. Cancel racing a POS sale of the same garment — the in-flight sale
+|      holds the row lock; the cancellation genuinely BLOCKS (55P03); the
+|      committed sale wins and the cancellation retry releases NOTHING
+|      (the engine's per-garment guard sees the sold garment) while the
+|      transfer + order still cancel cleanly. No corruption either way:
+|      sold exactly once, zero release movements for the sold garment.
+|   7. Manual release racing the transfer lifecycle — EXACTLY ONE release:
+|      (a) release first → the engine's ownership guard skips the
+|      already-released garment when the order cancellation follows;
+|      (b) cancellation first → the release loses cleanly on the
+|      projection ownership check ("no longer held").
+|   8. Release racing an in-flight dispatch — the dispatch holds the
+|      garment row lock; the release genuinely BLOCKS (55P03); after the
+|      dispatch commits (garment in transit) the release retry is refused
+|      with zero side effects.
+|
+| Note on "release racing transfer approval" (docs/17 §4.3): approval
+| (TransferService::approve) takes NO garment locks and performs NO
+| reservation writes — it only flips the request row — so there is no
+| exactly-one race to prove against it; the contention-bearing pairs of
+| the release path are release-vs-cancel (both are release paths) and
+| release-vs-dispatch (the approval's continuation, which re-verifies
+| every garment reservation all-or-nothing). docs/17 §4.3 is amended in
+| this commit accordingly (rule 2: fix the plan when reality differs).
 |
 | ConcurrencyTestCase (no RefreshDatabase) is deliberate: the outer
 | per-test transaction would hide committed fixture rows from the second
@@ -45,6 +53,7 @@ use App\Modules\Online\Services\OnlineOrderService;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Transfers\Events\TransferRequested;
 use App\Modules\Transfers\Models\TransferRequest;
+use App\Modules\Transfers\Services\TransferService;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
 use Database\Seeders\RolePermissionSeeder;
@@ -495,5 +504,253 @@ describe('lock discipline', function () {
         expect((int) $items[0]->garment_id)->toBe($ghigh->id);
         expect((int) $items[1]->garment_id)->toBe($glow->id);
         expect(TransferRequest::count())->toBe(2);
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| Helper — a confirmed order on COMMITTED data (Session 4.3 fixtures)
+|--------------------------------------------------------------------------
+*/
+
+/**
+ * A confirmed (transfers_pending) order with ONE item, created and
+ * confirmed through the real Session 4.1 + 4.2 services on committed
+ * data — the fixture for the cancellation/release contention proofs.
+ * The fixture creates its own garment at the source branch (the confirm
+ * step sources it deterministically — the only stock for the product).
+ *
+ * @return array{order: OnlineOrder, item: OnlineOrderItem, transfer: TransferRequest, garment: Garment}
+ */
+function ooConfirmedOrderFor(Product $product, Branch $sourceBranch): array
+{
+    $garment = availableGarmentAtBranch($sourceBranch, $product);
+
+    $staff = onlineTeamMember();
+
+    $order = app(OnlineOrderService::class)->createOrder([
+        'phone' => '01712000121',
+        'payment_method' => 'cod',
+        'items' => [['product_id' => $product->id, 'final_price' => 1500]],
+    ], $staff);
+
+    $order = app(OnlineOrderService::class)->confirmOrder($order, $staff);
+
+    $item = $order->items()->first();
+    $transfer = TransferRequest::find($item->transfer_request_id);
+    $garment = Garment::find($item->garment_id);
+
+    expect($garment->current_status)->toBe(Garment::STATUS_RESERVED);
+    expect($transfer->status)->toBe(TransferRequest::STATUS_PENDING);
+
+    return ['order' => $order, 'item' => $item, 'transfer' => $transfer, 'garment' => $garment];
+}
+
+/*
+|--------------------------------------------------------------------------
+| Test E — Cancel racing a POS sale (Session 4.3 spot-check 1)
+|--------------------------------------------------------------------------
+*/
+
+describe('real concurrency — cancellation versus POS sale', function () {
+    it('an in-flight sale holds the garment row lock, blocks the cancellation (55P03); the committed sale wins and the cancellation retry releases NOTHING — the sold garment stays sold exactly once, the transfer + order still cancel cleanly', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+
+        $product = Product::factory()->create();
+        $fixture = ooConfirmedOrderFor($product, $b1);
+        $garment = $fixture['garment'];
+        $order = $fixture['order'];
+        $transfer = $fixture['transfer'];
+
+        // Competing writer: a POS sale in-flight on the alt connection —
+        // holding the garment row lock with an uncommitted sold flip (what
+        // SaleService holds mid-flight once it has won the garment). A real
+        // sale's projection sync clears the reservation reference columns
+        // (InventoryMovementService::updateProjection for a non-reservation
+        // movement) — the simulation mirrors that too.
+        ooHoldGarmentInFlight($garment, Garment::STATUS_SOLD);
+        ooAltConnection()->statement(
+            'update garment_current_stock set reservation_reference_type = null, reservation_reference_id = null where garment_id = ?',
+            [$garment->id],
+        );
+
+        // The cancellation on the default connection must genuinely BLOCK
+        // on the garment row lock (the engine's release step) — bounded
+        // lock_timeout turns the wait into 55P03.
+        ooExpectLockTimeout($this, fn () => app(OnlineOrderService::class)->cancelOrder($order, onlineSupervisor(), 'Cancel racing a sale'));
+
+        // The in-flight sale commits — the sale won the race.
+        ooAltConnection()->commit();
+
+        // The cancellation RETRIES: the engine's per-garment guard sees the
+        // SOLD garment (no longer reserved-for-this-request) and releases
+        // NOTHING — but the transfer and the order still cancel cleanly.
+        // Releasing a sold garment would be corruption; skipping is the
+        // documented guard behavior (TransferService::cancel).
+        $cancelled = app(OnlineOrderService::class)->cancelOrder($order, onlineSupervisor(), 'Cancel racing a sale — retry');
+
+        expect($cancelled->fresh()->status)->toBe(OnlineOrder::STATUS_CANCELLED);
+        expect($cancelled->fresh()->cancellation_reason)->toBe('Cancel racing a sale — retry');
+        expect(TransferRequest::find($transfer->id)->status)->toBe(TransferRequest::STATUS_CANCELLED);
+
+        // NO CORRUPTION — three-way spot-check: the garment is sold EXACTLY
+        // once, the projection agrees, and NO release movement exists for
+        // the sold garment.
+        expect(Garment::find($garment->id)->current_status)->toBe(Garment::STATUS_SOLD);
+        $projection = GarmentCurrentStock::find($garment->id);
+        expect($projection->current_status)->toBe(Garment::STATUS_SOLD);
+        expect($projection->reservation_reference_id)->toBeNull();
+
+        expect(InventoryMovement::where('garment_id', $garment->id)->where('movement_type', 'reservation_release')->count())
+            ->toBe(0, 'a sold garment is never released');
+        // NOTE: the simulated competitor writes the raw state a real sale
+        // would hold mid-flight, but deliberately no ledger row — the real
+        // SaleService ledger behavior is Phase 3's own coverage (the same
+        // harness convention as the 4.2 tests).
+
+        // The cancellation is audited; the engine skipped the release but
+        // still audited the transfer cancel.
+        expect(AuditLog::where('action', 'online_order.cancel')->where('reference_id', $order->id)->count())->toBe(1);
+        expect(AuditLog::where('action', 'transfer.cancel')->count())->toBe(1);
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| Test F — Manual release racing the transfer lifecycle (exactly-one)
+|--------------------------------------------------------------------------
+*/
+
+describe('real concurrency — manual release versus transfer cancellation', function () {
+    it('release-first: the committed release wins, the following order cancellation skips the released garment via the ownership guard — EXACTLY ONE release movement', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+
+        $product = Product::factory()->create();
+        $fixture = ooConfirmedOrderFor($product, $b1);
+        $garment = $fixture['garment'];
+        $item = $fixture['item'];
+        $transfer = $fixture['transfer'];
+        $order = $fixture['order'];
+
+        $supervisor = onlineSupervisor();
+
+        // The manual release commits FIRST.
+        app(OnlineOrderService::class)->releaseReservation($item, $supervisor, 'Released before the order was cancelled');
+
+        expect(Garment::find($garment->id)->current_status)->toBe(Garment::STATUS_AVAILABLE);
+        expect(InventoryMovement::where('movement_type', 'reservation_release')->count())->toBe(1);
+
+        // The order cancellation follows — the engine's per-garment
+        // ownership guard (projection reference + reserved status) SKIPS
+        // the already-released garment; the transfer still cancels.
+        $cancelled = app(OnlineOrderService::class)->cancelOrder($order, $supervisor, 'Order cancelled after the manual release');
+
+        expect($cancelled->fresh()->status)->toBe(OnlineOrder::STATUS_CANCELLED);
+        expect(TransferRequest::find($transfer->id)->status)->toBe(TransferRequest::STATUS_CANCELLED);
+
+        // EXACTLY ONE release — no double release, no ledger corruption.
+        expect(InventoryMovement::where('movement_type', 'reservation_release')->count())->toBe(1);
+        expect(Garment::find($garment->id)->current_status)->toBe(Garment::STATUS_AVAILABLE);
+        expect($item->fresh()->reservation_released_at)->not()->toBeNull('the manual flag survives the order cancellation');
+    });
+
+    it('cancellation-first: the engine wins the release, the manual release loses CLEANLY on the projection ownership check — still EXACTLY ONE release movement', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+
+        $product = Product::factory()->create();
+        $fixture = ooConfirmedOrderFor($product, $b1);
+        $garment = $fixture['garment'];
+        $item = $fixture['item'];
+        $order = $fixture['order'];
+
+        $supervisor = onlineSupervisor();
+
+        // The order cancellation commits FIRST (the engine path releases).
+        app(OnlineOrderService::class)->cancelOrder($order, $supervisor, 'Order cancelled first');
+
+        expect(Garment::find($garment->id)->current_status)->toBe(Garment::STATUS_AVAILABLE);
+        expect(InventoryMovement::where('movement_type', 'reservation_release')->count())->toBe(1);
+
+        // The manual release RETRIES: the projection no longer references
+        // this item's transfer — clean rejection, zero side effects.
+        try {
+            app(OnlineOrderService::class)->releaseReservation($item->fresh(), $supervisor, 'Too late');
+            $this->fail('the release must lose cleanly when the engine already released');
+        } catch (ValidationException $e) {
+            expect($e->errors()['item'][0])->toContain('no longer held');
+        }
+
+        expect(InventoryMovement::where('movement_type', 'reservation_release')->count())->toBe(1, 'still exactly one release');
+        expect($item->fresh()->reservation_released_at)->toBeNull('the loser wrote nothing');
+        expect(AuditLog::where('action', 'online.reservation.release')->count())->toBe(0);
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| Test G — Release racing an in-flight dispatch (55P03 + clean failure)
+|--------------------------------------------------------------------------
+*/
+
+describe('real concurrency — manual release versus in-flight dispatch', function () {
+    it('an in-flight dispatch holds the garment row lock, blocks the release (55P03); the committed dispatch wins and the release retry is refused with zero side effects', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+
+        $product = Product::factory()->create();
+        $fixture = ooConfirmedOrderFor($product, $b1);
+        $garment = $fixture['garment'];
+        $item = $fixture['item'];
+        $transfer = $fixture['transfer'];
+        $order = $fixture['order'];
+
+        // The transfer is APPROVED (the dispatch's precondition) — approval
+        // itself takes no garment locks and writes no reservation state.
+        app(TransferService::class)->approve($transfer, supervisor($b1));
+
+        // Competing writer: the APPROVED transfer's dispatch in-flight on
+        // the alt connection — holding the garment row lock with an
+        // uncommitted in-transit flip (exactly what TransferService::
+        // dispatch holds mid-flight: reserved → in_transit + projection
+        // sync with the reservation reference cleared).
+        $alt = ooAltConnection();
+        $alt->beginTransaction();
+        $rows = $alt->select('select id, current_status from garments where id = ? for update', [$garment->id]);
+        expect($rows)->not()->toBeEmpty('the competing dispatch must acquire the garment row lock');
+        $alt->statement('update garments set current_status = ? where id = ?', [Garment::STATUS_IN_TRANSIT, $garment->id]);
+        $alt->statement(
+            'update garment_current_stock set current_status = ?, reservation_reference_type = null, reservation_reference_id = null where garment_id = ?',
+            [Garment::STATUS_IN_TRANSIT, $garment->id],
+        );
+        // The dispatch also flips the request row (status + timestamps) —
+        // mirrored for simulation fidelity.
+        $alt->statement(
+            'update transfer_requests set status = ?, dispatched_at = now() where id = ?',
+            [TransferRequest::STATUS_DISPATCHED, $transfer->id],
+        );
+
+        // The manual release must genuinely BLOCK on the row lock.
+        ooExpectLockTimeout($this, fn () => app(OnlineOrderService::class)->releaseReservation($item, onlineSupervisor(), 'Release racing a dispatch'));
+
+        // The dispatch commits — the garment left the branch.
+        $alt->commit();
+
+        // The release retry: the garment is in transit and no longer
+        // reserved for this transfer — refused cleanly, zero side effects.
+        try {
+            app(OnlineOrderService::class)->releaseReservation($item->fresh(), onlineSupervisor(), 'Release retry after dispatch');
+            $this->fail('an in-transit garment must not be releasable');
+        } catch (ValidationException $e) {
+            expect($e->errors()['item'][0])->toContain('no longer held');
+        }
+
+        // Zero side effects from either blocked attempt or rejected retry.
+        expect(Garment::find($garment->id)->current_status)->toBe(Garment::STATUS_IN_TRANSIT);
+        expect(GarmentCurrentStock::find($garment->id)->current_status)->toBe(Garment::STATUS_IN_TRANSIT);
+        expect(GarmentCurrentStock::find($garment->id)->reservation_reference_id)->toBeNull();
+        expect(InventoryMovement::where('movement_type', 'reservation_release')->count())->toBe(0);
+        expect($item->fresh()->reservation_released_at)->toBeNull();
+        expect(AuditLog::where('action', 'online.reservation.release')->count())->toBe(0);
+        expect($order->fresh()->status)->toBe(OnlineOrder::STATUS_TRANSFERS_PENDING, 'the release is not an order-level operation');
+        expect(TransferRequest::find($transfer->id)->status)->toBe(TransferRequest::STATUS_DISPATCHED);
     });
 });

@@ -27,6 +27,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * `garment_id` is nullable at creation; `transfer_request_id` links the
  * item to its ADR-006 transfer-backed reservation once confirmed (4.2).
  *
+ * MANUAL RELEASE FLAGS (Session 4.3): `reservation_released_at` / `_by` /
+ * `_reason` are written EXCLUSIVELY by OnlineOrderService::releaseReservation()
+ * (permission `online.reservation.release`, reason-required, audited —
+ * ADR-008's only non-transfer-lifecycle release path). The item status is
+ * deliberately unchanged by a release (docs/03's enum is not extended);
+ * the flags are the released marker. Order cancellation does not set them
+ * — the transfer-lifecycle release path keeps its own trail.
+ *
  * The table carries created_at only (docs/03 §3.8) — items are immutable
  * after creation except for the service-guarded status/linkage columns.
  */
@@ -70,6 +78,9 @@ class OnlineOrderItem extends Model
         'transfer_request_id',
         'final_price',
         'status',
+        'reservation_released_at',
+        'reservation_released_by',
+        'reservation_release_reason',
     ];
 
     protected function casts(): array
@@ -77,6 +88,7 @@ class OnlineOrderItem extends Model
         return [
             'final_price' => 'decimal:2',
             'created_at' => 'datetime',
+            'reservation_released_at' => 'datetime',
         ];
     }
 

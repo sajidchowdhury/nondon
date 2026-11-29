@@ -13,16 +13,19 @@ use Illuminate\Auth\Access\Response;
  * The permission tokens were declared in RolePermissionSeeder since Phase 1:
  *   - online.order.create / confirm / cancel / dispatch — online_team,
  *     online_supervisor, main_branch_admin
- *   - online.reservation.release — online_supervisor + admin (Session 4.3)
+ *   - online.reservation.release — online_supervisor + admin ONLY (Session 4.3:
+ *     the manual release is the ADR-008 non-transfer-lifecycle path — the
+ *     team that created the order may NOT release its reservations)
  *   - courier.settlement.reconcile — online_supervisor + admin (Session 4.8)
  *
- * Session 4.1 enforces create + view; confirm/cancel/dispatch are enforced
- * from Session 4.2 onward (the services own the state-machine guards — the
- * policy owns the permission token). Branch scope: every online order
- * belongs to the single online channel, so "online-scoped" viewing is
- * equivalent to holding an online order permission; physical-branch roles
- * (branch_supervisor / salesperson) have NO order access (they get read
- * stock only — docs/17 §3.5).
+ * Sessions 4.1–4.3 enforce: create + view (4.1), confirm (4.2), cancel +
+ * releaseReservation (4.3). The per-state and ownership rules are owned by
+ * OnlineOrderService (the policy owns the permission token — the service
+ * owns the state machine). Branch scope: every online order belongs to the
+ * single online channel, so "online-scoped" viewing is equivalent to holding
+ * an online order permission; physical-branch roles (branch_supervisor /
+ * salesperson) have NO order access (they get read stock only — docs/17
+ * §3.5).
  */
 class OnlineOrderPolicy
 {
@@ -67,9 +70,16 @@ class OnlineOrderPolicy
     }
 
     /**
-     * Cancel an order before dispatch (Session 4.3). online_team may cancel
-     * only their OWN pre-confirmation orders — the per-state and ownership
-     * rules are enforced in the service; this token gate is the policy half.
+     * Cancel an order before dispatch (Session 4.3). The policy owns the
+     * permission token and the online_team OWNERSHIP scope (own orders
+     * only — online_staff_id is immutable after creation, so the check is
+     * race-safe here). The online_team PRE-CONFIRMATION state scope is
+     * deliberately NOT checked in this method: a policy sees the caller's
+     * possibly-stale in-memory instance, and a state decision made on
+     * stale data is a TOCTOU bug (a concurrent confirm could slip between
+     * the check and the write). The service re-verifies every state rule
+     * under the order row lock — that is the authoritative enforcement
+     * point (docs/17 §4.3).
      */
     public function cancel(User $user, OnlineOrder $order): bool
     {
@@ -78,11 +88,21 @@ class OnlineOrderPolicy
         }
 
         if ($user->hasRole('online_team')) {
-            return (int) $order->online_staff_id === (int) $user->id
-                && $order->isPendingConfirmation();
+            return (int) $order->online_staff_id === (int) $user->id;
         }
 
         return true;
+    }
+
+    /**
+     * Manually release one item's reservation (Session 4.3 — ADR-008's ONLY
+     * non-transfer-lifecycle release path). online_supervisor + admin ONLY:
+     * online_team may create and cancel orders but may never release live
+     * reservations (docs/17 §3.5 matrix row "Release reservation").
+     */
+    public function releaseReservation(User $user, OnlineOrder $order): bool
+    {
+        return $user->can('online.reservation.release');
     }
 
     /**

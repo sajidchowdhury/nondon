@@ -556,11 +556,31 @@ class TransferService
     /**
      * Cancel a pending/approved transfer request, releasing all reservations.
      * Cannot cancel a dispatched request (the goods have left).
+     *
+     * @param  bool  $systemInitiated  skip the requester-or-admin actor check.
+     *                                 Reserved for ORCHESTRATED flows that have
+     *                                 already authorized the composite business
+     *                                 action at their own level and verified the
+     *                                 request↔owner linkage — currently only
+     *                                 OnlineOrderService::cancelOrder(), which
+     *                                 holds online.order.cancel, verified
+     *                                 transfer.online_order_id == order.id, and
+     *                                 cancels requests whose requester is the
+     *                                 order's confirmer (not the cancelling
+     *                                 actor — docs/17 §4.3; mirrors the
+     *                                 $systemInitiated contract of
+     *                                 createRequest()). State guards, locking
+     *                                 and the per-garment ownership re-check
+     *                                 are NEVER skipped.
+     *
+     * @throws AuthorizationException|ValidationException
      */
-    public function cancel(TransferRequest $request, User $actor, string $reason): TransferRequest
+    public function cancel(TransferRequest $request, User $actor, string $reason, bool $systemInitiated = false): TransferRequest
     {
-        // Requester or admin can cancel; only pending or approved.
-        if ((int) $request->requested_by !== $actor->id && ! $actor->hasRole('main_branch_admin')) {
+        // Requester or admin can cancel; only pending or approved. An
+        // orchestrated caller skips ONLY this actor-identity check — every
+        // business guard below still applies.
+        if (! $systemInitiated && (int) $request->requested_by !== $actor->id && ! $actor->hasRole('main_branch_admin')) {
             throw new AuthorizationException(__('Only the requester or an admin can cancel a transfer request.'));
         }
 
