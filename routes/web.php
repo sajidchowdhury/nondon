@@ -31,6 +31,9 @@ use App\Modules\Inventory\Http\Livewire\Stock\ReservationBoard;
 use App\Modules\Inventory\Http\Livewire\Stock\StockAvailability;
 use App\Modules\Inventory\Http\Livewire\Stock\StockOverview;
 use App\Modules\Online\Http\Controllers\OnlineOrderController;
+use App\Modules\Online\Http\Livewire\Orders\OnlineOrderCreate;
+use App\Modules\Online\Http\Livewire\Orders\OnlineOrderList;
+use App\Modules\Online\Http\Livewire\Orders\OnlineOrderView;
 use App\Modules\Organization\Http\Livewire\Branches\BranchCreate;
 use App\Modules\Organization\Http\Livewire\Branches\BranchEdit;
 use App\Modules\Organization\Http\Livewire\Branches\BranchList;
@@ -232,10 +235,12 @@ Route::middleware('auth')->group(function () {
         Route::get('/{customer}', CustomerView::class)->name('show');
     });
 
-    // Online Order routes (Session 4.1 — list placeholder + creation endpoint;
-    // the full management UI is Session 4.4)
+    // Online Order routes (Session 4.4 — the full management UI; the 4.1
+    // JSON creation endpoint stays for non-Livewire clients)
     Route::prefix('online')->name('online.')->group(function () {
-        Route::get('/orders', [OnlineOrderController::class, 'index'])->name('orders.index');
+        Route::get('/orders', OnlineOrderList::class)->name('orders.index');
+        Route::get('/orders/create', OnlineOrderCreate::class)->name('orders.create');
+        Route::get('/orders/{order}', OnlineOrderView::class)->name('orders.show');
         Route::post('/orders', [OnlineOrderController::class, 'store'])->name('orders.store');
     });
 

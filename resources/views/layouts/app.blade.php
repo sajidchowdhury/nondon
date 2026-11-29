@@ -54,6 +54,11 @@
                                 {{ __('Customers') }}
                             </x-nav-link>
                             @endcan
+                            @can('viewAny', \App\Modules\Online\Models\OnlineOrder::class)
+                            <x-nav-link href="{{ route('online.orders.index') }}" :active="request()->routeIs('online.*')">
+                                {{ __('Online Orders') }}
+                            </x-nav-link>
+                            @endcan
                             @can('viewAny', \App\Modules\Transfers\Models\TransferRequest::class)
                             <x-nav-link href="{{ route('transfers.index') }}" :active="request()->routeIs('transfers.*')">
                                 {{ __('Transfers') }}

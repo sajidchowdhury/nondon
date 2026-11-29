@@ -21,7 +21,10 @@ class OnlineServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
 
-        // Session 4.4 registers the module's Livewire components here
-        // (order list / create / view). Session 4.1 ships backend-only.
+        // Session 4.4: the order-management Livewire components
+        // (OnlineOrderList / OnlineOrderCreate / OnlineOrderView) are used
+        // as full-page components directly in routes/web.php by class name
+        // — the project-wide convention (no alias registration needed; no
+        // module ships an <livewire:...> tag usage).
     }
 }

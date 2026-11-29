@@ -159,6 +159,57 @@ class OnlineOrder extends Model
 
     /*
     |--------------------------------------------------------------------------
+    | Display labels (Session 4.4 UI)
+    |--------------------------------------------------------------------------
+    |
+    | Human-readable status labels shared by the list and the order view.
+    | The app has no translation files (the __('literal') convention), so
+    | the canonical wording lives here — next to the state machine it
+    | names — instead of being duplicated per view.
+    */
+
+    /** @return array<string, string> every status → display label */
+    public static function statusLabels(): array
+    {
+        return [
+            self::STATUS_PENDING_CONFIRMATION => __('Pending confirmation'),
+            self::STATUS_CONFIRMED => __('Confirmed'),
+            self::STATUS_TRANSFERS_PENDING => __('Transfers pending'),
+            self::STATUS_TRANSFERS_DISPATCHED => __('Transfers dispatched'),
+            self::STATUS_TRANSFERS_RECEIVED => __('Transfers received'),
+            self::STATUS_COURIER_DISPATCHED => __('Courier dispatched'),
+            self::STATUS_DELIVERED => __('Delivered'),
+            self::STATUS_RETURNED => __('Returned'),
+            self::STATUS_CANCELLED => __('Cancelled'),
+            self::STATUS_REFUND_PENDING => __('Refund pending'),
+        ];
+    }
+
+    /** @return array<string, string> every payment status → display label */
+    public static function paymentStatusLabels(): array
+    {
+        return [
+            self::PAYMENT_STATUS_UNPAID => __('Unpaid'),
+            self::PAYMENT_STATUS_ADVANCE_RECEIVED => __('Advance received'),
+            self::PAYMENT_STATUS_COD_PENDING => __('COD pending'),
+            self::PAYMENT_STATUS_COD_SETTLED => __('COD settled'),
+            self::PAYMENT_STATUS_REFUNDED => __('Refunded'),
+            self::PAYMENT_STATUS_PARTIALLY_REFUNDED => __('Partially refunded'),
+        ];
+    }
+
+    public function statusLabel(): string
+    {
+        return self::statusLabels()[$this->status] ?? ucfirst($this->status);
+    }
+
+    public function paymentStatusLabel(): string
+    {
+        return self::paymentStatusLabels()[$this->payment_status] ?? ucfirst($this->payment_status);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Status helpers
     |--------------------------------------------------------------------------
     */

@@ -193,8 +193,22 @@ class OnlineOrderService
      *                       - customer_address: string|null (fills an empty address)
      *                       - payment_method: 'advance'|'cod' (required)
      *                       - advance_amount: float|null (advance: must equal the total)
-     *                       - items: array<int, array{product_id: int, product_size_id?: int|null, final_price: float}> (min 1)
+     *                       - items: array<int, array{product_id: int, product_size_id?: int|null, final_price: float, source_branch_id?: int}> (min 1)
      *                       }
+     *
+     * SOURCE-BRANCH OVERRIDE (Session 4.4, docs/17 §3.6 decision 7 — "staff
+     * may override pre-confirmation"): each item MAY carry an explicit
+     * source_branch_id chosen in the creation form's stock-aware picker.
+     * The override is VALIDATED HERE (service layer, never the UI): the
+     * branch must exist, must not be the online-channel branch, and must
+     * hold live available stock of the product/size right now. A validated
+     * override is stored as the item's recommendation INSTEAD of the
+     * computed one — it remains a UI aid, never trusted at write time
+     * (confirmation re-validates availability per item regardless).
+     * When no override is supplied the deterministic system rule applies
+     * (unchanged 4.1 behavior); when the item is available NOWHERE the
+     * caller omits the branch and the placeholder rule applies (creation
+     * does not hard-fail on zero availability).
      *
      * @throws ValidationException on any business validation failure
      */
@@ -241,13 +255,18 @@ class OnlineOrderService
         }
 
         // System recommendations are computed BEFORE the transaction (pure
-        // reads) and stored as a UI aid — never trusted at write time.
+        // reads) and stored as a UI aid — never trusted at write time. A
+        // staff override (source_branch_id, validated in validateItems
+        // against live availability) replaces the computed recommendation
+        // for that item (docs/17 §3.6 decision 7 — staff may override
+        // pre-confirmation); no override keeps the deterministic rule.
         $recommendations = [];
         foreach ($items as $index => $item) {
-            $recommendations[$index] = $this->recommendSourceBranch(
-                (int) $item['product_id'],
-                isset($item['product_size_id']) ? (int) $item['product_size_id'] : null,
-            );
+            $recommendations[$index] = $item['source_branch_id']
+                ?? $this->recommendSourceBranch(
+                    (int) $item['product_id'],
+                    isset($item['product_size_id']) ? (int) $item['product_size_id'] : null,
+                );
         }
 
         $order = DB::transaction(function () use ($phone, $customerName, $customerAddress, $staff, $fiscalYear, $items, $recommendations, $paymentMethod, $advanceAmount, $totalAmount) {
@@ -1077,12 +1096,18 @@ class OnlineOrderService
 
     /**
      * Validate the item payload: at least one item, each with a known
-     * product, an optional known size, and a final_price > 0.
+     * product, an optional known size, a final_price > 0, and an optional
+     * source-branch override (Session 4.4) that must name a physical
+     * branch holding live available stock of the product/size.
      *
      * Two units of the same product/size are intentionally TWO item rows
-     * (one item = one garment unit — docs/17 §3.6 decision 8).
+     * (one item = one garment unit — docs/17 §3.6 decision 8). The
+     * recommendation is not a commitment, so two rows may name the same
+     * source branch even when it holds a single garment: confirmation
+     * claims distinct garments and fails with named items when stock
+     * cannot cover them.
      *
-     * @return array<int, array{product_id: int, product_size_id?: int|null, final_price: float}>
+     * @return array<int, array{product_id: int, product_size_id?: int|null, final_price: float, source_branch_id?: int}>
      */
     protected function validateItems(mixed $items): array
     {
@@ -1125,10 +1150,72 @@ class OnlineOrderService
                 'product_id' => $productId,
                 'product_size_id' => $sizeId,
                 'final_price' => $finalPrice,
+                ...$this->validatedSourceBranchOverride($item, $index, $product, $sizeId),
             ];
         }
 
         return $validated;
+    }
+
+    /**
+     * Validate one item's optional source-branch override (Session 4.4, the
+     * creation-form stock picker). Absent/blank overrides yield no key —
+     * the deterministic system recommendation applies. A supplied override
+     * must name an existing branch that is NOT the online-channel branch
+     * and holds live available stock of the product/size RIGHT NOW — the
+     * staff member picked a specific shelf, so a branch without stock is
+     * rejected immediately with a named item (the zero-stock-everywhere
+     * case keeps the 4.1 placeholder rule: creation never hard-fails when
+     * no branch can serve the item; the caller omits the override).
+     *
+     * @return array{source_branch_id: int}|array<empty, empty>
+     *
+     * @throws ValidationException with a named-item message
+     */
+    protected function validatedSourceBranchOverride(mixed $item, int $index, Product $product, ?int $sizeId): array
+    {
+        $branchId = isset($item['source_branch_id']) && filled($item['source_branch_id'])
+            ? (int) $item['source_branch_id']
+            : null;
+
+        if ($branchId === null) {
+            return [];
+        }
+
+        $branch = Branch::find($branchId);
+
+        if (! $branch) {
+            throw ValidationException::withMessages([
+                'items' => __('Item :index (:product) references a source branch that does not exist.', [
+                    'index' => $index + 1,
+                    'product' => $product->code,
+                ]),
+            ]);
+        }
+
+        if ($branch->isOnlineChannel()) {
+            throw ValidationException::withMessages([
+                'items' => __('Item :index (:product): the online channel branch cannot be a source branch.', [
+                    'index' => $index + 1,
+                    'product' => $product->code,
+                ]),
+            ]);
+        }
+
+        $size = $sizeId !== null ? ProductSize::find($sizeId) : null;
+        $byBranch = $this->stockQueryService->getStockForProduct($product, $size);
+
+        if (($byBranch->get($branchId)?->count() ?? 0) === 0) {
+            throw ValidationException::withMessages([
+                'items' => __('Item :index (:product): the selected source branch :code has no available stock of this product/size right now.', [
+                    'index' => $index + 1,
+                    'product' => $product->code.($size !== null ? ' / '.$size->size_label : ''),
+                    'code' => $branch->code,
+                ]),
+            ]);
+        }
+
+        return ['source_branch_id' => $branchId];
     }
 
     /**

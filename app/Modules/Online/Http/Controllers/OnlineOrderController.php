@@ -8,38 +8,26 @@ use App\Modules\Online\Services\OnlineOrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\View\View;
 
 /**
- * Online order endpoints (Session 4.1 — the minimal backend surface).
+ * Online order endpoints (Session 4.1 backend surface; Session 4.4 supersedes
+ * the list placeholder with the full Livewire management UI).
  *
- * GET /online/orders  — list placeholder (the full management UI — filters,
- *                       item builder, confirm/cancel actions — is Session
- *                       4.4's Livewire work; this route only proves the
- *                       view-authorization surface and renders the list).
  * POST /online/orders — JSON creation endpoint for tests and any non-Livewire
- *                       client; WF-8 step 1 via OnlineOrderService. The UI
- *                       flow will call the same service from Session 4.4.
+ *                       client; WF-8 step 1 via OnlineOrderService. The
+ *                       Livewire creation form calls the same service.
  *
- * Authorization: OnlineOrderPolicy (viewAny / create) — online_team,
+ * GET /online/orders is now the Session 4.4 Livewire list
+ * (OnlineOrderList); the controller's former index() placeholder and its
+ * self-contained view were removed in 4.4.
+ *
+ * Authorization: OnlineOrderPolicy (create) — online_team,
  * online_supervisor, main_branch_admin. purchase_cost and supplier data
  * are structurally absent from every payload (the Online module never
  * reads them).
  */
 class OnlineOrderController extends Controller
 {
-    public function index(): View
-    {
-        Gate::authorize('viewAny', OnlineOrder::class);
-
-        $orders = OnlineOrder::query()
-            ->with(['customer:id,phone,name', 'staff:id,username'])
-            ->orderByDesc('id')
-            ->paginate(25); // doc 06 §6.3 list convention
-
-        return view('online.orders.index', ['orders' => $orders]);
-    }
-
     public function store(Request $request, OnlineOrderService $service): JsonResponse
     {
         Gate::authorize('create', OnlineOrder::class);
