@@ -64,15 +64,32 @@ class ForcePasswordChangeMiddleware
             return $next($request);
         }
 
-        // Allow Livewire calls from the force-change page
-        // Livewire requests have a specific header and refer to the current page
+        // Allow Livewire calls from the force-change page. Livewire requests
+        // have a specific header and refer to the current page.
+        //
+        // Browser-verification fixes (Session 4.4), proven against the real
+        // browser flow:
+        //   1. The component name lives at `memo.name` in Livewire 3.8's
+        //      snapshot JSON (with a fallback to the older `fingerprint.name`
+        //      layout) — the original code read `fingerprint.name` ONLY, which
+        //      is always null on the current Livewire, so EVERY Livewire call
+        //      from the force-change page was redirected and the form could
+        //      never submit in a real browser (invisible to Livewire::test,
+        //      which bypasses HTTP middleware entirely).
+        //   2. The full-page component's name is Livewire's auto-generated
+        //      class-path slug (`...password.force-password-change`), not the
+        //      route alias `password.force-change` — hence the suffix match.
         if ($request->hasHeader('X-Livewire')) {
-            // Check if the Livewire component is the ForcePasswordChange component
             $snapshot = $request->input('components.0.snapshot');
+
             if ($snapshot) {
                 $decoded = json_decode($snapshot, true);
-                if (isset($decoded['fingerprint']['name']) &&
-                    $decoded['fingerprint']['name'] === 'password.force-change') {
+                $componentName = $decoded['memo']['name']
+                    ?? $decoded['fingerprint']['name']
+                    ?? '';
+
+                if ($componentName === 'password.force-change'
+                    || str_ends_with($componentName, 'force-password-change')) {
                     return $next($request);
                 }
             }

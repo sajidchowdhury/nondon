@@ -73,3 +73,8 @@ yarn-error.log
 # generates its own timestamped copy — never commit it, otherwise migrations
 # collide with the local copy ("table already exists" on migrate).
 /database/migrations/*create_permission_tables.php
+
+# JS package-manager lockfiles: package-lock.json (npm) is the canonical
+# committed lockfile. Other package managers' lockfiles are per-machine
+# artifacts and must not be committed.
+bun.lock
