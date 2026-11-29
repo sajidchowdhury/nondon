@@ -17,7 +17,7 @@
 |---|---|---|
 | 4.0 Phase 4 Pre-Implementation Safety Review (GATE) | COMPLETE | 7f92d0e (docs/18) |
 | 4.1 Online Orders Data Model & Order Creation Core | COMPLETE | ea8bb05 |
-| 4.2 Order Confirmation & Multi-Branch Sourcing Core (Atomic, Contention-Tested) | PLANNED | — |
+| 4.2 Order Confirmation & Multi-Branch Sourcing Core (Atomic, Contention-Tested) | COMPLETE | 3b0540c |
 | 4.3 Cancellation Before Dispatch & Manual Reservation Release Core | PLANNED | — |
 | 4.4 Online Orders UI — Create, Source, Confirm, Track, Cancel | PLANNED | — |
 | 4.5 Transfer Tracking & Online-Channel Receiving Sync | PLANNED | — |
@@ -335,15 +335,20 @@ Branch scope: online team/supervisor operate on the online channel branch; admin
 - Fiscal-year boundary: confirmation in a closed fiscal year rejected.
 
 ### Acceptance criteria — Session 4.2
-- [ ] Confirmation is ONE atomic transaction: partial failure leaves zero transfer requests, zero reservations, zero movements, unchanged order (proven by rollback test).
-- [ ] Multi-branch sourcing works: one order, 2+ source branches, per-item transfer requests (tested).
-- [ ] Real PostgreSQL contention: POS-vs-confirm, transfer-vs-confirm, confirm-vs-confirm all proven exactly-one-winner on the two-connection harness (no simulation).
-- [ ] Garments locked ascending-id; re-validation after lock; all reservations transfer-backed (ADR-006/020 evidence).
-- [ ] Double-confirm impossible (state guard + race test); closed fiscal year blocks confirmation.
-- [ ] Audit + event discipline (inside transaction / after commit) proven.
-- [ ] Authorization enforced (test).
-- [ ] Full suite green on fresh PostgreSQL + Pint clean; numbers recorded.
-- [ ] Committed AND pushed (`feat(online): atomic multi-branch sourcing confirmation w/ contention tests`).
+- [x] Confirmation is ONE atomic transaction: partial failure leaves zero transfer requests, zero reservations, zero movements, unchanged order (proven by rollback test). — `OnlineOrderConfirmationTest` ("rolls back the WHOLE confirmation… savepoint semantics": real partial write destroyed) + `OnlineOrderConcurrencyTest` ("two online orders, one garment": cross-item rollback atomicity).
+- [x] Multi-branch sourcing works: one order, 2+ source branches, per-item transfer requests (tested). — "sources ONE order across multiple branches: three items, two branches, three per-item transfer requests".
+- [x] Real PostgreSQL contention: POS-vs-confirm, transfer-vs-confirm, confirm-vs-confirm all proven exactly-one-winner on the two-connection harness (no simulation). — `tests/Concurrency/OnlineOrderConcurrencyTest.php` (5 tests, 55P03-bounded blocking + committed-state rejections; the roadmap exit criterion).
+- [x] Garments locked ascending-id; re-validation after lock; all reservations transfer-backed (ADR-006/020 evidence). — lock-discipline DB::listen proof (ascending regardless of item order); projection `reservation_reference_type = 'transfer_request'` + ledger assertions; `GarmentWriterGuardTest` stays green (zero new writers).
+- [x] Double-confirm impossible (state guard + race test); closed fiscal year blocks confirmation. — order-row race test (55P03 on the order row) + sequential re-confirm rejection; closed-FY rejection test.
+- [x] Audit + event discipline (inside transaction / after commit) proven. — `online_order.confirm` audit asserted (category online, actor, prev/new values, rolled back on failure); `TransferRequested` per item + `OnlineOrderConfirmed` exactly once, never dispatched on failure (ADR-021 orchestration).
+- [x] Authorization enforced (test). — online team/supervisor/admin allowed; branch supervisor/salesperson `AuthorizationException` with zero side effects.
+- [x] Full suite green on fresh PostgreSQL + Pint clean; numbers recorded. — 986/2,974 → **1005/3,158** (+19 tests / +184 assertions, none removed), Pint clean.
+- [x] Committed AND pushed (`feat(online): atomic multi-branch sourcing confirmation w/ contention tests`). — 3b0540c.
+
+**Session notes (recorded per rule 15):**
+- Decision **ADR-021** (`docs/10`): confirmation orchestrates the engine — `createRequest(..., systemInitiated, fireDomainEvent)` with defaults preserving Phase 3 byte-for-byte; `ShouldDispatchAfterCommit` on `TransferRequested` was considered and REJECTED (RefreshDatabase's per-test transaction never observes the deferred dispatch — it would silently invert existing `assertDispatched` semantics instead of strengthening them).
+- The `confirmed` order status is an in-transaction transient (written under the order-row lock, superseded by `transfers_pending` in the same transaction) — observers only ever see `transfers_pending`.
+- Observation for future hardening (not phase scope): `TransferConcurrencyTest::expectLockTimeout` would fatal on its own failure path (`$this` inside a plain function — unreachable while tests pass). The new `ooExpectLockTimeout` harness helper takes the test case explicitly. Left untouched (no scope creep).
 
 ---
 
