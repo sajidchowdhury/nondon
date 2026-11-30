@@ -15,7 +15,7 @@
 
 | Session | Status | Commit |
 |---|---|---|
-| 5.0 Phase 5 Pre-Implementation Safety Review (GATE) | PENDING | — |
+| 5.0 Phase 5 Pre-Implementation Safety Review (GATE) | COMPLETE | (this delivery — see commit history, docs/20) |
 | 5.1 Returns & Damaged-Stock Data Model, Numbering & Policy Surface | PENDING | — |
 | 5.2 Damaged Stock Core I — Damage Report, Immediate Sale Block, Verification & Main-Branch Routing | PENDING | — |
 | 5.3 Damaged Stock Core II — Inspection, Disposition Decisions & Supplier Returns | PENDING | — |
@@ -304,12 +304,12 @@ Every boundary Phase 4 parked for this phase, with its code location — Session
 
 **3. Roadmap update:** `docs/11-development-roadmap.md` Phase 5 gate line annotated with the docs/20 delivery.
 
-### Acceptance criteria — Session 5.0
-- [ ] `docs/20` exists with all five items checked, each carrying a code reference and named passing tests.
-- [ ] All four design cruxes are decided in writing with the rejected alternatives documented (no "we'll figure it out during implementation" — that is how silent scope growth starts).
-- [ ] Full suite green on fresh PostgreSQL + Pint clean — evidence quoted in docs/20.
-- [ ] No feature code, no schema change, no route change in this session's diff (docs-only: docs/20 new; docs/11 gate annotation; this tracker).
-- [ ] Committed AND pushed (`docs(phase-5): pre-implementation safety review — anchors evidenced, design cruxes decided`).
+### Acceptance criteria — Session 5.0 (COMPLETE — see docs/20)
+- [x] `docs/20` exists with all five items checked, each carrying a code reference and named passing tests (all 17 anchors re-verified against HEAD `ab28652` with zero drift; the six named suites individually green; the movement-governance maps mechanically extracted).
+- [x] All four design cruxes are decided in writing with the rejected alternatives documented (docs/20 §4 — exchange = return + linked new sale; damaged routing via custody movements; cash boundary = branch widening + `refund_disbursement` writer + two-legged Path B + COD-after-settlement; supplier returns factual-only on the damage report row).
+- [x] Full suite green on fresh PostgreSQL (1177/4,528, exit 0, 200.58s — exact planning-baseline match) + Pint clean (322 files) — evidence quoted in docs/20 §0/§2/§6.
+- [x] No feature code, no schema change, no route change in this session's diff (docs-only: docs/20 new; docs/11 gate annotation; this tracker).
+- [x] Committed AND pushed (`docs(phase-5): pre-implementation safety review — anchors evidenced, design cruxes decided`).
 
 **Gate decisions carried into implementation:** (1) Exchange = return + linked new sale (ADR in 5.4). (2) Damaged routing via custody movements, transfer pipeline untouched (ADR in 5.2). (3) Cash boundary: `branch` account widening + `refund_disbursement` writer + COD-after-settlement (ADR in 5.4/5.6). (4) Supplier returns factual-only, no new table (ADR in 5.3).
 
