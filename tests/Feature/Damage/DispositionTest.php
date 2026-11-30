@@ -798,7 +798,6 @@ describe('recordSupplierRejection — the loop closes on the SAME report', funct
         expect($garment->fresh()->current_status)->toBe(Garment::STATUS_RETURNED_TO_SUPPLIER);
 
         $holding = disDamagedLocation($this->b1);
-
         $admin = adminUser();
         $rejected = $this->service->recordSupplierRejection($report, $admin, 'Supplier refused: wrong defect category');
 
