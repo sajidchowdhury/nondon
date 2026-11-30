@@ -17,7 +17,7 @@
 |---|---|---|
 | 5.0 Phase 5 Pre-Implementation Safety Review (GATE) | COMPLETE | 2f76b42 (docs/20) |
 | 5.1 Returns & Damaged-Stock Data Model, Numbering & Policy Surface | COMPLETE | b7cf159 |
-| 5.2 Damaged Stock Core I — Damage Report, Immediate Sale Block, Verification & Main-Branch Routing | PENDING | — |
+| 5.2 Damaged Stock Core I — Damage Report, Immediate Sale Block, Verification & Main-Branch Routing | COMPLETE | 84cff37 |
 | 5.3 Damaged Stock Core II — Inspection, Disposition Decisions & Supplier Returns | PENDING | — |
 | 5.4 Physical Returns Core — Eligibility, Duplicate Prevention, Approval Limits & Refund Recording (WF-10) | PENDING | — |
 | 5.5 Physical Returns UI & Return Receipt Printing | PENDING | — |
