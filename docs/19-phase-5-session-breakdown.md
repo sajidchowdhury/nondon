@@ -22,7 +22,7 @@
 | 5.4 Physical Returns Core — Eligibility, Duplicate Prevention, Approval Limits & Refund Recording (WF-10) | COMPLETE | 636d877 |
 | 5.5 Physical Returns UI & Return Receipt Printing | COMPLETE | 9b3af44 |
 | 5.6 Online Returns Core — Two Refund Paths, Garment Routing Back, Payment-Status Exits (WF-11) | COMPLETE | 4fbf131 |
-| 5.7 Online Returns UI — Receive, Path Determination, Refund Processing | PENDING | — |
+| 5.7 Online Returns UI — Receive, Path Determination, Refund Processing | COMPLETE | 92fa8a7 |
 | 5.8 Damaged Stock UI — Report Flow, Inspection Board, Disposition Console | PENDING | — |
 | 5.9 Phase 5 Integration & Hardening | PENDING | — |
 
@@ -648,11 +648,13 @@ Every boundary Phase 4 parked for this phase, with its code location — Session
 - Sensitive-data sweep: no purchase_cost/supplier data anywhere (poisoned sweep); customer PII scoped per role.
 - Audit completeness from UI-driven actions; rollback atomicity visible in the UI state.
 
+**Plan-vs-reality notes (rule 2, recorded in the session's commit):** (1) The 5.6 `@deferred(5.7)` transfer-actor grant landed — `online_supervisor` gains `transfer.approve`/`transfer.dispatch`/`transfer.receive` (the docs/05 §4.1 rows; `transfer.request.create` stays OFF — the route-back requests are system-created by `OnlineReturnService`, not a manual surface). Two pre-existing pins asserted the OLD reality and were updated to the stronger shape per rule 7 (no test weakened): Phase3IntegrationTest's nav matrix (the online supervisor now legitimately renders the Transfers link) and OnlineOrderTransferSyncTest's receive authorization (the online supervisor receives an online-bound transfer — and the 4.5 sync listener mirrors it, proving the sync cares about the transfer, not the actor); the shared `orpRouteAndReceive` fixture now drives the route-back as the online supervisor, so the 5.6 core tests exercise the grant live. (2) The full UI battery exposed a REAL service bug: `OnlineReturnService` re-locked `SalesReturn` UNDER the HasBranchScope global scope — the Path B branch actor (branch ≠ the return's processing branch) found the row INVISIBLE mid-transaction (`firstOrFail` throw). All four re-locks are now scope-free serialization points (the authority above them already pins the actor) — regression-tested (rule 6). (3) `ReturnPolicy::viewData` gained the Path B visibility extension (a physical branch sees online returns whose items route back to it); `OnlineReturnView` binds WITHOUT the branch global scope (the param is `{returnId}` — the Livewire public-property/mount-parameter collision avoided) and re-checks `viewData` with a 404 for unrelated branches — the no-existence-leak convention, service-level named rejections pinned at the service layer. (4) The nav decision (deliverable 1's "decision recorded"): a DEDICATED `/returns/online` list, NOT a filter on the physical list — the online list carries the path badge (derived from the durable audit record, one bounded query per page), the refund-held/routed row states, and the Path B source-branch scoping that HasBranchScope cannot express; the nav link renders for the WF-11 participants per docs/05 §4.1 (admin, the online roles, the branch supervisor); the salesperson has no nav entry while the route stays viewAny-gated (the data scope is the policy's). (5) ADR-018's discovery path for Path B: the aggregate list pins non-admins to today server-side (the 3.12.8/4.4/5.5 pattern), PLUS the return-NUMBER lookup on the same screen (single record, any date, data-scoped) — the aged routed return is discoverable by the number the route-back transfer's notes carry, without widening the window. (6) The advisory balance check (the deliverable's "insufficient-cash scenarios route to Path B") lives in the UI ONLY per ADR-025 — the service never refuses a Path A debit; the view renders the shortfall banner AND keeps the Path A button (proven), and once routed the garments are `reserved` by the route-back transfers so Path A is structurally dead — the view stops offering it (the restoration cannot repeat).
+
 ### Acceptance criteria — Session 5.7
-- [ ] Both WF-11 paths operable end-to-end from the UI, including the Path B original-branch completion screen.
-- [ ] The Phase 4 boundary placeholders are replaced with the real flow (anchors #1/#14 closed visually and functionally).
-- [ ] Permission matrix complete for every online-return route; ADR-018 enforced server-side.
-- [ ] Full suite green on fresh PostgreSQL + Pint clean; numbers recorded; committed AND pushed (`feat(returns): online returns UI — paths, refunds, order-view integration`).
+- [x] Both WF-11 paths operable end-to-end from the UI, including the Path B original-branch completion screen.
+- [x] The Phase 4 boundary placeholders are replaced with the real flow (anchors #1/#14 closed visually and functionally).
+- [x] Permission matrix complete for every online-return route; ADR-018 enforced server-side.
+- [x] Full suite green on fresh PostgreSQL + Pint clean; numbers recorded; committed AND pushed (`feat(returns): online returns UI — paths, refunds, order-view integration`).
 
 ---
 
