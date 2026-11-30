@@ -46,6 +46,7 @@ use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Online\Models\OnlineOrderItem;
 use App\Modules\Online\Services\OnlineOrderNumberService;
 use App\Modules\Online\Services\OnlineOrderService;
+use App\Modules\Online\Services\OnlinePaymentService;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Transfers\Events\TransferDispatched;
 use App\Modules\Transfers\Events\TransferReceived;
@@ -585,7 +586,7 @@ describe('listener failure resilience — resyncOrderStatus self-heal', function
         // untouched and stays atomic.
         $this->instance(
             OnlineOrderService::class,
-            new class(app(CustomerService::class), app(StockQueryService::class), app(OnlineOrderNumberService::class), app(TransferService::class), app(InventoryMovementService::class)) extends OnlineOrderService
+            new class(app(CustomerService::class), app(StockQueryService::class), app(OnlineOrderNumberService::class), app(TransferService::class), app(InventoryMovementService::class), app(OnlinePaymentService::class)) extends OnlineOrderService
             {
                 public function syncFromTransferReceived(TransferRequest $transfer): void
                 {

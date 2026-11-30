@@ -22,9 +22,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *   Side exits: cancelled (4.3), returned/refund_pending (Phase 5).
  *
  * Payment_status evolves INDEPENDENTLY of status (roadmap requirement):
- *   unpaid → advance_received (4.7, full advance only) | cod_pending
- *   (4.6 dispatch) → cod_settled (4.8 settlement); refunded /
- *   partially_refunded are Phase 5 exits.
+ *   unpaid → advance_received (4.7, full advance only — recorded via
+ *   OnlinePaymentService::recordAdvance) | cod_pending (4.7 — established
+ *   at confirmation, Appendix B-3) → cod_settled (4.8 settlement);
+ *   refunded / partially_refunded are Phase 5 exits. The transition map
+ *   and its DB backstops live in OnlinePaymentService + migration 000073.
  *
  * AUDIT: the Auditable trait writes `online_order.create` / `online_order.update`
  * entries — via the model's explicit auditCategory ('online'), inside whatever

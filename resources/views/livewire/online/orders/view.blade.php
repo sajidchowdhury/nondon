@@ -131,6 +131,56 @@
         </dl>
     </div>
 
+    {{-- Session 4.7 (deliverable 2): the payment card — evidence display
+         for a recorded advance, the single-shot record action for an
+         unpaid advance, and the COD settlement hint. The state rules are
+         owned by OnlinePaymentService; this card is display + the modal. --}}
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">{{ __('Payment') }}</h2>
+        <dl class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div>
+                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Payment status') }}</dt>
+                <dd class="mt-1 text-sm text-gray-900 dark:text-white">{{ $order->paymentStatusLabel() }}</dd>
+            </div>
+            <div>
+                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Method') }}</dt>
+                <dd class="mt-1 text-sm text-gray-900 dark:text-white">
+                    {{ $order->payment_method === \App\Modules\Online\Models\OnlineOrder::PAYMENT_METHOD_ADVANCE ? __('Full advance') : __('Cash on delivery (COD)') }}
+                    <span class="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{{ __('Total') }} {{ number_format((float) $order->total_amount, 2) }}</span>
+                </dd>
+            </div>
+            @if($order->payment_method === \App\Modules\Online\Models\OnlineOrder::PAYMENT_METHOD_ADVANCE && $order->advance_received_at)
+            {{-- The recorded evidence triple (single-shot — one per order). --}}
+            <div>
+                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Advance received') }}</dt>
+                <dd class="mt-1 text-sm text-gray-900 dark:text-white">
+                    {{ \App\Modules\Online\Services\OnlinePaymentService::advancePaymentMethodLabels()[$order->advance_payment_method] ?? $order->advance_payment_method }}
+                    · {{ $order->advance_payment_reference }}
+                    <span class="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{{ $order->advance_received_at->format('Y-m-d H:i') }}</span>
+                </dd>
+            </div>
+            @endif
+            @if($order->payment_method === \App\Modules\Online\Models\OnlineOrder::PAYMENT_METHOD_COD)
+            <div class="md:col-span-3">
+                <dd class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900 rounded-md p-3">
+                    {{ __('Cash on delivery — the amount is collected at the door and settles via the courier settlement flow (Session 4.8). Delivery does not change the payment status.') }}
+                </dd>
+            </div>
+            @endif
+        </dl>
+        @if($canRecordPayment)
+        <div class="mt-4">
+            <button type="button" wire:click="openRecordPayment" wire:loading.attr="disabled"
+                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                {{ __('Record advance payment') }}
+            </button>
+            <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                {{ __('Full advance only (the order total). The recording is single-shot — a second attempt is rejected; the reference identifies the money movement uniquely.') }}
+            </p>
+        </div>
+        @endif
+    </div>
+
     {{-- Timeline --}}
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">{{ __('Order timeline') }}</h2>
@@ -485,6 +535,63 @@
                         class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                         <span wire:loading.remove>{{ __('Cancel dispatched order') }}</span>
                         <span wire:loading>{{ __('Cancelling...') }}</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
+
+    {{-- Payment modal (Session 4.7 — deliverable 2): method dropdown
+         (bKash/Nagad/bank) + reference; validated by the SERVICE under
+         the order row lock — replay / rule / status failures render
+         verbatim here (the named-message contract). --}}
+    @if($showPaymentModal)
+    <div class="fixed inset-0 z-50 overflow-y-auto" aria-modal="true" role="dialog" aria-labelledby="payment-modal-title">
+        <div class="flex items-center justify-center min-h-screen p-4">
+            <div class="absolute inset-0 bg-gray-900/50" wire:click="closeRecordPayment"></div>
+            <div class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-lg w-full p-6">
+                <h3 id="payment-modal-title" class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('Record advance payment') }}</h3>
+                <p class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900 rounded-md p-3 mb-4">
+                    {{ __('Recording the FULL advance (:amount Tk — the order total). The reference must identify the money movement (bKash/Nagad TrxID or bank slip number) and can be recorded only once, ever.', ['amount' => number_format((float) $order->total_amount, 2)]) }}
+                </p>
+
+                @if($paymentErrors)
+                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 border-l-4 border-red-400 p-3">
+                    <ul class="list-disc list-inside text-sm text-red-700 dark:text-red-300 space-y-1">
+                        @foreach($paymentErrors as $err)
+                        <li>{{ $err }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+                @endif
+
+                <div class="space-y-4 mb-6">
+                    <div>
+                        <label for="advance-method" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Payment method') }}</label>
+                        <select id="advance-method" wire:model="advancePaymentMethod"
+                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                            @foreach($advancePaymentMethods as $methodValue => $methodLabel)
+                            <option value="{{ $methodValue }}">{{ $methodLabel }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label for="advance-reference" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Payment reference') }}</label>
+                        <input id="advance-reference" type="text" wire:model="advancePaymentReference" maxlength="100"
+                            placeholder="{{ __('e.g. the bKash TrxID or bank slip number') }}"
+                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-3">
+                    <button type="button" wire:click="closeRecordPayment" class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+                        {{ __('Back') }}
+                    </button>
+                    <button type="button" wire:click="recordAdvancePayment" wire:loading.attr="disabled"
+                        class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                        <span wire:loading.remove>{{ __('Record advance payment') }}</span>
+                        <span wire:loading>{{ __('Recording...') }}</span>
                     </button>
                 </div>
             </div>

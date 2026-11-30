@@ -195,15 +195,16 @@ use Illuminate\Validation\ValidationException;
  * named rule (the advance must be recorded first, Session 4.7's
  * recordAdvance(); this protects the revenue-recognition and COD-
  * reconciliation invariant). COD orders dispatch from cod_pending OR
- * unpaid: the plan's "cod ⇒ cod_pending" is satisfied from Session 4.7
- * onward (markCodPending is established at CONFIRMATION — docs/17 §4.7 +
- * Appendix B-3), but Session 4.6 must not gate dispatch on a status 4.7
- * has not started maintaining — dispatching an unpaid COD order IS the
- * normal COD flow (the courier collects the money at the door), so the
- * unpaid allowance is documented here and in docs/17 §4.6 (rule 2
- * amendment, same commit). Payment status NEVER auto-derives at dispatch
- * or delivery (WF-9: "remains") — the independence matrix is asserted by
- * test (the 4.7 contract).
+ * unpaid: Session 4.7 now establishes cod_pending at CONFIRMATION
+ * (docs/17 §4.7 + Appendix B-3 — OnlinePaymentService::markCodPending is
+ * called inside the confirm transaction), so every order confirmed from
+ * 4.7 onward arrives at dispatch as cod_pending; the unpaid allowance
+ * remains for orders confirmed BEFORE 4.7 (legacy rows — the upgrade
+ * reality) and is documented here and in docs/17 §4.6 (rule 2 amendment,
+ * that commit). Dispatching an unpaid COD order IS the normal COD flow
+ * (the courier collects the money at the door). Payment status NEVER
+ * auto-derives at dispatch or delivery (WF-9: "remains") — the
+ * independence matrix is asserted by test (the 4.7 contract).
  *
  * DELIVERY (markDelivered): courier_dispatched → delivered +
  * delivered_at; items mirror courier_dispatched → delivered (one-way,
@@ -279,6 +280,7 @@ class OnlineOrderService
         protected OnlineOrderNumberService $orderNumberService,
         protected TransferService $transferService,
         protected InventoryMovementService $inventoryMovementService,
+        protected OnlinePaymentService $paymentService,
     ) {}
 
     /**
@@ -608,6 +610,27 @@ class OnlineOrderService
             // state. (Observers only ever see this value; the `confirmed`
             // write above is the documented in-transaction transient.)
             $order->update(['status' => OnlineOrder::STATUS_TRANSFERS_PENDING]);
+
+            // Session 4.7 (docs/17 Appendix B-3): the COD payment lifecycle
+            // starts AT CONFIRMATION — cod_pending is established here so
+            // the 4.6 dispatch precondition is checkable early. Advance
+            // orders are deliberately NOT touched: their payment stays
+            // `unpaid` until a staff member records the money through
+            // OnlinePaymentService::recordAdvance (full advance only,
+            // rule 22) — the independence matrix, tested pairwise.
+            // The nested DB::transaction inside markCodPending is a
+            // SAVEPOINT here (the order row is already locked by THIS
+            // transaction); its write and its `online.payment.cod_pending`
+            // audit roll back with the whole confirmation if anything
+            // below fails.
+            if ($order->payment_method === OnlineOrder::PAYMENT_METHOD_COD) {
+                // Re-assign: markCodPending re-fetches the row under its own
+                // lock and returns the CURRENT instance (its update + audit
+                // are inside THIS transaction via a savepoint) — the order
+                // confirmOrder returns must carry the cod_pending it just
+                // established (the settled-state contract of the service).
+                $order = $this->paymentService->markCodPending($order, $staff);
+            }
 
             // Explicit action audit INSIDE the transaction — atomic with
             // the business write (a rolled-back confirmation leaves no

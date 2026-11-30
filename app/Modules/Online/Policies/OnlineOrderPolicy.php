@@ -121,4 +121,27 @@ class OnlineOrderPolicy
     {
         return $user->can('online.order.dispatch');
     }
+
+    /**
+     * Record the advance payment on an order (Session 4.7 — docs/17 §3.5
+     * matrix row "Record advance payment": online_team, online_supervisor,
+     * main_branch_admin).
+     *
+     * TOKEN CHOICE (documented decision, docs/17 §4.7 session notes): the
+     * Phase 1 RolePermissionSeeder declares no dedicated payment-recording
+     * token; every `online.order.*` token carries EXACTLY this role set
+     * (the §3.5 row is satisfied by any of them). `online.order.confirm`
+     * is used as the pre-dispatch lifecycle-management token — recording
+     * the advance is the lifecycle step that makes the order dispatchable
+     * (the 4.6 payment precondition). If a later phase splits payment
+     * authority (e.g. Phase 5's refunds already hold their own
+     * `online.refund.approve.limited`), a dedicated token can be introduced
+     * then — with the seeder and this policy updated in the same session.
+     * Every payment-STATE rule lives in OnlinePaymentService under the
+     * order row lock (the policy/token split of 4.3, kept uniform).
+     */
+    public function recordPayment(User $user, OnlineOrder $order): bool
+    {
+        return $user->can('online.order.confirm');
+    }
 }

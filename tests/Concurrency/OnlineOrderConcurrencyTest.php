@@ -50,6 +50,7 @@ use App\Modules\Online\Events\OnlineOrderConfirmed;
 use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Online\Models\OnlineOrderItem;
 use App\Modules\Online\Services\OnlineOrderService;
+use App\Modules\Online\Services\OnlinePaymentService;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Transfers\Events\TransferRequested;
 use App\Modules\Transfers\Models\TransferRequest;
@@ -163,6 +164,57 @@ function ooHoldGarmentInFlight(Garment $garment, ?string $uncommittedStatus = nu
         $alt->statement(
             'update garment_current_stock set reservation_reference_type = ?, reservation_reference_id = ? where garment_id = ?',
             ['transfer_request', $reservationReferenceId, $garment->id],
+        );
+    }
+}
+
+/**
+ * Hold the ORDER row lock on the second connection exactly the way an
+ * in-flight payment recording would: BEGIN + SELECT … FOR UPDATE on the
+ * online_orders row, plus (optionally) the uncommitted advance_received
+ * write with its evidence — mirroring the first half of a real
+ * recordAdvance transaction mid-flight (Session 4.7's double-submit
+ * race, docs/17 §4.7 deliverable 3).
+ */
+function ooHoldOrderInFlight(OnlineOrder $order, string $uncommittedPaymentStatus, ?string $evidenceMethod = null, ?string $evidenceReference = null): void
+{
+    $alt = ooAltConnection();
+
+    $alt->beginTransaction();
+
+    $rows = $alt->select('select id, payment_status from online_orders where id = ? for update', [$order->id]);
+    expect($rows)->not()->toBeEmpty('the competing recording must acquire the order row lock');
+
+    if ($evidenceReference !== null) {
+        // Mirror the recording's evidence write (the CHECK constraint's
+        // completeness triple — written together, the way the service
+        // writes them in one update).
+        $alt->statement(
+            'update online_orders set payment_status = ?, advance_payment_method = ?, advance_payment_reference = ?, advance_received_at = now() where id = ?',
+            [$uncommittedPaymentStatus, $evidenceMethod, $evidenceReference, $order->id],
+        );
+
+        // Mirror the recording's AUDIT row (audit is atomic with the
+        // business write — the real transaction holds both). The exactly-
+        // one-audit-row assertion of the race test stays meaningful: the
+        // winner's audit row exists, the loser adds none.
+        $alt->statement(
+            'insert into audit_logs (user_id, action, category, reference_type, reference_id, previous_values, new_values, performed_at)'
+            ." values (null, 'online.payment.record', 'online', 'online_order', ?, ?, ?, now())",
+            [
+                $order->id,
+                json_encode(['payment_status' => OnlineOrder::PAYMENT_STATUS_UNPAID]),
+                json_encode([
+                    'payment_status' => $uncommittedPaymentStatus,
+                    'advance_payment_method' => $evidenceMethod,
+                    'advance_payment_reference' => $evidenceReference,
+                ]),
+            ],
+        );
+    } elseif ($uncommittedPaymentStatus !== OnlineOrder::PAYMENT_STATUS_UNPAID) {
+        $alt->statement(
+            'update online_orders set payment_status = ? where id = ?',
+            [$uncommittedPaymentStatus, $order->id],
         );
     }
 }
@@ -1007,3 +1059,67 @@ function ooDispatchReadyOrderFixtureForTwoBranches(Product $productP1, Product $
 
     return ['order' => $order->fresh()];
 }
+
+/*
+|--------------------------------------------------------------------------
+| Test G — payment recording double-submit (Session 4.7, the roadmap's
+| callback-replay exit criterion on the REAL row lock)
+|--------------------------------------------------------------------------
+*/
+
+describe('real concurrency — advance payment recording (Session 4.7)', function () {
+    it('an in-flight advance recording holds the ORDER row lock, blocks the second recording (55P03); the committed recording wins and the retry loses cleanly on the state guard — exactly one winner, one state change, one audit row', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+        $product = Product::factory()->create();
+        $staff = onlineTeamMember();
+
+        $order = app(OnlineOrderService::class)->createOrder([
+            'phone' => '01712000999',
+            'payment_method' => 'advance',
+            'items' => [['product_id' => $product->id, 'final_price' => 1500]],
+        ], $staff);
+
+        // Competing writer: the FIRST recording in-flight on the second
+        // connection — holding the ORDER row lock (SELECT … FOR UPDATE,
+        // the same primitive OnlinePaymentService::recordAdvance takes),
+        // its advance_received write uncommitted. This is the real
+        // double-click race: two recordings of the same unpaid order.
+        ooHoldOrderInFlight($order, OnlineOrder::PAYMENT_STATUS_ADVANCE_RECEIVED, 'bkash', 'TRX-RACE-WINNER');
+
+        // The second recording on the default connection must genuinely
+        // BLOCK on the order row lock — bounded lock_timeout → 55P03
+        // (no simulation, a real serialization on the row).
+        ooExpectLockTimeout($this, fn () => app(OnlinePaymentService::class)->recordAdvance(
+            $order->fresh(),
+            onlineSupervisor(),
+            'bkash',
+            'TRX-RACE-LOSER',
+        ));
+
+        // The in-flight recording commits — it won the race.
+        ooAltConnection()->commit();
+
+        // The retry re-reads the committed state and loses cleanly on the
+        // state guard (naming the status, zero side effects) — the loser
+        // can never produce a second payment, an audit row or any write.
+        expect(fn () => app(OnlinePaymentService::class)->recordAdvance(
+            $order->fresh(),
+            onlineSupervisor(),
+            'bkash',
+            'TRX-RACE-LOSER',
+        ))->toThrow(ValidationException::class);
+
+        // Exactly ONE winner: the competitor's evidence; exactly ONE
+        // state change and ONE audit row; the payment never moved the
+        // order status (the independence contract rides the race too).
+        $fresh = $order->fresh();
+        expect($fresh->payment_status)->toBe(OnlineOrder::PAYMENT_STATUS_ADVANCE_RECEIVED)
+            ->and($fresh->advance_payment_method)->toBe('bkash')
+            ->and($fresh->advance_payment_reference)->toBe('TRX-RACE-WINNER')
+            ->and($fresh->advance_received_at)->not()->toBeNull()
+            ->and($fresh->status)->toBe(OnlineOrder::STATUS_PENDING_CONFIRMATION)
+            ->and(AuditLog::where('action', 'online.payment.record')->count())->toBe(1)
+            ->and(AuditLog::where('action', 'online.payment.record')->first()->new_values['advance_payment_reference'])
+            ->toBe('TRX-RACE-WINNER');
+    });
+});

@@ -39,9 +39,14 @@
 | Fixtures: orders are driven to `transfers_received` through the REAL
 | service path only (create → confirm → approve → dispatch → receive —
 | the 4.1-4.5 services; no fixture status writes except the documented
-| payment-status pre-sets that simulate what Session 4.7 establishes at
-| confirmation, Appendix B-3 — the recording service itself is 4.7's
-| deliverable).
+| legacy-payment-status presets). From Session 4.7 onward a COD order
+| arrives from confirmation ALREADY cod_pending (markCodPending at
+| confirmation — Appendix B-3) and an advance order is paid through the
+| REAL OnlinePaymentService::recordAdvance path (advancePaidOrder below —
+| the 4.6 "simulated 4.7 pre-set" is retired with 4.7's delivery);
+| presetPaymentStatus('unpaid') remains ONLY for the documented legacy
+| premise (orders confirmed before 4.7 started maintaining cod_pending
+| — the dispatch precondition must keep accepting them).
 */
 
 use App\Modules\Audit\Models\AuditLog;
@@ -55,6 +60,7 @@ use App\Modules\Online\Http\Livewire\Orders\OnlineOrderView;
 use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Online\Models\OnlineOrderItem;
 use App\Modules\Online\Services\OnlineOrderService;
+use App\Modules\Online\Services\OnlinePaymentService;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Transfers\Models\TransferRequest;
 use App\Modules\Transfers\Services\TransferService;
@@ -152,17 +158,29 @@ function dispatchReadyOrder(Branch $sourceBranch, Product $product, int $unitCou
 }
 
 /**
- * Apply the documented payment-status pre-set (simulating what Session
- * 4.7 establishes — Appendix B-3): cod_pending at confirmation /
- * advance_received via recordAdvance. Direct write ONLY because the
- * recording service is 4.7's deliverable; every test using it documents
- * the simulation.
+ * Apply the documented legacy payment-status pre-set. From Session 4.7
+ * onward this is used ONLY for the legacy-unpaid-COD premise (orders
+ * confirmed before 4.7 started establishing cod_pending at confirmation —
+ * the dispatch precondition keeps accepting them); the advance_received
+ * simulation is RETIRED — advance orders are paid through the REAL
+ * recordAdvance path (advancePaidOrder below).
  */
 function presetPaymentStatus(OnlineOrder $order, string $paymentStatus): OnlineOrder
 {
     $order->forceFill(['payment_status' => $paymentStatus])->save();
 
     return $order->fresh();
+}
+
+/**
+ * Pay an advance order through the REAL Session 4.7 service path (the
+ * full advance: rule 22 fixed the amount at creation; this records the
+ * evidence + flips the status — exactly what the pre-4.7 presets
+ * simulated). The actor is an online supervisor (the §3.5 payment row).
+ */
+function advancePaidOrder(OnlineOrder $order, string $reference = 'TRX-DISPATCH-1'): OnlineOrder
+{
+    return app(OnlinePaymentService::class)->recordAdvance($order, onlineSupervisor(), 'bkash', $reference);
 }
 
 /*
@@ -246,15 +264,17 @@ describe('dispatch — the sanctioned sale path', function () {
             && $e->courierName === 'RedX');
     });
 
-    it('an unpaid COD order dispatches (the documented 4.6 reality) and its payment status stays unpaid — never auto-derived', function () {
+    it('an unpaid COD order dispatches (the documented LEGACY premise — orders confirmed before 4.7) and its payment status stays unpaid — never auto-derived', function () {
         $product = Product::factory()->create();
         $fixture = dispatchReadyOrder($this->b1, $product, 1, 'cod');
         $order = $fixture['order'];
 
-        // payment_status is still 'unpaid' — markCodPending lands in 4.7
-        // (Appendix B-3). The dispatch must NOT block on it (rule-2
-        // amendment, documented in docs/17 §4.6) and must NOT change it.
-        expect($order->payment_status)->toBe(OnlineOrder::PAYMENT_STATUS_UNPAID);
+        // From 4.7 onward a confirmed COD order arrives cod_pending
+        // (markCodPending at confirmation — Appendix B-3); the unpaid
+        // premise is the LEGACY reality (rows confirmed before 4.7),
+        // which the dispatch precondition must keep accepting.
+        expect($order->payment_status)->toBe(OnlineOrder::PAYMENT_STATUS_COD_PENDING);
+        $order = presetPaymentStatus($order, OnlineOrder::PAYMENT_STATUS_UNPAID);
 
         $dispatched = app(OnlineOrderService::class)->dispatchToCourier($order, onlineSupervisor(), 'Sundarban', 'SB-555');
 
@@ -307,10 +327,10 @@ describe('dispatch — the sanctioned sale path', function () {
             ->and(AuditLog::where('action', 'online_order.dispatch')->count())->toBe(0);
     });
 
-    it('an advance order dispatches from advance_received and keeps advance_received (simulated 4.7 pre-set)', function () {
+    it('an advance order dispatches from advance_received and keeps advance_received (the REAL 4.7 recordAdvance path)', function () {
         $product = Product::factory()->create();
         $fixture = dispatchReadyOrder($this->b1, $product, 1, 'advance');
-        $order = presetPaymentStatus($fixture['order'], OnlineOrder::PAYMENT_STATUS_ADVANCE_RECEIVED);
+        $order = advancePaidOrder($fixture['order'], 'TRX-ADV-KEEP');
 
         $dispatched = app(OnlineOrderService::class)->dispatchToCourier($order, onlineSupervisor(), 'RedX', 'RX-9');
 
@@ -459,7 +479,7 @@ describe('delivery confirmation', function () {
         // Advance path (a second product keeps the fixtures independent).
         $product2 = Product::factory()->create();
         $advanceFixture = dispatchReadyOrder($this->b2, $product2, 1, 'advance');
-        $advanceOrder = presetPaymentStatus($advanceFixture['order'], OnlineOrder::PAYMENT_STATUS_ADVANCE_RECEIVED);
+        $advanceOrder = advancePaidOrder($advanceFixture['order'], 'TRX-DELIVER-A');
         $deliveredAdvance = $service->markDelivered(
             $service->dispatchToCourier($advanceOrder, onlineSupervisor(), 'RedX', 'RX-A'),
             onlineTeamMember(),
@@ -504,7 +524,7 @@ describe('cancel-after-dispatch — the Phase 5 boundary', function () {
     it('an ADVANCE dispatched order moves to refund_pending: garments stay sold with ZERO new movements, items keep courier_dispatched, payment status untouched, audit carries the reason', function () {
         $product = Product::factory()->create();
         $fixture = dispatchReadyOrder($this->b1, $product, 2, 'advance');
-        $order = presetPaymentStatus($fixture['order'], OnlineOrder::PAYMENT_STATUS_ADVANCE_RECEIVED);
+        $order = advancePaidOrder($fixture['order'], 'TRX-CANCEL-A');
         $garments = $fixture['garments'];
 
         $service = app(OnlineOrderService::class);
@@ -672,9 +692,9 @@ describe('permission matrix — the WF-9 lifecycle', function () {
             );
         }
 
-        $ready[] = presetPaymentStatus(
+        $ready[] = advancePaidOrder(
             dispatchReadyOrder($this->b1, Product::factory()->create(), 1, 'advance')['order'],
-            OnlineOrder::PAYMENT_STATUS_ADVANCE_RECEIVED,
+            'TRX-MATRIX-A',
         );
 
         $service->dispatchToCourier($ready[0], onlineTeamMember(), 'Pathao', 'T-1');
@@ -795,7 +815,7 @@ describe('dispatch slip — content rules (ADR-010, no cost)', function () {
     it('the ADVANCE slip has NO Collect line (nothing to collect at the door)', function () {
         $product = Product::factory()->create();
         $fixture = dispatchReadyOrder($this->b1, $product, 1, 'advance');
-        $order = presetPaymentStatus($fixture['order'], OnlineOrder::PAYMENT_STATUS_ADVANCE_RECEIVED);
+        $order = advancePaidOrder($fixture['order'], 'TRX-SLIP-A');
 
         $dispatched = app(OnlineOrderService::class)->dispatchToCourier($order, onlineSupervisor(), 'RedX', 'RX-SLIP-3');
 

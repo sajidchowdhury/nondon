@@ -775,10 +775,13 @@ describe('order tracking view', function () {
 
         $html = $this->actingAs(onlineSupervisor())->get(route('online.orders.show', $order->fresh()))->getContent();
 
-        // Post-confirmation: the transfers-pending stage is current; the
-        // payment badge stays unpaid (independent evolution — the 4.7 matrix).
+        // Post-confirmation: the transfers-pending stage is current. From
+        // Session 4.7 the COD payment badge shows cod_pending — the
+        // documented markCodPending-at-confirmation establishment
+        // (Appendix B-3); the payment/order independence matrix itself is
+        // asserted pairwise in OnlinePaymentTest.
         expect($html)->toContain(__('Transfers pending'))
-            ->and($html)->toContain(__('Unpaid'))
+            ->and($html)->toContain(__('COD pending'))
             ->and($html)->toContain(__('Cash on delivery (COD)'));
     });
 

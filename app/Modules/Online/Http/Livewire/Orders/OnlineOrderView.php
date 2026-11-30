@@ -10,6 +10,7 @@ use App\Modules\Inventory\Services\StockQueryService;
 use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Online\Models\OnlineOrderItem;
 use App\Modules\Online\Services\OnlineOrderService;
+use App\Modules\Online\Services\OnlinePaymentService;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Transfers\Models\TransferRequest;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -71,8 +72,16 @@ use Livewire\Component;
  * is the authority: raced dispatch failures name the item verbatim
  * inside the dispatch modal (the 4.2 named-item contract).
  *
- * Session 4.7 wires the record-payment form here — intentionally absent
- * in 4.4/4.6.
+ * PAYMENT CARD (Session 4.7, docs/17 §4.7 deliverable 2): the payment
+ * status badge + method badge (4.4) is joined by the payment card —
+ * advance orders show the recorded evidence (method / reference /
+ * received-at) once `advance_received`, and the single-shot
+ * "Record advance payment" modal (method dropdown bKash/Nagad/bank +
+ * reference) exactly when `unpaid`; COD orders show the "settles via the
+ * courier settlement" hint (4.8 wires settlement visibility). The record
+ * action delegates to OnlinePaymentService::recordAdvance — the state
+ * machine, row lock and DB backstops live THERE (the replay/Double-submit
+ * safety contract); validation errors render verbatim in the modal.
  */
 class OnlineOrderView extends Component
 {
@@ -114,6 +123,15 @@ class OnlineOrderView extends Component
     public bool $showCancelDispatchedModal = false;
 
     public string $cancelDispatchedReason = '';
+
+    // -- Payment modal (Session 4.7 — the single-shot advance recording) --
+    public bool $showPaymentModal = false;
+
+    public string $advancePaymentMethod = 'bkash';
+
+    public string $advancePaymentReference = '';
+
+    public array $paymentErrors = [];
 
     public string $actionError = '';
 
@@ -509,6 +527,64 @@ class OnlineOrderView extends Component
 
     /*
     |--------------------------------------------------------------------------
+    | Payment flow (Session 4.7 — docs/17 §4.7 deliverable 2)
+    |--------------------------------------------------------------------------
+    */
+
+    /** Open the record-payment modal (advance orders, unpaid only). */
+    public function openRecordPayment(): void
+    {
+        $this->actionError = '';
+        $this->actionSuccess = '';
+        $this->paymentErrors = [];
+        $this->advancePaymentMethod = 'bkash';
+        $this->advancePaymentReference = '';
+
+        $this->order = $this->order->fresh();
+
+        if ($this->order->payment_method !== OnlineOrder::PAYMENT_METHOD_ADVANCE
+            || $this->order->payment_status !== OnlineOrder::PAYMENT_STATUS_UNPAID) {
+            $this->actionError = __('Only unpaid advance orders can have an advance payment recorded.');
+
+            return;
+        }
+
+        $this->showPaymentModal = true;
+    }
+
+    public function closeRecordPayment(): void
+    {
+        $this->showPaymentModal = false;
+        $this->paymentErrors = [];
+    }
+
+    public function recordAdvancePayment(OnlinePaymentService $service): void
+    {
+        $this->paymentErrors = [];
+        $this->actionError = '';
+        $this->actionSuccess = '';
+
+        try {
+            /** @var User $user */
+            $user = auth()->user();
+            $this->order = $service->recordAdvance($this->order, $user, $this->advancePaymentMethod, $this->advancePaymentReference);
+            $this->loadOrder($this->order->fresh());
+
+            $this->showPaymentModal = false;
+            $this->actionSuccess = __('Advance payment recorded — the order can dispatch to the courier once every item is received.');
+            $this->advancePaymentMethod = 'bkash';
+            $this->advancePaymentReference = '';
+        } catch (ValidationException $e) {
+            // Service messages name the replay / rule / status exactly —
+            // displayed verbatim inside the modal (the 4.2 contract).
+            $this->paymentErrors = collect($e->errors())->flatten()->filter()->values()->all();
+        } catch (AuthorizationException $e) {
+            $this->paymentErrors = [$e->getMessage()];
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Render + display helpers
     |--------------------------------------------------------------------------
     */
@@ -546,6 +622,16 @@ class OnlineOrderView extends Component
             'canDispatch' => $canManageDispatch && $this->order->status === OnlineOrder::STATUS_TRANSFERS_RECEIVED,
             'canDeliver' => $canManageDispatch && $this->order->status === OnlineOrder::STATUS_COURIER_DISPATCHED,
             'canCancelDispatched' => $canManageDispatch && $this->order->status === OnlineOrder::STATUS_COURIER_DISPATCHED,
+            // Session 4.7 (docs/17 §4.7 deliverable 2): the single-shot
+            // record-advance action renders for the policy's payment roles
+            // (the §3.5 "Record advance payment" row) exactly when the
+            // order is an UNPAID ADVANCE order — after recording, the card
+            // shows the evidence. The SERVICE re-enforces every rule under
+            // the lock (replay safety) — presentation guard only.
+            'canRecordPayment' => (bool) auth()->user()?->can('recordPayment', $this->order)
+                && $this->order->payment_method === OnlineOrder::PAYMENT_METHOD_ADVANCE
+                && $this->order->payment_status === OnlineOrder::PAYMENT_STATUS_UNPAID,
+            'advancePaymentMethods' => OnlinePaymentService::advancePaymentMethodLabels(),
             // The slip exists from dispatch onward — gated by the dispatch
             // timestamp (the courier fields it renders), matching the
             // controller; every post-dispatch state keeps its slip for
