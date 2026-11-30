@@ -251,6 +251,20 @@ class RolePermissionSeeder extends Seeder
                     'return.initiate',
                     // Courier reconciliation
                     'courier.settlement.reconcile',
+                    // Transfers (Session 5.7 seeder correction — the 5.6
+                    // @deferred(5.7) note in OnlineReturnService: docs/05
+                    // §4.1 matrix rows "Approve transfer (from own branch) /
+                    // Dispatch transfer / Receive transfer" grant the online
+                    // supervisor the WF-11 route-back transfer actors — the
+                    // garments' trip home is approved + dispatched AT the
+                    // online channel. The grant lands with the UI session
+                    // that first operates them (docs/19 §2 rule 2 — never a
+                    // silent omission). transfer.request.create stays OFF:
+                    // route-back requests are system-created by
+                    // OnlineReturnService; docs/05's "to online" creation
+                    // note is the Phase 4 order flow's system-initiated
+                    // path, not a manual surface.
+                    'transfer.approve', 'transfer.dispatch', 'transfer.receive',
                     // Damaged stock (floor-level reporting — all roles)
                     'damage.report',
                     // Inventory

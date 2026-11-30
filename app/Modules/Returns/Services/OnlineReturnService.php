@@ -117,11 +117,12 @@ use Illuminate\Validation\ValidationException;
  * collected and re-fired ONLY after the OUTER commit — firing inside the
  * savepoint would announce transfers a rollback later discards). The
  * approve/dispatch/receive steps then proceed through the UNCHANGED
- * standard machinery — `@deferred(5.7)` the transfer-actor surface (the
- * docs/05 matrix grants online supervisors transfer approve/dispatch/
- * receive; the seeder correction for those tokens rides with the UI
- * session that first operates them — today an admin can drive every
- * step).
+ * standard machinery — the transfer-actor seeder surface (the docs/05
+ * matrix grants the online supervisor transfer approve/dispatch/receive)
+ * landed in Session 5.7 with the screens that operate it (the
+ *
+ * @deferred(5.7) promise kept — the online supervisor drives the
+ * route-back's approve + dispatch from the standard transfer UI).
  *
  * purchase_cost and supplier data are structurally absent from every
  * payload — the Returns module never reads them (rule 8).
@@ -576,7 +577,13 @@ class OnlineReturnService
         }
 
         $return = DB::transaction(function () use ($return, $approver) {
-            $locked = SalesReturn::whereKey($return->id)->lockForUpdate()->first();
+            // WITHOUT the branch scope — the service re-lock is a
+            // serialization point, not a data filter (the authority above
+            // already pinned the actor to the return's branch; a scoped
+            // re-lock would make the row INVISIBLE to the very actor the
+            // authority named). Session 5.7 fix: the UI exposed this on the
+            // Path B branch actor — regression-tested in OnlineReturnUiTest.
+            $locked = SalesReturn::withoutBranchScope()->whereKey($return->id)->lockForUpdate()->first();
 
             if (! $locked) {
                 throw ValidationException::withMessages([
@@ -699,8 +706,9 @@ class OnlineReturnService
 
         // ── The one transaction ───────────────────────────────────────────
         [$return, $damageReportsForEvent, $transferRequestsForEvent] = DB::transaction(function () use ($return, $processor, $method, $reference) {
-            // 1. Re-lock the RETURN row + re-verify approved.
-            $locked = SalesReturn::whereKey($return->id)->lockForUpdate()->firstOrFail();
+            // 1. Re-lock the RETURN row + re-verify approved (scope-free —
+            //    see the approveOnlineReturn note).
+            $locked = SalesReturn::withoutBranchScope()->whereKey($return->id)->lockForUpdate()->firstOrFail();
 
             $this->assertCompletable($locked);
 
@@ -1043,8 +1051,9 @@ class OnlineReturnService
         $this->assertOnlineCompletionAuthority($return, $processor);
 
         [$return, $damageReportsForEvent, $transferRequestsForEvent] = DB::transaction(function () use ($return, $processor) {
-            // 1. Re-lock the RETURN row + re-verify approved.
-            $locked = SalesReturn::whereKey($return->id)->lockForUpdate()->firstOrFail();
+            // 1. Re-lock the RETURN row + re-verify approved (scope-free —
+            //    see the approveOnlineReturn note).
+            $locked = SalesReturn::withoutBranchScope()->whereKey($return->id)->lockForUpdate()->firstOrFail();
 
             $this->assertCompletable($locked);
 
@@ -1305,8 +1314,12 @@ class OnlineReturnService
         $reference = $reference !== null ? trim($reference) : null;
 
         $return = DB::transaction(function () use ($return, $branchProcessor, $method, $reference) {
-            // 1. Re-lock the RETURN row + re-verify approved.
-            $locked = SalesReturn::whereKey($return->id)->lockForUpdate()->firstOrFail();
+            // 1. Re-lock the RETURN row + re-verify approved (scope-free —
+            //    see the approveOnlineReturn note; the branch actor is NOT
+            //    the processing branch — the HasBranchScope global scope
+            //    would make the online return invisible to the very actor
+            //    the authority names).
+            $locked = SalesReturn::withoutBranchScope()->whereKey($return->id)->lockForUpdate()->firstOrFail();
 
             $this->assertCompletable($locked);
 

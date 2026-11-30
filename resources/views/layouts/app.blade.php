@@ -30,10 +30,27 @@
                             </x-nav-link>
                             @endcan
                             @can('viewAny', \App\Modules\Returns\Models\SalesReturn::class)
-                            <x-nav-link href="{{ route('returns.index') }}" :active="request()->routeIs('returns.*')">
+                            <x-nav-link href="{{ route('returns.index') }}" :active="request()->routeIs('returns.*') && ! request()->routeIs('returns.online.*')">
                                 {{ __('Returns') }}
                             </x-nav-link>
                             @endcan
+                            {{-- Session 5.7: the dedicated WF-11 list (the recorded
+                                 nav decision — /returns/online, not a filter on the
+                                 physical list: the online list carries the path
+                                 badge, the refund-held state and the Path B
+                                 original-branch scoping). Visible to the WF-11
+                                 participants per docs/05 §4.1: admin, the online
+                                 roles, and the branch supervisor (the Path B refund
+                                 processor); the salesperson has no online-return
+                                 participation in the matrix (the route itself stays
+                                 viewAny-gated, data-scoped by the policy). --}}
+                            @if(auth()->user()?->hasRole('main_branch_admin')
+                                || auth()->user()?->is_online_channel
+                                || auth()->user()?->hasRole('branch_supervisor'))
+                            <x-nav-link href="{{ route('returns.online.index') }}" :active="request()->routeIs('returns.online.*')">
+                                {{ __('Online Returns') }}
+                            </x-nav-link>
+                            @endif
                             @can('viewAny', \App\Modules\Identity\Models\User::class)
                             <x-nav-link href="{{ route('users.index') }}" :active="request()->routeIs('users.*')">
                                 {{ __('Users') }}

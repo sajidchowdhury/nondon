@@ -281,8 +281,85 @@
         </div>
     </div>
 
+    {{-- Session 5.7 — the return story (WF-11): the linked returns with
+         their refund states, paths and route-back transfers; the Phase 4
+         "final until the Phase 5 return path" placeholders are replaced by
+         this real flow (anchors #14). --}}
+    @if($orderReturns->isNotEmpty())
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden mb-6">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white p-6 pb-2">{{ __('Returns (WF-11)') }}</h2>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                <thead class="bg-gray-50 dark:bg-gray-900">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Return') }}</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Refund state') }}</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Path') }}</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Refund') }}</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Garment routing') }}</th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                    @foreach($orderReturns as $entry)
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700" wire:key="order-return-{{ $entry['return']->id }}">
+                        <td class="px-6 py-4 text-sm font-medium text-gray-900 dark:text-white">
+                            <a href="{{ route('returns.online.show', ['returnId' => $entry['return']->id]) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ $entry['return']->return_number }}</a>
+                        </td>
+                        <td class="px-6 py-4 text-sm">
+                            @if($entry['refund_held'])
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200"
+                                title="{{ __('Waiting for courier settlement — the money is with the courier until WF-16 lands.') }}">
+                                {{ __('Refund held (COD)') }}
+                            </span>
+                            @else
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
+                                @switch($entry['return']->refund_status)
+                                    @case('pending') bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 @break
+                                    @case('approved') bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200 @break
+                                    @case('rejected') bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 @break
+                                    @case('completed') bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 @break
+                                    @default bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200
+                                @endswitch">
+                                {{ ucfirst($entry['return']->refund_status) }}
+                            </span>
+                            @endif
+                        </td>
+                        <td class="px-6 py-4 text-sm">
+                            @if($entry['path'])
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200">
+                                {{ __('Path :path', ['path' => $entry['path']]) }}
+                            </span>
+                            @else
+                            <span class="text-xs text-gray-400 dark:text-gray-500">—</span>
+                            @endif
+                        </td>
+                        <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $entry['return']->total_refund_amount, 2) }}</td>
+                        <td class="px-6 py-4 text-sm">
+                            @if($entry['transfers']->isNotEmpty())
+                            @foreach($entry['transfers'] as $routeTransfer)
+                            <a href="{{ route('transfers.show', $routeTransfer) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ $routeTransfer->request_number }}</a> ({{ $routeTransfer->toBranch?->code ?? '#' }} · {{ ucfirst(str_replace('_', ' ', $routeTransfer->status)) }})@if(!$loop->last), @endif
+                            @endforeach
+                            @else
+                            <span class="text-xs text-gray-400 dark:text-gray-500">—</span>
+                            @endif
+                        </td>
+                    </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+    @endif
+
     {{-- Actions --}}
     <div class="flex flex-wrap gap-3 mb-10">
+        @if($canInitiateReturn)
+        <a href="{{ route('returns.online.initiate', ['order' => $order->order_number]) }}" wire:navigate
+            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm">
+            {{ __('Receive online return (WF-11)') }}
+        </a>
+        @endif
+
         @if($canConfirm)
         <button type="button" wire:click="openConfirm" wire:loading.attr="disabled"
             class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
@@ -474,7 +551,7 @@
             <div class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-lg w-full p-6">
                 <h3 id="dispatch-modal-title" class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('Dispatch to courier') }}</h3>
                 <p class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900 rounded-md p-3 mb-4">
-                    {{ __('Dispatching marks every garment sold through the sanctioned sale path — this is final until the Phase 5 return path. Availability is re-verified under the lock; conflicts will name the item.') }}
+                    {{ __('Dispatching marks every garment sold through the sanctioned sale path — delivery puts them in the customer\'s hands, and the online-return flow (Returns → Online) handles anything that comes back (WF-11). Availability is re-verified under the lock; conflicts will name the item.') }}
                 </p>
 
                 @if($dispatchErrors)
@@ -527,7 +604,7 @@
             <div class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-lg w-full p-6">
                 <h3 id="cancel-dispatched-modal-title" class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('Cancel dispatched order') }}</h3>
                 <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                    {{ __('The garments are already sold and stay sold — routing them back is the Phase 5 return path. An advance order moves to refund_pending; a COD order to cancelled. Payment status is not changed here. The reason is mandatory and audited.') }}
+                    {{ __('The garments are already sold and stay sold — the online-return flow (Returns → Online) receives them back and completes the refund. An advance order moves to refund_pending; a COD order to cancelled. Payment status is not changed here. The reason is mandatory and audited.') }}
                 </p>
 
                 @error('cancelDispatchedReason') <p class="mb-2 text-sm text-red-600">{{ $message }}</p> @enderror

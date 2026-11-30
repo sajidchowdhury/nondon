@@ -116,19 +116,38 @@ describe('navigation — role-appropriate Phase 3 menu', function () {
         $response->assertDontSee(route('transfers.index'), false);
     });
 
-    it('online team and online supervisor see Customers and All-Branch Stock — no POS or Transfers link (permission matrix)', function () {
-        // Online roles sell via the online-order channel (Phase 4), not the
-        // physical POS — doc 05 §4.1 gives them online.order.* and NO pos.*
-        // or transfer.* tokens.
-        foreach ([onlineTeamMember(), onlineSupervisor()] as $member) {
-            $response = $this->actingAs($member)->get(route('dashboard'));
+    it('online team sees Customers and All-Branch Stock — no POS or Transfers link; the online SUPERVISOR now carries the transfer actors (Session 5.7 grant)', function () {
+        // Online team sells via the online-order channel (Phase 4), not the
+        // physical POS — doc 05 §4.1 gives online.order.* and NO pos.* or
+        // transfer.* tokens. The ONLINE SUPERVISOR, by contrast, gained the
+        // docs/05 §4.1 transfer rows ("Approve transfer (from own branch) /
+        // Dispatch transfer / Receive transfer — Yes") in Session 5.7 — the
+        // WF-11 route-back transfer actors, promised by the 5.6
+        // @deferred(5.7) note and landed with the UI session that operates
+        // them. The assertions below pin BOTH shapes.
+        $team = onlineTeamMember();
 
-            $response->assertStatus(200);
-            $response->assertSee(route('customers.index'), false);
-            $response->assertSee(route('stock.cross-branch'), false);
-            $response->assertDontSee(route('pos.index'), false);
-            $response->assertDontSee(route('transfers.index'), false);
-        }
+        $response = $this->actingAs($team)->get(route('dashboard'));
+
+        $response->assertStatus(200);
+        $response->assertSee(route('customers.index'), false);
+        $response->assertSee(route('stock.cross-branch'), false);
+        $response->assertDontSee(route('pos.index'), false);
+        $response->assertDontSee(route('transfers.index'), false);
+
+        // The supervisor: still no POS, but the Transfers surface is theirs
+        // now (the route-back transfers are approved + dispatched at the
+        // online channel — the list is branch-scoped to their involvement).
+        $supervisor = onlineSupervisor();
+
+        $response = $this->actingAs($supervisor)->get(route('dashboard'));
+
+        $response->assertStatus(200);
+        $response->assertSee(route('customers.index'), false);
+        $response->assertSee(route('stock.cross-branch'), false);
+        $response->assertDontSee(route('pos.index'), false);
+        $response->assertSee(route('transfers.index'), false);
+        $response->assertSee(route('returns.online.index'), false);
     });
 });
 

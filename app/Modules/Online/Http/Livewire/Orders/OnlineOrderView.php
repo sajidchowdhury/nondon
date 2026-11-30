@@ -2,6 +2,7 @@
 
 namespace App\Modules\Online\Http\Livewire\Orders;
 
+use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductSize;
 use App\Modules\Courier\Models\CourierSettlement;
@@ -13,6 +14,8 @@ use App\Modules\Online\Models\OnlineOrderItem;
 use App\Modules\Online\Services\OnlineOrderService;
 use App\Modules\Online\Services\OnlinePaymentService;
 use App\Modules\Organization\Models\Branch;
+use App\Modules\Returns\Models\ReturnItem;
+use App\Modules\Returns\Models\SalesReturn;
 use App\Modules\Transfers\Models\TransferRequest;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
@@ -515,9 +518,11 @@ class OnlineOrderView extends Component
             $this->loadOrder($this->order->fresh());
 
             $this->showCancelDispatchedModal = false;
+            // Session 5.7: the Phase 4 placeholders name the NOW-REAL flow
+            // (the WF-11 online-return surfaces — anchors #14).
             $this->actionSuccess = $this->order->status === OnlineOrder::STATUS_REFUND_PENDING
-                ? __('Dispatched order cancelled — the advance refund is handled by the returns workflow.')
-                : __('Dispatched order cancelled — the garments stay sold until the Phase 5 return path routes them back.');
+                ? __('Dispatched order cancelled — resolve the refund through the online-return flow (Returns → Online); the order sits at refund_pending until then.')
+                : __('Dispatched order cancelled — route the garments home through the online-return flow (Returns → Online); a cancelled COD order returns with a zero refund.');
             $this->cancelDispatchedReason = '';
         } catch (ValidationException $e) {
             $this->actionError = collect($e->errors())->flatten()->filter()->implode(' ');
@@ -659,7 +664,138 @@ class OnlineOrderView extends Component
             'timeline' => $this->buildTimeline(),
             'branchCodes' => Branch::query()->orderBy('id')->pluck('code', 'id'),
             'missingItems' => $this->missingAtOnlineItems(),
+            // Session 5.7 — the return story on the order (deliverable 1):
+            // the linked returns with their refund states + derived path,
+            // the refund-held explanation, and the initiation entry point
+            // (the Phase 4 "final until the Phase 5 return path" placeholders
+            // are replaced by the now-real WF-11 flow — anchors #14).
+            'orderReturns' => $this->orderReturns(),
+            'canInitiateReturn' => $this->canInitiateReturn(),
+            'returnableItemStatuses' => $this->returnableItemStatuses(),
         ])->layout('layouts.app');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Session 5.7 — the return story (WF-11 surfacing)
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * The online returns linked to this order (the WF-11 story: return
+     * numbers, refund states, the derived path per the durable audit
+     * record, and the route-back transfer numbers). Bounded: one order's
+     * returns → one audit query for the page (no N+1 — the 4.9 pattern).
+     *
+     * @return Collection<int, array{return: SalesReturn, path: ?string, refund_held: bool, transfers: Collection}>
+     */
+    protected function orderReturns(): Collection
+    {
+        $returns = SalesReturn::withoutBranchScope()
+            ->with(['items.garment:id,barcode'])
+            ->where('original_online_order_id', $this->order->id)
+            ->orderByDesc('id')
+            ->get();
+
+        if ($returns->isEmpty()) {
+            return collect();
+        }
+
+        $pathActions = AuditLog::query()
+            ->where('reference_type', 'return')
+            ->whereIn('reference_id', $returns->pluck('id'))
+            ->whereIn('action', ['online_return.complete_path_a', 'online_return.complete_path_b', 'online_return.route_back'])
+            ->get(['reference_id', 'action']);
+
+        $returnNumbers = $returns->pluck('return_number');
+
+        // The route-back transfers of these returns (bounded — the notes
+        // convention the 5.6 flow writes, one query for the page).
+        $transferQuery = TransferRequest::query()->with('toBranch:id,code,name');
+
+        $returnNumbers->each(function (string $number) use ($transferQuery) {
+            $transferQuery->orWhere('notes', 'like', '%'.$number.'%');
+        });
+
+        $transfersByNumber = [];
+
+        foreach ($transferQuery->orderBy('id')->get() as $transfer) {
+            foreach ($returnNumbers as $number) {
+                if (str_contains((string) $transfer->notes, $number)) {
+                    $transfersByNumber[$number][] = $transfer;
+                }
+            }
+        }
+
+        return $returns->map(function (SalesReturn $return) use ($pathActions, $transfersByNumber) {
+            $actions = $pathActions->where('reference_id', $return->id)->pluck('action');
+
+            $path = $actions->contains('online_return.complete_path_a') ? 'A'
+                : ($actions->contains('online_return.complete_path_b') ? 'B'
+                    : ($actions->contains('online_return.route_back') ? 'B — routed' : null));
+
+            $refundHeld = $return->isApproved()
+                && (float) $return->total_refund_amount > 0
+                && $this->order->payment_method === OnlineOrder::PAYMENT_METHOD_COD
+                && $this->order->payment_status !== OnlineOrder::PAYMENT_STATUS_COD_SETTLED;
+
+            return [
+                'return' => $return,
+                'path' => $path,
+                'refund_held' => $refundHeld,
+                'transfers' => collect($transfersByNumber[$return->return_number] ?? []),
+            ];
+        })->values();
+    }
+
+    /**
+     * The order is in a WF-11 entry state and at least one item is still
+     * returnable (the presentation guard — the initiate widget and the
+     * service re-validate every rule under the locks).
+     */
+    protected function canInitiateReturn(): bool
+    {
+        $entryState = $this->order->status === OnlineOrder::STATUS_DELIVERED
+            || $this->order->status === OnlineOrder::STATUS_REFUND_PENDING
+            || ($this->order->status === OnlineOrder::STATUS_CANCELLED && $this->order->payment_method === OnlineOrder::PAYMENT_METHOD_COD);
+
+        if (! $entryState) {
+            return false;
+        }
+
+        $returnable = $this->returnableItemStatuses();
+
+        if ($returnable === []) {
+            return false;
+        }
+
+        // Every returnable item already linked to a return → nothing to
+        // initiate (the duplicate-prevention display).
+        $linked = ReturnItem::whereIn('online_order_item_id', $this->order->items->pluck('id'))->pluck('online_order_item_id');
+
+        return $this->order->items
+            ->contains(fn (OnlineOrderItem $item) => in_array($item->status, $returnable, true) && ! $linked->contains($item->id))
+            && (bool) auth()->user()?->can('initiateOnline', SalesReturn::class);
+    }
+
+    /**
+     * The item statuses returnable for the order's entry state (the 5.6
+     * receive rule, mirrored for the display).
+     *
+     * @return array<int, string>
+     */
+    protected function returnableItemStatuses(): array
+    {
+        if ($this->order->status === OnlineOrder::STATUS_DELIVERED) {
+            return [OnlineOrderItem::STATUS_DELIVERED];
+        }
+
+        if ($this->order->status === OnlineOrder::STATUS_REFUND_PENDING
+            || ($this->order->status === OnlineOrder::STATUS_CANCELLED && $this->order->payment_method === OnlineOrder::PAYMENT_METHOD_COD)) {
+            return [OnlineOrderItem::STATUS_COURIER_DISPATCHED];
+        }
+
+        return [];
     }
 
     /** Live reservation per item (ADR-008 visibility): transfer_requested + released flag unset. */
@@ -714,6 +850,17 @@ class OnlineOrderView extends Component
             $stages->push([
                 'label' => __('Cancelled').($this->order->cancellation_reason ? ': '.$this->order->cancellation_reason : ''),
                 'at' => $this->order->updated_at,
+                'done' => true,
+                'current' => true,
+            ]);
+        }
+
+        // Session 5.7 — the terminal returned stage (the WF-11 story on the
+        // timeline; the Returns card below names the returns + paths).
+        if ($this->order->status === OnlineOrder::STATUS_RETURNED) {
+            $stages->push([
+                'label' => __('Returned (WF-11 online return)'),
+                'at' => null,
                 'done' => true,
                 'current' => true,
             ]);

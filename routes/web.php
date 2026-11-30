@@ -61,6 +61,9 @@ use App\Modules\Purchasing\Http\Livewire\Suppliers\SupplierList;
 use App\Modules\Purchasing\Http\Livewire\Suppliers\SupplierView;
 use App\Modules\Returns\Http\Controllers\ReturnController;
 use App\Modules\Returns\Http\Controllers\ReturnReceiptController;
+use App\Modules\Returns\Http\Livewire\OnlineReturnInitiate;
+use App\Modules\Returns\Http\Livewire\OnlineReturnList;
+use App\Modules\Returns\Http\Livewire\OnlineReturnView;
 use App\Modules\Returns\Http\Livewire\ReturnInitiate;
 use App\Modules\Returns\Http\Livewire\ReturnList;
 use App\Modules\Returns\Http\Livewire\ReturnView;
@@ -272,16 +275,27 @@ Route::middleware('auth')->group(function () {
         Route::get('/settlements/{settlement}', CourierSettlementView::class)->name('settlements.show');
     });
 
-    // Returns routes (Session 5.5 — the full WF-10 UI over the 5.4 core).
-    // Policy-gated: every Livewire page authorizes against ReturnPolicy in
-    // its render()/mount() (viewAny on the list, initiatePhysical on the
-    // lookup widget, view on the detail page); the receipt controller
-    // authorizes ReturnPolicy::view. POST remains the JSON initiation
-    // endpoint wired to ReturnService::initiatePhysicalReturn in 5.4 (the
-    // 5.1/5.4-documented non-Livewire contract — ReturnDataModelTest pins
-    // its matrix). The 5.1 GET placeholder controller is REPLACED by the
-    // Livewire management UI (docs/19 §Session 5.5 deliverable 1) — the
-    // route name (returns.index) is unchanged.
+    // Returns routes (Sessions 5.5 + 5.7). The ONLINE surfaces (Session
+    // 5.7 — WF-11 UI) are registered FIRST, before the parameterized
+    // physical show route: /returns/online and /returns/online/{return}
+    // must resolve to the online components, never into the physical
+    // {return} binding ("online" would otherwise be consumed as a return
+    // id and 404). Policy-gated: every Livewire page authorizes against
+    // ReturnPolicy in its render()/mount(); the OnlineReturnView binds its
+    // return WITHOUT the branch global scope and re-checks viewData itself
+    // (the Path B original-branch visibility lives in the policy — the
+    // HasBranchScope binding would 404 every online return for the branch
+    // that must refund it).
+    Route::prefix('returns/online')->name('returns.online.')->group(function () {
+        Route::get('/', OnlineReturnList::class)->name('index');
+        Route::get('/new', OnlineReturnInitiate::class)->name('initiate');
+        // The show route binds the return MANUALLY inside the component
+        // (withoutBranchScope — the Path B original branch must reach it);
+        // the param is returnId so the Livewire public property never
+        // collides with the mount parameter.
+        Route::get('/{returnId}', OnlineReturnView::class)->name('show');
+    });
+
     Route::prefix('returns')->name('returns.')->group(function () {
         Route::get('/', ReturnList::class)->name('index');
         Route::get('/new', ReturnInitiate::class)->name('initiate');

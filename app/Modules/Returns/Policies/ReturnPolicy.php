@@ -71,13 +71,18 @@ class ReturnPolicy
     /**
      * The DATA scope behind view (docs/19 §3.5 "View returns" row +
      * Session 5.5's single-document surfaces — ReturnView, the receipt
-     * controller): admin sees all; online-channel users see ONLINE returns
-     * only (their physical screens are policy-blocked — "online-scoped");
-     * branch roles see their own branch's returns. Date is free here
-     * (ADR-018 transactional-search boundary — single-return lookup any
-     * date); the aggregate LIST enforces the today-pin separately.
+     * controller; Session 5.7's OnlineReturnView): admin sees all;
+     * online-channel users see ONLINE returns only (their physical screens
+     * are policy-blocked — "online-scoped"); branch roles see their own
+     * branch's returns PLUS the online returns whose items route back to
+     * their branch (the Path B refund story — the original branch must SEE
+     * the return it completes; the garments arrive there through the
+     * standard transfer receive, and the refund is processed at the branch
+     * per docs/19 §Session 5.7 deliverable 2). Date is free here (ADR-018
+     * transactional-search boundary — single-return lookup any date); the
+     * aggregate LIST enforces the today-pin separately.
      *
-     * Enforced by the single-document read surfaces (5.5/5.9) on top of
+     * Enforced by the single-document read surfaces (5.5/5.7/5.9) on top of
      * the view token.
      */
     public function viewData(User $user, SalesReturn $salesReturn): bool
@@ -90,7 +95,23 @@ class ReturnPolicy
             return $salesReturn->return_type === SalesReturn::TYPE_ONLINE;
         }
 
-        return (int) $salesReturn->branch_id === (int) $user->assigned_branch_id;
+        if ((int) $salesReturn->branch_id === (int) $user->assigned_branch_id) {
+            return true;
+        }
+
+        // The Path B visibility extension (Session 5.7): a PHYSICAL branch
+        // sees an online return ONLY when one of its items routes back to
+        // that branch (the return item's online order item names the
+        // source branch — the route-back transfer's destination). A branch
+        // with no routing involvement finds the return invisible, exactly
+        // as before.
+        if ($salesReturn->return_type === SalesReturn::TYPE_ONLINE) {
+            return $salesReturn->items()
+                ->whereHas('onlineOrderItem', fn ($query) => $query->where('source_branch_id', $user->assigned_branch_id))
+                ->exists();
+        }
+
+        return false;
     }
 
     /**

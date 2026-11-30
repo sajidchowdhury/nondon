@@ -708,7 +708,15 @@ describe('TransferList cross-reference + receive authorization reality', functio
             ->assertSee($order->order_number);
     });
 
-    it('online-bound receives are authorized ONLY for admin (online roles lack transfer.receive — the permission reality)', function () {
+    it('online-bound receives: online_team is refused (no transfer.receive); the online SUPERVISOR receives since Session 5.7 — and the sync mirrors the receive', function () {
+        // Session 5.7 update (docs/19 §2 rule 7 — recorded in the commit):
+        // the docs/05 §4.1 matrix grants the online supervisor transfer
+        // approve/dispatch/receive (the WF-11 route-back actors — the 5.6
+        // @deferred(5.7) promise, landed with the UI session that operates
+        // them). ONLINE TEAM still holds no transfer tokens, so the refusal
+        // pins stay for them; the supervisor's receive now SUCCEEDS — and
+        // the 4.5 sync listener mirrors the receive exactly as for an
+        // admin receive (the sync cares about the transfer, not the actor).
         $product = Product::factory()->create();
         availableGarmentAtBranch($this->b1, $product);
 
@@ -716,20 +724,18 @@ describe('TransferList cross-reference + receive authorization reality', functio
         $transfer = approveAndDispatchTransfer($order, 0, $this->b1);
         $item = $order->fresh()->items()->first();
 
-        // Online team / supervisor: no transfer.receive → AuthorizationException.
-        foreach ([onlineTeamMember(), onlineSupervisor()] as $forbidden) {
-            expect(fn () => app(TransferService::class)->receive($transfer, $forbidden, [$item->garment_id]))
-                ->toThrow(AuthorizationException::class);
-        }
+        // Online team: no transfer.receive → AuthorizationException.
+        expect(fn () => app(TransferService::class)->receive($transfer, onlineTeamMember(), [$item->garment_id]))
+            ->toThrow(AuthorizationException::class);
 
         // Nothing was mirrored — the receive never happened.
         expect($order->fresh()->items()->first()->status)->toBe(OnlineOrderItem::STATUS_TRANSFER_DISPATCHED);
         expect($order->fresh()->status)->toBe(OnlineOrder::STATUS_TRANSFERS_DISPATCHED);
 
-        // The admin receiver succeeds.
-        $receiver = adminUser();
-        $this->actingAs($receiver);
-        app(TransferService::class)->receive($transfer->fresh(), $receiver, [$item->garment_id]);
-        expect($order->fresh()->status)->toBe(OnlineOrder::STATUS_TRANSFERS_RECEIVED);
+        // The online supervisor receives (the 5.7 grant) — the sync runs.
+        app(TransferService::class)->receive($transfer->fresh(), onlineSupervisor(), [$item->garment_id]);
+
+        expect($order->fresh()->status)->toBe(OnlineOrder::STATUS_TRANSFERS_RECEIVED)
+            ->and($order->fresh()->items()->first()->status)->toBe(OnlineOrderItem::STATUS_RECEIVED_AT_ONLINE);
     });
 });

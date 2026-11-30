@@ -411,7 +411,10 @@ function orpRouteAndReceive(SalesReturn $return, User $processor, Branch $source
 
     expect($transfers)->not()->toBeEmpty('the route-back created the transfer requests');
 
-    $onlineApprover = adminUser(); // the transfer-actor surface is @deferred(5.7); admin drives the standard steps
+    // Session 5.7: the transfer-actor grant landed — the ONLINE SUPERVISOR
+    // approves + dispatches the route-back at the online channel (the
+    // docs/05 matrix rows); the source branch receives (its own supervisor).
+    $onlineApprover = onlineSupervisor();
 
     foreach ($transfers as $transfer) {
         app(TransferService::class)->approve($transfer->fresh(), $onlineApprover);
