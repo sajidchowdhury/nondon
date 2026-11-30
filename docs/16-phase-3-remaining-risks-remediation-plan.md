@@ -160,5 +160,15 @@ Regression gate after sessions R1–R3 (R4 is documentation-only): full Pest sui
 | R3 — consistency test | DONE | f4489d8 | 961 / 2,864 (re-verified 29 Nov: green, 148.9s) |
 | R4 — decision record | DONE (landed in 5dce4cf, §3-R4) | — | — |
 | R5 — Phase 4 gate | **DONE** — executed as Session 4.0 of docs/17; deliverable `docs/18-phase-4-pre-implementation-safety-review.md` — GATE VERDICT: PASS (all five items checked + evidenced; full suite 961/2,864 + Pint 270 PASS quoted in docs/18 §6) | — | — |
+| Phase 4.0 — gate executed (see docs/18) | DONE | 7f92d0e | 961 / 2,864 (re-verified) |
+| Phase 4.1 — online orders data model + creation core | DONE | ea8bb05 | 986 / 2,974 |
+| Phase 4.2 — atomic confirmation & multi-branch sourcing (ADR-021) | DONE | 3b0540c | 1005 / 3,158 |
+| Phase 4.3 — cancellation & manual reservation release | DONE | 74ff685 | 1028 / 3,386 |
+| Phase 4.4 — order-management UI | DONE | 03eac75 (+84af1ab browser fixes) | 1054 / 3,527 |
+| Phase 4.5 — transfer tracking & receiving sync (ADR-022) | DONE | 45a58d5 | 1072 / 3,619 |
+| Phase 4.6 — courier dispatch, delivery, cancel-after-dispatch | DONE | e873caf | 1100 / 3,870 |
+| Phase 4.7 — advance/COD payments, idempotent recording (roadmap replay exit criterion) | DONE | 882859a | 1125 / 4,020 |
+| Phase 4.8 — courier COD settlement (WF-16) + minimal cash posting; docs/18 §5.1 settlement-line indexes landed | DONE | 982d5b1 | 1150 / 4,175 |
+| Phase 4.9 — integration & hardening (final Phase 4 session) | PLANNED | — | — |
 
 **Note on the R1 test-count change (943 → 941 tests, 2,740 → 2,760 assertions):** R1 deleted the seven dead legacy mutators on the `Garment` model (zero callers in `app/` — verified by search at deletion time), which removed the 6 tests that existed ONLY to exercise those dead methods (the "status transitions" block in `GarmentIdentityTest.php`), and added 4 stronger `GarmentWriterGuardTest` tests. Net: −6 +4 = −2 tests. Assertions ROSE (+20) because the guard tests assert more deeply (dynamic source-scan assertions). No behavior coverage was lost: every behavior those dead-method tests exercised (reserve, release, mark-sold/damaged/missing, in-transit, relocate + projection sync) is covered through the sanctioned service paths (`SaleService`, `TransferService`, `InventoryMovementService` — see `TransferServiceTest`, `TransferReceivingTest`, `SaleServiceTest`, `InventoryMovementValidationTest`, `ProjectionConsistencyTest`). Testing deleted dead code is impossible; testing its REAL paths was already done. The −2 is dead-code tests leaving, not coverage.
