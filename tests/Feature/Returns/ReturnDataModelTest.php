@@ -593,12 +593,20 @@ describe('permission grants — the seeder corrections', function () {
         }
     });
 
-    it('defers the online_team return.initiate grant to Session 5.6 (the session that first enforces the online path)', function () {
-        // docs/19 §3.5 correction 2 lands "in the session that first
-        // enforces the token" — the online WF-11 path is 5.6. This test
-        // pins the CURRENT documented state so the 5.6 correction is a
-        // deliberate, visible change.
-        expect(onlineTeamMember()->can('return.initiate'))->toBeFalse();
+    it('grants the online roles return.initiate — the Session 5.6 correction (docs/19 §3.5 correction 2 + the §3.5 grant table)', function () {
+        // REPLACED (rule 7, documented in the Session 5.6 commit): the 5.1
+        // test pinned the deferral of the online_team grant to "the session
+        // that first enforces the online path". Session 5.6 IS that
+        // session — the grant is live now, for BOTH online roles (the
+        // §3.5 matrix row "Initiate online return: YES / no / no / YES /
+        // YES"; the plan's correction list named only the team — the
+        // supervisor's grant was missing from the seeder too, the
+        // plan-vs-reality note is in the session commit). The channel
+        // scoping stays the policy's job (initiatePhysical vs
+        // initiateOnline) — the token is ONE, decision 12.
+        expect(onlineTeamMember()->can('return.initiate'))->toBeTrue()
+            ->and(onlineSupervisor()->can('return.initiate'))->toBeTrue()
+            ->and(salesperson($this->b1)->can('return.initiate'))->toBeTrue('the physical grant is untouched');
     });
 });
 
@@ -614,7 +622,7 @@ describe('routes — policy wiring end-to-end', function () {
             [adminUser(), 200],
             [supervisor($this->b1), 200],
             [salesperson($this->b1), 200],
-            [onlineTeamMember(), 403], // no return-side token until 5.6's grant
+            [onlineTeamMember(), 200], // the 5.6 grant is live — return.initiate implies viewAny
             [onlineSupervisor(), 200], // online.refund.approve.limited implies view
         ];
 
@@ -831,7 +839,9 @@ describe('model behavior — SalesReturn', function () {
             ->and($supervisorUser->can('approveUnlimited', $return))->toBeFalse()
             ->and($admin->can('approveUnlimited', $return))->toBeTrue()
             ->and($seller->can('view', $return))->toBeTrue()
-            ->and($team->can('viewAny', SalesReturn::class))->toBeFalse();
+            ->and($team->can('viewAny', SalesReturn::class))->toBeTrue('the 5.6 grant implies viewAny')
+            ->and($team->can('initiateOnline', SalesReturn::class))->toBeTrue('the 5.6 online scope')
+            ->and($team->can('completePhysical', $return))->toBeFalse('online staff never completes PHYSICAL refunds');
     });
 });
 

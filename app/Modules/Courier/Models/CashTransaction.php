@@ -50,6 +50,21 @@ class CashTransaction extends Model
     /** The refund ledger row references the return document. */
     public const REFERENCE_TYPE_RETURN = 'return';
 
+    /**
+     * Session 5.6 (WF-11 Path B) — the inter-account reimbursement credit:
+     * when the ORIGINAL branch processes a Path B refund, the online-
+     * channel account is credited the same portion the branch debited
+     * (the money the branch sends back — the online channel made whole).
+     * The naming decision is ADR-026: `advance_receipt` (the sanctioned
+     * docs/03 §3.13 vocabulary credit — the online channel RECEIVES
+     * money), NOT `bank_deposit` (whose physical-wire semantics belong to
+     * Phase 6's inter-branch settlement instruments, @deferred(Phase 6)).
+     * The row shares the refund leg's reference (reference_type 'return',
+     * reference_id the return id) — the two-legged entry, row-by-row
+     * asserted by the 5.6 tests + the hand-off guard extension.
+     */
+    public const TYPE_ADVANCE_RECEIPT = 'advance_receipt';
+
     public $timestamps = false;
 
     protected $fillable = [

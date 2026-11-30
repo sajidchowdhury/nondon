@@ -170,4 +170,35 @@ class ReturnPolicy
         return $user->can('return.initiate')
             && ! $user->is_online_channel;
     }
+
+    /**
+     * Process an ONLINE return's operational completions (Session 5.6,
+     * WF-11): Path A's refund-and-route completion AND Path B's routing
+     * step. The SAME return.initiate token as initiation — channel-scoped
+     * per docs/19 §3.7 decision 12 (the mirror of initiateOnline): the
+     * online staff who receive a return also process its completion after
+     * approval; admin exempt. The BRANCH scope (the online channel) is
+     * enforced in OnlineReturnService (the TOCTOU split — the policy owns
+     * the token, the service owns the state).
+     */
+    public function completeOnline(User $user, SalesReturn $salesReturn): bool
+    {
+        return $user->can('return.initiate')
+            && ($user->hasRole('main_branch_admin') || $user->is_online_channel);
+    }
+
+    /**
+     * Process a Path B refund AT THE ORIGINAL BRANCH (Session 5.6,
+     * WF-11 Path B stage 2 — the money the branch pays out). The branch's
+     * own approval authority: return.approve.limited (branch supervisor)
+     * / unlimited (admin) — the LIMIT-AWARE context (above-limit returns
+     * escalate to the admin, named) and the branch scope are enforced in
+     * OnlineReturnService::processOriginalBranchRefund under the row
+     * locks.
+     */
+    public function processBranchRefund(User $user, SalesReturn $salesReturn): bool
+    {
+        return $user->can('return.approve.limited')
+            || $user->can('return.approve.unlimited');
+    }
 }

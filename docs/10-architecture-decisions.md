@@ -773,6 +773,40 @@ WF-10 step 5b (docs/04) says "If cash: debit salesperson's or branch cash accoun
 
 ---
 
+## ADR-026: Online Returns (WF-11) — the Two Refund Paths, the COD-Settlement Gate, and the Inter-Account Reimbursement Pair
+
+**Status:** Accepted
+**Date:** November 2026
+**Session:** Phase 5.6 (docs/19) — online returns core. Decided in writing at the Phase 5 gate (docs/19 §3.7 decisions 1, 4, 5; docs/20 §4.3 crux C's two-legged binding); the final leg-type naming and the COD-timing rule land here per that binding.
+
+### Context
+
+WF-11 (docs/04) routes returned garments back to their original physical branches and refunds the customer from one of two places — the online channel (Path A) or the original branch (Path B) — with the money the branch pays out eventually returning to the online channel. Phase 4 parked three boundaries this session had to close: the payment-status exits (`refunded` / `partially_refunded` were pre-declared, unwritable), the `refund_pending` cancel-after-dispatch output, and the COD money that sits with the courier until WF-16 settles it. The gate decided the shape (transfer-engine reuse, the two-legged entry, COD timing) but explicitly deferred three namings to this session's ADR: the reimbursement leg's ledger TYPE, the COD-gate's exact enforcement point, and the payment-status map's exact edges.
+
+### Decision
+
+1. **Garment routing reuses the transfer engine UNCHANGED (decision 1 reaffirmed in code).** The garment is restored `sold → available` AT the online channel by `return_from_customer` (the same governed movement physical returns use — no new type), then routed back as NORMAL transfers through `TransferService::createRequest → approve → dispatch → receive`, per item (ADR-006's per-item pattern, `systemInitiated = true`, `TransferRequested` re-fired after the OUTER commit per ADR-021). The WF-6/7 pipeline carries `available` garments only — widening it is REJECTED (decision 1's rationale: the pipeline's contention guarantees are built on the available-stock machine). **DEFECTIVE items transfer NOTHING**: their garment is `damaged` the moment the damage report composes (restore → damage_report, the WF-11 → WF-12 junction, two governed movements), and Main-Branch custody travels the damage flow (verify → routeToMain → inspection), never the transfer pipeline (decision 8).
+2. **COD refunds are gated on `cod_settled` — money must have landed before it can leave (decision 5).** A COD order's refund is payable ONLY after its settlement (WF-16): before settlement the money is with the courier and refunding would spend money that never landed. Enforcement is TWO-layered: (a) the payment-status map structurally omits `cod_pending` from the legal from-states (`OnlinePaymentService::recordRefund` rejects with the named courier pointer), and (b) each completion attempt re-verifies the gate under the ORDER row lock before any garment moves (the return stays `approved` with the refund HELD — the 5.7 view surfaces the blocked reason). The refund-vs-settlement race serializes on the order row (the settlement's own serialization point) — contention-proven on the two-connection harness for BOTH orderings (settlement-commits-first → the debit chains off the settled balance, `balance_after` exact; abandoned-settlement race → the loser is named and leaves zero partial money movement). Zero-refund COD returns (the cancelled-after-dispatch routing case) move no money and trip no gate — the gate guards REFUNDS, not garment routing.
+3. **The Path B reimbursement leg is an `advance_receipt` CREDIT on the online-channel account.** The two-legged inter-account entry (decision 4) writes exactly TWO cash rows per source-branch portion, sharing one reference (`reference_type = 'return'`, `reference_id` the return id), under ALL involved account locks in ascending account-id order: (1) `refund_disbursement` DEBIT on the branch account (the refund the customer received at the branch), (2) `advance_receipt` CREDIT on the online-channel account (the reimbursement — the online channel made whole). `advance_receipt` is chosen over `bank_deposit` because `bank_deposit`'s semantics (money into a BANK, a debit-side physical wire) belong to Phase 6's formal inter-branch settlement instruments (`@deferred(Phase 6)` — the branch's wire-OUT is that instrument's fact, not this ledger's); the online channel "receives" the reimbursement the same way it received an advance — a credit into its custody. The hand-off guard test asserts the EXACT sanctioned type set per path: `{refund_disbursement}` for Path A, `{refund_disbursement, advance_receipt}` for Path B (ADR-025's guard extended, decision 4's "final type naming settled in this session's ADR").
+4. **Multi-source Path B refunds generalize per portion; non-admins process single-source only.** A return whose items originate from multiple source branches writes one debit+credit PAIR PER SOURCE BRANCH (all rows sharing the return reference) — the arithmetically honest generalization of decision 4's pair. Authority: a non-admin processor must belong to the (single) source branch; a multi-source refund requires the Main Branch Admin (named rejection otherwise — the plan's "THE original branch" singular is the common single-source case). The completion is limit-aware at the branch (the plan's "return.approve.limited/unlimited context"): within-limit under `return.approve.limited`, above-limit requires `return.approve.unlimited` with the named escalation — the same limit surface as the approval itself.
+5. **The payment-status map's refund edges (the docblock IS the authority, updated in the same commit).** `advance_received → refunded | partially_refunded` (advance orders); `cod_settled → refunded | partially_refunded` (COD, after settlement); `partially_refunded → refunded | partially_refunded` (the across-visits partial returns decision 13 needs). The TARGET is DERIVED from the order's item statuses (every item `refunded` → refunded; else partially_refunded) — never hand-set by a caller; the refund AMOUNT is derived too (the cumulative sum of refunded items' immutable `final_price` — the 4.8 rule). The evidence columns (`refund_method` / `refund_reference` / `refund_amount` / `refunded_at`, migration 000074) carry the LATEST refund's rail facts beside the cumulative amount — the append-only per-refund history lives in `returns` + `cash_transactions` + the audit trail. Backstops mirror the advance path: the evidence CHECK (a refund status is only committable with its rail + timestamp — the reference deliberately NOT required: CASH refunds carry none, the WF-10 step 5c stance) and the partial-unique `(refund_method, refund_reference)` index (one money movement refunded once, table-wide).
+6. **The route-back transfer-actor surface is `@deferred(5.7)`.** The route-back requests are created system-initiated inside the completion transaction; their approve/dispatch/receive steps ride the standard machinery. The docs/05 matrix grants the online supervisor transfer tokens the seeder has not carried; the grant correction lands with the UI session that first operates the flow (today an admin can drive every step — the seeder corrections this session landed are ONLY the return-side grants, per docs/19 §3.5 corrections 1-2 + the §3.5 grant table: `return.initiate` now granted to BOTH online roles, the channel scoping staying the policy's job per decision 12).
+
+### Rejected alternatives
+
+- **Widening the transfer pipeline to carry sold/damaged garments:** rejected (decision 1 — the contention guarantees are built on the available-stock machine; the low-volume administrative flow does not justify the risk).
+- **`bank_deposit` as the reimbursement leg:** its debit-side, physical-wire semantics describe the branch's Phase 6 settlement instrument, not the online channel's custody credit; using it would double-record the wire in Phase 6 or force a custom type now.
+- **Refunding COD from `cod_pending`:** spending settlement money before it lands creates negative cash on money that may never arrive (courier losses, refused parcels); the held-approved state costs nothing (the garment routing proceeds independently).
+- **A separate online-payments table:** docs/03 §3.8's evidence-on-the-order modeling is the advance path's precedent verbatim; a second surface for refunds would split the payment story.
+
+### Consequences
+
+- Phase 6 inherits: the two-legged inter-account pattern proven at online scale (per-portion, ascending account-id locks), a `refund_pending`/`cancelled` order resolution story that runs entirely through documented services, and the `advance_receipt` writer as the second sanctioned credit type — its handover/closing machinery can build on both without CHECK growth.
+- The online return view (5.7) can surface every intermediate state honestly: held refunds name the courier, Path B returns carry `approved` + the route-back transfer links, partial returns show the cumulative refunded amount.
+- The two-connection harness now covers the payment-vs-settlement contention class — the pattern 5.9's cross-module battery can reuse for POS vs damage vs return.
+
+---
+
 ## Summary of ADRs
 
 
@@ -803,6 +837,7 @@ WF-10 step 5b (docs/04) says "If cash: debit salesperson's or branch cash accoun
 | ADR-023 | Damaged-Garment Routing to Main Branch — Dedicated Custody Movements, Not the Transfer Pipeline | Accepted |
 | ADR-024 | Exchange Modeling — a Return Plus a Linked New Sale | Accepted |
 | ADR-025 | Refund Cash Boundary — the Branch Account and the refund_disbursement Writer (Phase 6 Hand-off) | Accepted |
+| ADR-026 | Online Returns (WF-11) — the Two Refund Paths, the COD-Settlement Gate, and the Inter-Account Reimbursement Pair | Accepted |
 
 ---
 

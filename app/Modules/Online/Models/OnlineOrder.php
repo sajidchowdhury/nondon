@@ -124,6 +124,13 @@ class OnlineOrder extends Model
         'advance_payment_method',
         'advance_payment_reference',
         'advance_received_at',
+        // Session 5.6 — the refund evidence columns (migration 000074;
+        // written ONLY by OnlinePaymentService::recordRefund, the map's
+        // single authority — the same discipline as the advance triple).
+        'refund_method',
+        'refund_reference',
+        'refund_amount',
+        'refunded_at',
     ];
 
     protected function casts(): array
@@ -134,6 +141,8 @@ class OnlineOrder extends Model
             'courier_dispatched_at' => 'datetime',
             'delivered_at' => 'datetime',
             'advance_received_at' => 'datetime',
+            'refund_amount' => 'decimal:2',
+            'refunded_at' => 'datetime',
         ];
     }
 

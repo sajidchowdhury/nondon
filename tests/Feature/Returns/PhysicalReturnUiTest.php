@@ -167,12 +167,12 @@ function uiCompletedReturn(Branch $branch, int $count = 1, array $dispositions =
 */
 
 describe('route + nav permission matrix (docs/19 §3.5)', function () {
-    it('allows admin, supervisor and salesperson on the list; online_team 403; online_supervisor view (online-scoped)', function () {
+    it('allows admin, supervisor and salesperson on the list; online roles view (online-scoped — the 5.6 grant)', function () {
         $cases = [
             [adminUser(), 200],
             [supervisor($this->b1), 200],
             [salesperson($this->b1), 200],
-            [onlineTeamMember(), 403],
+            [onlineTeamMember(), 200], // the 5.6 return.initiate grant implies viewAny; the list scopes online returns
             [onlineSupervisor(), 200],
         ];
 
@@ -212,21 +212,19 @@ describe('route + nav permission matrix (docs/19 §3.5)', function () {
         }
     });
 
-    it('renders the Returns nav link only for return-token roles (the online team sees none)', function () {
+    it('renders the Returns nav link for return-token roles — including the online roles since the 5.6 grant (their list is online-scoped)', function () {
         $permitted = [
             adminUser(),
             supervisor($this->b1),
             salesperson($this->b1),
             onlineSupervisor(),
+            onlineTeamMember(), // the 5.6 return.initiate grant — the nav link follows the token (the 5.7 online surfaces build on the same list)
         ];
 
         foreach ($permitted as $user) {
             $html = $this->actingAs($user)->get(route('dashboard'))->getContent();
             expect($html)->toContain(route('returns.index'));
         }
-
-        $html = $this->actingAs(onlineTeamMember())->get(route('dashboard'))->getContent();
-        expect($html)->not->toContain(route('returns.index'));
     });
 });
 

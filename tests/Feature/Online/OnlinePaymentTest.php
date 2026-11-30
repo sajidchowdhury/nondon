@@ -21,7 +21,7 @@
 |    advance_amount is never altered; advance on a COD order rejected;
 |    recording past unpaid rejected with the current status named;
 |  - TRANSITION MAP: every illegal entry point rejected (matrix);
-|    refund-family attempts carry the @deferred(Phase 5) pointer;
+|    refund-family attempts point at recordRefund (the 5.6 workflow);
 |    markCodPending is idempotent and COD-only, from unpaid only;
 |  - COD AT CONFIRMATION (Appendix B-3): confirmOrder establishes
 |    cod_pending for COD orders inside the confirm transaction (audited,
@@ -430,16 +430,17 @@ describe('full-advance-only + input validation', function () {
             ->and(AuditLog::where('action', 'online.payment.record')->count())->toBe(0);
     });
 
-    it('rejects recording on an already-recorded / settled / refund-family status, each with the CURRENT status named; refund attempts carry the Phase 5 pointer', function () {
+    it('rejects recording on an already-recorded / settled / refund-family status, each with the CURRENT status named; refund attempts point at recordRefund (the 5.6 workflow)', function () {
         $service = app(OnlinePaymentService::class);
 
         // advance_received (the replay path, covered above) — plus the
-        // states no Phase 4 path produces, preset as documented
-        // simulations (refunded/partially_refunded = Phase 5 exits,
-        // cod_settled = 4.8's terminal — the CHECK allows them on advance
-        // rows; the map must reject them as recording sources).
+        // refund-family states, preset through the documented helper
+        // (Session 5.6: refund statuses now carry the DB-enforced refund
+        // evidence — migration 000074's CHECK — so the simulation rides
+        // the helper, not a bare flip; cod_settled = 4.8's terminal — the
+        // map must reject them all as recording sources).
         ['order' => $refunded] = payOrder('advance', phone: '01712000011');
-        $refunded->forceFill(['payment_status' => OnlineOrder::PAYMENT_STATUS_REFUNDED])->save();
+        $refunded = presetPayStatus($refunded, OnlineOrder::PAYMENT_STATUS_REFUNDED);
 
         try {
             payRecordAdvance($refunded, onlineSupervisor(), 'bkash', 'TRX-R1');
@@ -447,11 +448,11 @@ describe('full-advance-only + input validation', function () {
         } catch (ValidationException $e) {
             expect($e->errors()['payment'][0])
                 ->toContain('Refunded')
-                ->toContain('Phase 5');
+                ->toContain('recordRefund');
         }
 
         ['order' => $partially] = payOrder('advance', phone: '01712000012');
-        $partially->forceFill(['payment_status' => OnlineOrder::PAYMENT_STATUS_PARTIALLY_REFUNDED])->save();
+        $partially = presetPayStatus($partially, OnlineOrder::PAYMENT_STATUS_PARTIALLY_REFUNDED);
 
         try {
             payRecordAdvance($partially, onlineSupervisor(), 'bkash', 'TRX-R2');
@@ -459,7 +460,7 @@ describe('full-advance-only + input validation', function () {
         } catch (ValidationException $e) {
             expect($e->errors()['payment'][0])
                 ->toContain('Partially refunded')
-                ->toContain('Phase 5');
+                ->toContain('recordRefund');
         }
 
         // COD-settled attempts go through the same map on a COD order
@@ -467,7 +468,6 @@ describe('full-advance-only + input validation', function () {
         // reflects the entry point's contract).
         ['order' => $cod] = payOrder('cod', phone: '01712000013');
         $cod->forceFill(['payment_status' => OnlineOrder::PAYMENT_STATUS_COD_SETTLED])->save();
-
         try {
             payRecordAdvance($cod, onlineSupervisor(), 'bkash', 'TRX-R3');
             $this->fail('recording on a COD order must be rejected');
@@ -660,10 +660,21 @@ describe('independence matrix — payment and order lifecycles never derive each
 /**
  * Documented legacy pre-set: an order confirmed BEFORE 4.7 carries
  * payment_status unpaid; the precondition matrix must keep accepting it.
+ *
+ * Session 5.6 rule-7 amendment: the refund-family statuses now carry the
+ * DB-enforced refund evidence (migration 000074's
+ * online_orders_refund_evidence_check — a bare flip is structurally
+ * uncommittable), so the simulation supplies the rail + timestamp the
+ * CHECK demands (the reference stays null — cash rails carry none; the
+ * evidence is the simulation's, not a business write).
  */
 function presetPayStatus(OnlineOrder $order, string $paymentStatus): OnlineOrder
 {
-    $order->forceFill(['payment_status' => $paymentStatus])->save();
+    $evidence = in_array($paymentStatus, [OnlineOrder::PAYMENT_STATUS_REFUNDED, OnlineOrder::PAYMENT_STATUS_PARTIALLY_REFUNDED], true)
+        ? ['refund_method' => 'cash', 'refunded_at' => now()]
+        : [];
+
+    $order->forceFill($evidence + ['payment_status' => $paymentStatus])->save();
 
     return $order->fresh();
 }

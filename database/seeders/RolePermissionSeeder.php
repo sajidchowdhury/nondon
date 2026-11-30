@@ -214,6 +214,14 @@ class RolePermissionSeeder extends Seeder
                 'permissions' => [
                     // Online orders
                     'online.order.create', 'online.order.confirm', 'online.order.cancel', 'online.order.dispatch',
+                    // Returns (Session 5.6 seeder correction — docs/19 §3.5
+                    // correction 2: docs/05 §4.1 "Initiate online return —
+                    // Online Team: Yes"; the token is ONE return.initiate,
+                    // policy-scoped to the online channel by
+                    // ReturnPolicy::initiateOnline — §3.7 decision 12. The
+                    // grant landed with the flow that first enforces it,
+                    // the same rule salesperson's grant followed in 5.1.)
+                    'return.initiate',
                     // Inventory (view all branches for sourcing)
                     'inventory.view.all_branches',
                     // Customers
@@ -233,6 +241,14 @@ class RolePermissionSeeder extends Seeder
                     // Online orders (same as team plus refund approval)
                     'online.order.create', 'online.order.confirm', 'online.order.cancel', 'online.order.dispatch',
                     'online.refund.approve.limited', 'online.reservation.release',
+                    // Returns (Session 5.6 seeder correction — docs/19 §3.5
+                    // matrix row "Initiate online return: YES" for the
+                    // online supervisor; the plan's correction list named
+                    // only the team — the supervisor's grant was assumed
+                    // branch-equivalent-present and wasn't. The §3.5 grant
+                    // table is authoritative; the plan-vs-reality note is
+                    // in the session commit.)
+                    'return.initiate',
                     // Courier reconciliation
                     'courier.settlement.reconcile',
                     // Damaged stock (floor-level reporting — all roles)

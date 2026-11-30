@@ -414,15 +414,24 @@ class TransferService
         $toBranch = $request->toBranch;
         $toLocationId = $toBranch?->stockLocations()->first()?->id;
 
+        // DETERMINISTIC ITEM ORDER (Session 5.6 hardening note): the
+        // relation load order is undefined under PostgreSQL — a heap-layout
+        // change flips array_diff's result order and the discrepancy's
+        // missing_garment_ids with it (the full-suite flake). The item id
+        // order IS the creation order (items are appended sequentially at
+        // request creation), so sorting here makes the discrepancy pins
+        // reproducible — the tests' documented "in item order".
+        $orderedItems = $request->items->sortBy('id')->values();
+
         // Expected = all dispatched item garment ids; received = the passed set.
-        $expectedIds = $request->items->where('dispatched', true)->pluck('garment_id')->all();
+        $expectedIds = $orderedItems->where('dispatched', true)->pluck('garment_id')->all();
         $receivedSet = array_values(array_unique(array_map('intval', $receivedGarmentIds)));
         $missingIds = array_values(array_diff($expectedIds, $receivedSet));
         $excessIds = array_values(array_diff($receivedSet, $expectedIds));
 
         $request = DB::transaction(function () use (
             $request, $receiver, $receivedSet, $missingIds, $excessIds,
-            $expectedIds, $toBranch, $toLocationId, $discrepancyReason,
+            $expectedIds, $toBranch, $toLocationId, $discrepancyReason, $orderedItems,
         ) {
             $request = $this->lockRequest($request);
 
@@ -437,8 +446,9 @@ class TransferService
             // never mutated here — they are only flagged in the discrepancy row.
             $garments = $this->lockGarmentsByIds($expectedIds);
 
-            // Receive each expected garment that was confirmed received.
-            foreach ($request->items->where('dispatched', true) as $item) {
+            // Receive each expected garment that was confirmed received
+            // (the same deterministic item order as the discrepancy pins).
+            foreach ($orderedItems->where('dispatched', true) as $item) {
                 $garment = $garments->get($item->garment_id);
 
                 if (! $garment) {
