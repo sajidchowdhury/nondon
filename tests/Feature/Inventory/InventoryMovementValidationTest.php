@@ -12,7 +12,8 @@
 |
 | These tests pin the ALLOWED_FROM_STATUSES map for every movement type
 | governed by an implemented workflow (goods receipt, sale, reservation,
-| release, dispatch, receive, missing report, damage report) and verify:
+| release, dispatch, receive, missing report, damage report — the latter
+| widened to [available, clearance] in Phase 5 Session 5.2) and verify:
 |   1. Illegal transitions are rejected BEFORE anything is written —
 |      no movement row, no garment change, no projection change, no audit.
 |   2. The legal real-workflow paths still pass (positive controls).
@@ -72,6 +73,14 @@ describe('illegal transitions are rejected before any write', function () {
         'receive of a sold garment' => [InventoryMovement::TYPE_TRANSFER_RECEIVE, Garment::STATUS_SOLD],
         'missing report on an available garment' => [InventoryMovement::TYPE_MISSING_REPORT, Garment::STATUS_AVAILABLE],
         'damage report on a sold garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_SOLD],
+        'damage report on a reserved garment (it belongs to a transfer)' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_RESERVED],
+        'damage report on an in_transit garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_IN_TRANSIT],
+        'damage report on an under_inspection garment (already reported)' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_UNDER_INSPECTION],
+        'damage report on a missing garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_MISSING],
+        'damage report on a frozen garment (stock count holds it)' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_FROZEN],
+        'damage report on a disposed garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_DISPOSED],
+        'damage report on a returned_to_supplier garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_RETURNED_TO_SUPPLIER],
+        'damage report on an already damaged garment (the double report)' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_DAMAGED],
     ];
 
     foreach ($cases as $label => [$type, $status]) {
@@ -115,6 +124,29 @@ describe('legal workflow paths still pass (positive controls)', function () {
 
         expect($movement->from_status)->toBe(Garment::STATUS_CLEARANCE)
             ->and($movement->to_status)->toBe(Garment::STATUS_SOLD);
+    });
+
+    it('records a damage report on a CLEARANCE garment — the Session 5.2 widening (available|clearance → damaged)', function () {
+        $garment = movementGarment(Garment::STATUS_CLEARANCE);
+
+        $movement = app(InventoryMovementService::class)->record($garment, InventoryMovement::TYPE_DAMAGE_REPORT, [
+            'reference_type' => 'damage_report',
+            'reference_id' => 1,
+        ]);
+
+        expect($movement->from_status)->toBe(Garment::STATUS_CLEARANCE)
+            ->and($movement->to_status)->toBe(Garment::STATUS_DAMAGED)
+            ->and($movement->reference_type)->toBe('damage_report')
+            ->and($garment->fresh()->current_status)->toBe(Garment::STATUS_DAMAGED);
+    });
+
+    it('records a damage report on an available garment (the original rule)', function () {
+        $garment = movementGarment(Garment::STATUS_AVAILABLE);
+
+        $movement = app(InventoryMovementService::class)->record($garment, InventoryMovement::TYPE_DAMAGE_REPORT);
+
+        expect($movement->from_status)->toBe(Garment::STATUS_AVAILABLE)
+            ->and($movement->to_status)->toBe(Garment::STATUS_DAMAGED);
     });
 
     it('walks the full legal transfer lifecycle: reserve → release → reserve → dispatch → receive', function () {

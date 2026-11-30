@@ -34,6 +34,7 @@
 
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductSize;
+use App\Modules\DamagedStock\Services\DamageService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Http\Livewire\Stock\CrossBranchStockBrowser;
 use App\Modules\Inventory\Models\Garment;
@@ -453,6 +454,66 @@ test('online-order dispatch battery: garments sold via the sanctioned sale path 
     // THE ORACLE: the three sources agree on every bucket after the
     // online-dispatch case, and the projection reports zero drift — the
     // new sale path cannot drift the projection.
+    expectThreeWayAgreement();
+    expect($this->projectionService->reconcile())->toBeEmpty();
+});
+
+test('damage report case (Session 5.2, docs/20 §5.2): damage_report through the sanctioned DamageService path leaves all three views in agreement — floor stock AND the clearance widening', function () {
+    // The sanctioned damage path needs a damage.report holder at the
+    // reporting branch (the gate's §5.2 consistency-test extension).
+    $this->seed(RolePermissionSeeder::class);
+    $product = Product::factory()->create();
+    $size = ProductSize::factory()->for($product)->create();
+    $service = $this->movementService;
+
+    // Floor stock at B1: two received garments, one reported damaged.
+    $floorStock = collect(range(1, 2))->map(function () use ($product, $size, $service) {
+        $garment = Garment::factory()->for($product)->for($size)->create(['current_branch_id' => $this->b1->id]);
+        $service->record($garment, InventoryMovement::TYPE_GOODS_RECEIPT, ['to_branch_id' => $this->b1->id]);
+
+        return $garment->fresh();
+    });
+
+    // A clearance garment at B2 (the widening's second from-status). The
+    // simulation goes through the SANCTIONED movement path — a ledger row
+    // must exist for every state the oracle compares (a bare garment update
+    // would leave the ledger saying "available" while reality says
+    // "clearance" — manufactured drift). `stock_adjustment` is the Phase 7
+    // ungoverned type (passes unrestricted, context to_status) — this stays
+    // forward-compatible when 5.3 governs clearance_mark; only 5.3's
+    // clearance_mark movement produces the state for real.
+    $clearanceStock = collect(range(1, 2))->map(function () use ($product, $size, $service) {
+        $garment = Garment::factory()->for($product)->for($size)->create(['current_branch_id' => $this->b2->id]);
+        $service->record($garment, InventoryMovement::TYPE_GOODS_RECEIPT, ['to_branch_id' => $this->b2->id]);
+        $service->record($garment, InventoryMovement::TYPE_STOCK_ADJUSTMENT, [
+            'to_status' => Garment::STATUS_CLEARANCE,
+            'notes' => 'test fixture: simulated clearance placement',
+        ]);
+
+        return $garment->fresh();
+    });
+
+    $reporter = salesperson($this->b1);
+    auth()->login($reporter);
+
+    // The damage reports — through the REAL DamageService (report row +
+    // widened damage_report movement + projection sync, one transaction).
+    app(DamageService::class)->reportDamage($floorStock[0], $reporter, 'Floor damage: torn seam');
+    app(DamageService::class)->reportDamage($clearanceStock[0], $reporter, 'Clearance damage: fabric run');
+
+    // The damaged garments left the tracked buckets at BOTH branches; the
+    // remaining floor/clearance stock is intact.
+    expect($floorStock[0]->fresh()->current_status)->toBe(Garment::STATUS_DAMAGED)
+        ->and($clearanceStock[0]->fresh()->current_status)->toBe(Garment::STATUS_DAMAGED)
+        ->and(Garment::where('product_id', $product->id)->where('current_branch_id', $this->b1->id)->where('current_status', Garment::STATUS_AVAILABLE)->count())->toBe(1)
+        ->and(Garment::where('product_id', $product->id)->where('current_branch_id', $this->b2->id)->where('current_status', Garment::STATUS_CLEARANCE)->count())->toBe(1)
+        ->and(InventoryMovement::where('movement_type', InventoryMovement::TYPE_DAMAGE_REPORT)
+            ->where('reference_type', 'damage_report')->count())->toBe(2, 'one ledger row per damage report, both through the sanctioned path');
+
+    // THE ORACLE: the three sources agree on every bucket after the
+    // damage-report case, and the projection reports zero drift — the
+    // damage path cannot drift the projection (floor stock and the
+    // clearance widening alike).
     expectThreeWayAgreement();
     expect($this->projectionService->reconcile())->toBeEmpty();
 });

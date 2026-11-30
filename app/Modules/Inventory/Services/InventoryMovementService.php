@@ -48,8 +48,18 @@ class InventoryMovementService
         InventoryMovement::TYPE_TRANSFER_RECEIVE => [Garment::STATUS_IN_TRANSIT],
         InventoryMovement::TYPE_MISSING_REPORT => [Garment::STATUS_IN_TRANSIT],
 
-        // Damaged stock is reported on floor stock (Phase 5 widens if needed).
-        InventoryMovement::TYPE_DAMAGE_REPORT => [Garment::STATUS_AVAILABLE],
+        // WF-12 step 1 (Phase 5, Session 5.2 — the roadmap's mandatory
+        // registration rule, docs/11 §Phase 5): floor damage reports AND
+        // clearance-stock damage reports. POS sells clearance stock, so a
+        // clearance garment is damage-reportable too — both from-statuses
+        // collapse to `damaged` (the immediate sale block). Reserved/sold/
+        // in-transit garments are NOT damage-reportable: a reserved garment
+        // belongs to a transfer, a sold garment belongs to a customer —
+        // defective SOLD garments arrive through the returns workflow's
+        // composition (Session 5.4: return_from_customer restores, then the
+        // damage report blocks again — two governed movements, never one
+        // custom transition).
+        InventoryMovement::TYPE_DAMAGE_REPORT => [Garment::STATUS_AVAILABLE, Garment::STATUS_CLEARANCE],
     ];
 
     /**

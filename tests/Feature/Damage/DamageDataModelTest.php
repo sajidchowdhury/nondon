@@ -23,7 +23,9 @@
 |  - the damage.* TOKEN GRANTS matrix (all roles report; supervisor +
 |    admin verify; admin disposition);
 |  - ROUTES: the minimal test surface — every role authorized to report
-|    (the docs/05 §4.1 all-roles row) and the explicit 5.2 stub contract;
+|    (the docs/05 §4.1 all-roles row); Session 5.2 replaced the explicit
+|    stub contract with the REAL WF-12 flow (the data-model tests remain
+|    about the model/policy surface — the flow suite is DamageReportTest);
 |  - MODEL behavior: status helpers, display labels, audit wiring,
 |    the deliberate ABSENCE of HasBranchScope (routing crosses branches
 |    by design — docs/19 §3.5), AuditService::inferCategory evidence.
@@ -324,12 +326,17 @@ describe('routes — policy wiring end-to-end', function () {
     });
 
     it('gates POST /damage-reports by report — ALL five roles authorized (docs/05 §4.1 all-roles row)', function () {
+        // Session 5.2 replaced the 5.1 stub body with the REAL flow, so an
+        // authorized caller with an EMPTY payload now passes the policy and
+        // hits validation (422) — the policy passage per role is what this
+        // test proves (an unauthorized caller would get 403 BEFORE
+        // validation; all five roles hold damage.report).
         $cases = [
-            [adminUser(), 503],
-            [supervisor($this->b1), 503],
-            [salesperson($this->b1), 503],
-            [onlineTeamMember(), 503],
-            [onlineSupervisor(), 503],
+            [adminUser(), 422],
+            [supervisor($this->b1), 422],
+            [salesperson($this->b1), 422],
+            [onlineTeamMember(), 422],
+            [onlineSupervisor(), 422],
         ];
 
         foreach ($cases as [$user, $status]) {
@@ -339,17 +346,23 @@ describe('routes — policy wiring end-to-end', function () {
         }
     });
 
-    it('answers the authorized POST with the explicit 5.2 stub contract — nothing created', function () {
+    it('runs the REAL WF-12 flow through the authorized POST — Session 5.2 replaced the 5.1 stub (201 + document + immediate block)', function () {
         $this->actingAs(salesperson($this->b1));
+        $garment = availableGarmentAtBranch($this->b1);
 
-        $response = $this->postJson('/damage-reports');
+        $response = $this->postJson('/damage-reports', [
+            'garment_id' => $garment->id,
+            'damage_description' => 'Torn seam on the left shoulder',
+        ]);
 
-        $response->assertStatus(503)
-            ->assertJsonPath('implemented_in', 'Session 5.2');
+        $response->assertStatus(201)
+            ->assertJsonPath('report.status', DamageReport::STATUS_PENDING)
+            ->assertJsonPath('report.garment_current_status', Garment::STATUS_DAMAGED);
 
-        expect(DamageReport::count())->toBe(0, 'the stub creates nothing')
-            ->and(DB::table('document_sequences')->where('doc_type', 'damage_report')->count())->toBe(0, 'no number burned')
-            ->and(InventoryMovement::count())->toBe(0);
+        expect(DamageReport::count())->toBe(1, 'the real flow creates the document')
+            ->and(InventoryMovement::where('movement_type', InventoryMovement::TYPE_DAMAGE_REPORT)->count())->toBe(1, 'the widened movement is recorded')
+            ->and($garment->fresh()->current_status)->toBe(Garment::STATUS_DAMAGED, 'the immediate sale block landed')
+            ->and(DB::table('document_sequences')->where('doc_type', 'damage_report')->value('current_seq'))->toBe(1, 'the DMG serial was consumed by a COMMITTED report');
     });
 });
 

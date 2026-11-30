@@ -674,6 +674,41 @@ Four design tensions had to be resolved before any listener could exist:
 
 ---
 
+## ADR-023: Damaged-Garment Routing to Main Branch — Dedicated Custody Movements, Not the Transfer Pipeline
+
+**Status:** Accepted
+**Date:** November 2026
+**Session:** Phase 5.2 (docs/19) — damaged stock core I. Decided in writing at the Phase 5 gate (docs/20 §4.2, crux B); the ADR lands in this session's commit per that binding.
+
+### Context
+
+WF-12 step 3 (docs/04) says "create transfer request to Main Branch… dispatch… receives, status → under_inspection" — read literally, a damaged garment travels through the WF-6/7 transfer pipeline. That pipeline is the system's most contention-hardened machinery (docs/16 §R1, `TransferConcurrencyTest`): its guarantees are built on the available-stock state machine (reservations exist ONLY for `available` garments, `TYPE_RESERVATION => [available]`), and its REQUEST document means stock-rebalancing authorization between branches. A damaged garment is neither: it is `damaged` (non-reservable by construction) on a supervisor's signed hand-off for inspection — different business semantics, different custody model, different audit surface.
+
+Session 5.2 builds the damage-report lifecycle (report → verify → route) and had to fix the routing mechanics BEFORE 5.3's inspection machinery could stand on them.
+
+### Decision
+
+1. **NO transfer request, NO pipeline widening — the damage report row IS the routing document.** `damage_reports.status` (`pending → verified → inspected`) + `disposition = send_to_main` carry the routing authorization; `verified_by`/`verified_at` on the same row is the supervisor's signed hand-off. A second document (a transfer request) would duplicate that evidence and create a second truth source for the same fact — the thing ADR-004's single-ledger discipline exists to prevent.
+2. **Custody changes hands via the dedicated `TYPE_INSPECTION_START` movement** (`damaged → under_inspection`, `to_branch = Main Branch`), recorded when Main Branch PHYSICALLY RECEIVES the garment (Session 5.3's `startInspection()`). In between, the ledger says exactly what is true: the garment is `damaged` AT the reporting branch — the honest-custody model. No invented `in_transit` state for a flow that is a signed hand-off, not a stock transfer; a garment physically between branches without ledger custody change is the SAME accepted, bounded, human-scale risk window as a supervisor walking a sold garment to a customer, audited at both ends.
+3. **The immediate sale block is the report's first job (WF-12 step 1).** `DamageService::reportDamage()` records the widened `damage_report` movement (`available|clearance → damaged`) inside ONE transaction with the report row — from commit, `canBeSold()` is false and every POS/online lookup path excludes the garment. Clearance stock is deliberately damage-reportable (POS sells clearance); reserved/sold/in-transit garments are not (a reserved garment belongs to a transfer, a sold garment belongs to a customer; defective SOLD garments arrive through 5.4's two-movement composition — `return_from_customer` restores, then the damage report blocks again).
+4. **The `routeToMain()` submission records a FACT, not a movement.** `disposition = send_to_main` is the supervisor's submission fact; `disposition_by`/`disposition_at` stay untouched by routing (those columns are the ADMIN's disposition decision, WF-12 steps 4-6) — the routing actor is carried by `verified_by` (routing requires verification) plus the `damage.route` audit row.
+5. **The report row is lock-guarded like a garment row.** verify/route lock `damage_reports` with SELECT ... FOR UPDATE and re-verify the state guards AFTER the lock (double-verify/double-route serialize on the row) — the same TOCTOU split discipline ADR-020 mandates for garments, applied to the routing document.
+
+### Rejected alternatives
+
+- **Widening the WF-6/7 transfer pipeline to carry `damaged` garments:** the pipeline's contention guarantees (docs/16 §R1) are built on the available-stock state machine; widening it to a different business semantic risks a mature, battle-tested machine for a low-volume administrative flow (docs/19 §3.7 decision 1's rationale, applied again).
+- **Using the transfer REQUEST document for routing:** a request means stock-rebalancing authorization; a damaged garment's journey is a supervisor's signed hand-off — and the request row would duplicate evidence the report row already carries.
+- **An invented `damaged_in_transit` garment status:** a second truth source for "where is this garment" (the ledger already answers it) and vocabulary growth against the docs/03 status enum.
+
+### Consequences
+
+- Session 5.3 registers `TYPE_INSPECTION_START` (`[damaged]` → `under_inspection`) as Main Branch's custody-confirmation movement and builds the disposition machinery on it; `TYPE_RETURN_TO_SUPPLIER`/`TYPE_CLEARANCE_MARK`/`TYPE_DISPOSAL` register in the same session with the same transition-test discipline.
+- The transfer pipeline is untouched — `GarmentWriterGuardTest` stays green with NO allow-list change; the damage module's garment writes go through `InventoryMovementService::record()` like every other sanctioned caller.
+- The Main-Branch inspection board (5.8) reads `disposition = send_to_main AND status = verified` as the "awaiting Main-Branch custody" queue — the routing document query, not a transfer query.
+- The projection's three-way consistency battery (docs/20 §5.2) extends to the damage path in this session's commit — the damage movement cannot drift the projection.
+
+---
+
 ## Summary of ADRs
 
 
@@ -701,6 +736,7 @@ Four design tensions had to be resolved before any listener could exist:
 | ADR-020 | Garment Row Locking Convention — Single Sanctioned Mutation Path | Accepted |
 | ADR-021 | Online Order Confirmation — Orchestrated Transfer Creation | Accepted |
 | ADR-022 | Transfer→Order Status Sync — Event-Driven One-Way Mirror, Band-Gated | Accepted |
+| ADR-023 | Damaged-Garment Routing to Main Branch — Dedicated Custody Movements, Not the Transfer Pipeline | Accepted |
 
 ---
 

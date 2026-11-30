@@ -279,15 +279,20 @@ Route::middleware('auth')->group(function () {
         Route::post('/', [ReturnController::class, 'store'])->name('store');
     });
 
-    // Damage-report routes (Session 5.1 — minimal JSON surface, tests
-    // only). Policy-gated: POST is the WF-12 reporting endpoint behind
-    // DamageReportPolicy::report (damage.report — all five roles); the
-    // handler is an explicit 5.2 stub (503 + session pointer — no garment
-    // state touched). GET is the viewAny-gated list placeholder; the
-    // inspection board / disposition console UI is Session 5.8.
+    // Damage-report routes (Session 5.2 — the WF-12 steps 1-3 core surface).
+    // Policy-gated: POST is the WF-12 reporting endpoint behind
+    // DamageReportPolicy::report (damage.report — all five roles) wired to
+    // DamageService::reportDamage — the immediate sale block (the 5.1 stub
+    // body was replaced this session). verify/route are the supervisor's
+    // signed hand-off behind DamageReportPolicy::verify (damage.verify —
+    // supervisor + admin, own-branch scope enforced in the service). GET is
+    // the viewAny-gated list placeholder; the inspection board /
+    // disposition console UI is Session 5.8.
     Route::prefix('damage-reports')->name('damage-reports.')->group(function () {
         Route::get('/', [DamageReportController::class, 'index'])->name('index');
         Route::post('/', [DamageReportController::class, 'store'])->name('store');
+        Route::post('/{report}/verify', [DamageReportController::class, 'verify'])->name('verify');
+        Route::post('/{report}/route', [DamageReportController::class, 'routeToMain'])->name('route');
     });
 
     // Transfer Management routes (Session 3.7)
