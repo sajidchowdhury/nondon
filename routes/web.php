@@ -15,6 +15,12 @@ use App\Modules\Customers\Http\Livewire\Customers\CustomerList;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerMerge;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerView;
 use App\Modules\DamagedStock\Http\Controllers\DamageReportController;
+use App\Modules\DamagedStock\Http\Livewire\DamagedStockBrowser;
+use App\Modules\DamagedStock\Http\Livewire\DamageReportCreate;
+use App\Modules\DamagedStock\Http\Livewire\DamageReportList;
+use App\Modules\DamagedStock\Http\Livewire\DamageReportView;
+use App\Modules\DamagedStock\Http\Livewire\DispositionConsole;
+use App\Modules\DamagedStock\Http\Livewire\InspectionBoard;
 use App\Modules\Identity\Http\Livewire\Auth\Dashboard;
 use App\Modules\Identity\Http\Livewire\Auth\Login;
 use App\Modules\Identity\Http\Livewire\Auth\RoleSwitcher;
@@ -321,11 +327,23 @@ Route::middleware('auth')->group(function () {
     // own-branch scope enforced in the service). inspect/disposition/
     // supplier-rejection are the admin-only steps 4-6 (damage.disposition —
     // DamageReportPolicy::inspect/dispose) wired to startInspection /
-    // decideDisposition / recordSupplierRejection. GET is the viewAny-gated
-    // list placeholder; the inspection board / disposition console UI is
-    // Session 5.8.
+    // decideDisposition / recordSupplierRejection.
+    //
+    // Session 5.8 replaces the GET index JSON placeholder with the WF-12 UI
+    // surfaces (full-page Livewire components — the 5.5/5.7 convention):
+    // the report flow (create), the tracking list (index), the document
+    // view (show), the Main-Branch inspection board (board), the admin
+    // disposition console (console) and the blocked-garment browser
+    // (browser). The POST endpoint surface (the 5.2/5.3 API) stays — its
+    // permission matrix is pinned by the 5.2/5.3 route tests.
     Route::prefix('damage-reports')->name('damage-reports.')->group(function () {
-        Route::get('/', [DamageReportController::class, 'index'])->name('index');
+        Route::get('/', DamageReportList::class)->name('index');
+        Route::get('/new', DamageReportCreate::class)->name('create');
+        Route::get('/inspection', InspectionBoard::class)->name('board');
+        Route::get('/disposition', DispositionConsole::class)->name('console');
+        Route::get('/browser', DamagedStockBrowser::class)->name('browser');
+        Route::get('/{reportId}', DamageReportView::class)->name('show');
+
         Route::post('/', [DamageReportController::class, 'store'])->name('store');
         Route::post('/{report}/verify', [DamageReportController::class, 'verify'])->name('verify');
         Route::post('/{report}/route', [DamageReportController::class, 'routeToMain'])->name('route');

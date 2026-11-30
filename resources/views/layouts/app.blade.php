@@ -51,6 +51,17 @@
                                 {{ __('Online Returns') }}
                             </x-nav-link>
                             @endif
+                            {{-- Session 5.8: the WF-12 damage surfaces. Every damage.*
+                                 token holder (all five roles hold damage.report) gets
+                                 the Damage link — the list carries the per-role surface
+                                 buttons (report for everyone; Inspection Board +
+                                 Disposition Console for the damage.disposition holders;
+                                 the blocked-garment browser links from the list header). --}}
+                            @can('viewAny', \App\Modules\DamagedStock\Models\DamageReport::class)
+                            <x-nav-link href="{{ route('damage-reports.index') }}" :active="request()->routeIs('damage-reports.*')">
+                                {{ __('Damage') }}
+                            </x-nav-link>
+                            @endcan
                             @can('viewAny', \App\Modules\Identity\Models\User::class)
                             <x-nav-link href="{{ route('users.index') }}" :active="request()->routeIs('users.*')">
                                 {{ __('Users') }}
