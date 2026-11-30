@@ -641,9 +641,7 @@ describe('decideDisposition — clearance (the guard allow-list constraint)', fu
         preg_match('/function garmentWriterAllowList\(\): array\s*\{.*?return \[(.*?)\];/s', $source, $block);
         expect($block)->not()->toBeEmpty('the allow-list block was found');
 
-        preg_match_all('/\'(app\/[^\']+ )\'/x', '', $unused); // placeholder no-op to keep structure
-
-        preg_match_all('/\'(app\/[^\']+)\'/x', $block[1], $entries);
+        preg_match_all('/\'(app\/[^\']+)\'/', $block[1], $entries);
 
         expect($entries[1])->toBe([
             'app/Modules/Inventory/Services/InventoryMovementService.php',
