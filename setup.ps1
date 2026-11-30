@@ -26,7 +26,7 @@ Write-Host ""
 # ----------------------------------------------------------
 # Step 1: Build and start containers (app, web, db only)
 # ----------------------------------------------------------
-Write-Host "[1/6] Building and starting Docker containers..." -ForegroundColor Yellow
+Write-Host "[1/5] Building and starting Docker containers..." -ForegroundColor Yellow
 # Start only app, web, db - NOT node (node is run separately later)
 docker compose up -d --build app web db
 if ($LASTEXITCODE -ne 0) {
@@ -40,7 +40,7 @@ Write-Host ""
 # ----------------------------------------------------------
 # Step 2: Wait for PostgreSQL to be healthy
 # ----------------------------------------------------------
-Write-Host "[2/6] Waiting for PostgreSQL to be ready..." -ForegroundColor Yellow
+Write-Host "[2/5] Waiting for PostgreSQL to be ready..." -ForegroundColor Yellow
 Start-Sleep -Seconds 5
 $retryCount = 0
 $maxRetries = 15
@@ -66,7 +66,7 @@ Write-Host ""
 # ----------------------------------------------------------
 # Step 3: Install PHP dependencies and set up the application
 # ----------------------------------------------------------
-Write-Host "[3/6] Running application setup (composer, key, migrations, seeders)..." -ForegroundColor Yellow
+Write-Host "[3/5] Running application setup (composer, key, migrations, seeders)..." -ForegroundColor Yellow
 docker compose exec -T app bash /var/www/html/docker/init.sh
 $initExitCode = $LASTEXITCODE
 if ($initExitCode -ne 0) {
@@ -82,7 +82,7 @@ Write-Host ""
 # ----------------------------------------------------------
 # Uses the default command from docker-compose.yml: sh -c "npm install && npm run build"
 # We do NOT pass the command inline to avoid PowerShell 5.1 && issues
-Write-Host "[4/6] Installing Node dependencies and building frontend assets..." -ForegroundColor Yellow
+Write-Host "[4/5] Installing Node dependencies and building frontend assets..." -ForegroundColor Yellow
 docker compose run --rm --no-deps node
 $buildExitCode = $LASTEXITCODE
 if ($buildExitCode -ne 0) {
@@ -93,19 +93,16 @@ if ($buildExitCode -ne 0) {
 Write-Host ""
 
 # ----------------------------------------------------------
-# Step 5: Optimize Laravel application
+# Step 5: Verify all services are running
 # ----------------------------------------------------------
-Write-Host "[5/6] Optimizing application..." -ForegroundColor Yellow
-docker compose exec -T app php artisan config:cache
-docker compose exec -T app php artisan route:cache
-docker compose exec -T app php artisan view:cache
-Write-Host "  Optimization done." -ForegroundColor Green
-Write-Host ""
-
-# ----------------------------------------------------------
-# Step 6: Verify all services are running
-# ----------------------------------------------------------
-Write-Host "[6/6] Verifying services..." -ForegroundColor Yellow
+# NOTE: This script intentionally does NOT run config:cache / route:cache /
+# view:cache. A cached bootstrap/cache/config.php is loaded verbatim by
+# Laravel and overrides the phpunit.xml env vars (APP_ENV=testing,
+# DB_DATABASE=nondon_test, SESSION_DRIVER=array, CACHE_STORE=array), which
+# poisoned the test environment: config('app.env') stayed 'local',
+# VerifyCsrfToken ran during tests (every POST -> HTTP 419) and the suite
+# hit the dev database instead of nondon_test. Dev must not cache config.
+Write-Host "[5/5] Verifying services..." -ForegroundColor Yellow
 docker compose ps
 Write-Host ""
 

@@ -26,7 +26,10 @@ class IdentityServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
 
         // Load module views (if any)
-        $this->loadViewsFrom(__DIR__.'/../resources/views/livewire/auth', 'identity');
+        // The real views live in the shared view path (resources/views/livewire/auth),
+        // not in a module-local directory — a module-relative path here resolves to
+        // app/Modules/resources/... which does not exist and crashes view:cache.
+        $this->loadViewsFrom(base_path('resources/views/livewire/auth'), 'identity');
 
         // Load module routes (if any, besides main routes/web.php)
         // $this->loadRoutesFrom(__DIR__.'/Http/routes.php');
