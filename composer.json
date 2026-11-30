@@ -8,7 +8,9 @@
         "php": "^8.3",
         "laravel/framework": "^11.31",
         "laravel/tinker": "^2.9",
-        "livewire/livewire": "^3.5",
+        "livewire/flux": "^2.0",
+        "livewire/livewire": "^3.7.4",
+        "mallardduck/blade-lucide-icons": "^2.0",
         "picqer/php-barcode-generator": "^3.0",
         "spatie/laravel-permission": "^6.4"
     },
