@@ -24,7 +24,7 @@
 | 4.6 Courier Dispatch, Delivery Confirmation & Cancel-After-Dispatch | COMPLETE | e873caf |
 | 4.7 Online Payment Tracking — Advance / COD (Idempotent Recording) | COMPLETE | 882859a |
 | 4.8 Courier COD Settlement Reconciliation & Minimal Cash Posting | COMPLETE | 982d5b1 |
-| 4.9 Phase 4 Integration & Hardening | PLANNED | — |
+| 4.9 Phase 4 Integration & Hardening | COMPLETE | ef1b9ae |
 
 ---
 
@@ -688,13 +688,15 @@ Branch scope: online team/supervisor operate on the online channel branch; admin
 **3. Roadmap + tracker updates** (`docs/11` Phase 4 → implementation complete; this file's tracker; docs/16 R5 marked delivered via docs/18 + 4.0).
 
 ### Acceptance criteria — Session 4.9
-- [ ] All `describe` blocks green — full lifecycle, both payment paths, cancellation matrix, cross-module three-way contention.
-- [ ] 5-role permission matrix complete for every Phase 4 route (no untested route).
-- [ ] Audit completeness incl. rollback atomicity; sensitive-data sweep clean across all screens.
-- [ ] Performance assertions recorded (query-count bounded, no N+1).
-- [ ] Docs closure: roadmap, tracker, ADR cross-refs all consistent.
-- [ ] Full suite green on fresh PostgreSQL + Pint clean; final numbers in the commit message.
-- [ ] Committed AND pushed (`test(phase-4): integration & hardening — full lifecycle, permissions, audit`).
+- [x] All `describe` blocks green — full lifecycle, both payment paths, cancellation matrix, cross-module three-way contention.
+- [x] 5-role permission matrix complete for every Phase 4 route (no untested route).
+- [x] Audit completeness incl. rollback atomicity; sensitive-data sweep clean across all screens.
+- [x] Performance assertions recorded (query-count bounded, no N+1).
+- [x] Docs closure: roadmap, tracker, ADR cross-refs all consistent.
+- [x] Full suite green on fresh PostgreSQL + Pint clean; final numbers in the commit message.
+- [x] Committed AND pushed (`test(phase-4): integration & hardening — full lifecycle, permissions, audit`).
+
+**Session notes (4.9):** (1) Rule-2 amendment — the REAL three-connection contention race lives in `tests/Concurrency/CrossModuleContentionTest.php` (POS sale vs online confirmation vs physical transfer, three PDO sessions, mirrored full sale write set, 55P03 ×2 + exactly-one-winner + zero-drift): the RefreshDatabase outer transaction hides committed fixtures from any second connection, so genuine multi-connection contention can only run on the ConcurrencyTestCase harness — the same constraint that moved 4.1's number-generation race there (§4.1). The Feature file carries the deterministic exactly-one-winner case through the REAL services plus the mechanical registry assertion that both named contention suites keep their exit-criteria cases. (2) Rule-2 amendment — the fiscal-year gate binds the SERIAL-CONSUMING transactions (confirm — TR serials; settlement confirm — CS serial); dispatch/deliver are serial-free lifecycle continuations and are NOT FY-gated, consistent with Phase 3's transfer dispatch/receive. §4.9 deliverable 9's "closed FY blocks … dispatch" is corrected by this note (same commit). (3) The performance N+1 detector measures SELECT-flatness (the claimed orders lock in ONE batched `whereIn` at any line count — a per-line read N+1 would add ≥1 select per extra line); measured baseline recorded in the test: 3-line settlement confirm = 29 queries / 13 selects. Wall-clock bounds (list < 200ms steady-state after a warm-up render, confirm < 500ms) carry the docs/06 targets on seeded data. (4) The suite run uses `php -d memory_limit=512M` (the grown suite exceeds the 128M CLI default in this environment — a runner configuration note, not a code change). (5) The sensitive-data sweep covers every Phase 4 screen reachable by non-admins (online team: order list/create/view/slip ×2 formats + the JSON store payload keys; online supervisor: additionally all three settlement screens) with a poisoned cost value and an isolated supplier name; the admin `withPurchaseCost()` escape hatch is asserted unaffected (plain serialization still hides the cost). (6) Audit completeness asserts the full action set with categories and actor attribution (the model-trait audits attribute the AUTH user — the test acts as the actor; the action audits carry explicit payloads), every movement type Phase 4 uses in exact order (reservation → transfer_dispatch → transfer_receive → sale), and rollback atomicity for BOTH the failed confirmation (POS-vanished garment) and the rejected settlement (confirm-twice guard). Next phase: Phase 5 (Returns & Refunds) per docs/11.
 
 ---
 
