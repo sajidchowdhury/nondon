@@ -3,13 +3,16 @@
 namespace App\Modules\DamagedStock\Services;
 
 use App\Modules\Audit\Events\AuditableEvent;
+use App\Modules\DamagedStock\Events\DamageDispositionDecided;
 use App\Modules\DamagedStock\Events\DamageReported;
 use App\Modules\DamagedStock\Models\DamageReport;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Inventory\Services\InventoryMovementService;
+use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\FiscalYear;
+use App\Modules\Organization\Models\StockLocation;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -67,13 +70,73 @@ use Illuminate\Validation\ValidationException;
  *   - routeToMain:   damage.verify (the same signed hand-off authority —
  *     routing is the verification's continuation), own-branch scope.
  *
- * Lock discipline (ADR-020 + the Phase 4 extension): garment rows are locked
- * SELECT ... FOR UPDATE inside the caller's transaction and re-validated
- * AFTER the lock; the damage_reports row is locked the same way for
- * verify/route (the double-verify / double-route serialization point — single
- * row, no ordering concern). Mutation happens ONLY through
- * InventoryMovementService (reportDamage) or plain document-row updates
- * (verify/route — fact records, no garment state involved).
+ * Session 5.3 delivers WF-12 steps 4-6 (docs/19 §Session 5.3):
+ *
+ *   4. startInspection() — Main Branch records CUSTODY: the `inspection_start`
+ *      movement (`damaged → under_inspection`, `to_branch = Main Branch` —
+ *      the reporter branch's responsibility ends here) and the report flips
+ *      `verified → inspected`. The inspector IS the custody taker: the action
+ *      is admin-only (damage.disposition — the disposition workflow's custody
+ *      step) with the Main-Branch context asserted (defense in depth — no
+ *      other role holds the token today, but the context guard makes the
+ *      custody rule structural, not accidental). Audit `damage.inspect`.
+ *
+ *   5. decideDisposition() — the ADMIN DISPOSITION MACHINE, ONE transaction
+ *      per outcome (report row locked → state guards re-verified → garment
+ *      row locked → movement through InventoryMovementService → report
+ *      stamped → audit):
+ *        - repair            → `inspection_complete` movement → `available`
+ *                              (custody REQUIRED — governance: under_inspection
+ *                              only); report status = disposed (lifecycle
+ *                              complete); the garment re-enters sellable
+ *                              stock at Main Branch.
+ *        - return_to_supplier→ `return_to_supplier` movement →
+ *                              `returned_to_supplier`; the supplier-return
+ *                              FACT on the report (disposition_notes =
+ *                              supplier + reference — §3.7 decision 9, docs/20
+ *                              §4.4 crux D: the row IS the supplier-return
+ *                              record); report status UNCHANGED — the
+ *                              rejection loop (step 6) keeps the row open.
+ *        - clearance         → `clearance_mark` movement → `clearance`;
+ *                              `is_clearance = true` written INSIDE
+ *                              InventoryMovementService (the guard allow-list
+ *                              constraint — GarmentWriterGuardTest green with
+ *                              NO allow-list change); the garment re-enters
+ *                              the sellable pool as clearance stock
+ *                              (canBeSold() true — POS sells clearance);
+ *                              report status UNCHANGED.
+ *        - keep_damaged      → NO movement (the garment stays `damaged`);
+ *                              the damaged-stock holding location designation
+ *                              is part of the SAME AUDIT STORY (ADR-020: no
+ *                              garment write without a movement, so the
+ *                              designation lives in the `damage.disposition`
+ *                              audit payload — holding_location_id); report
+ *                              status = disposed.
+ *        - dispose           → `disposal` movement → `disposed` (TERMINAL —
+ *                              the garment can never re-enter any workflow);
+ *                              report status = disposed.
+ *      Every outcome: disposition_by/disposition_at stamped, disposition_notes
+ *      persisted, audit `damage.disposition` with the full decision payload;
+ *      `DamageDispositionDecided` ONLY after commit. Idempotency: deciding a
+ *      decided report is rejected (state guard) — the supplier-rejection path
+ *      is the ONLY re-decision (step 6).
+ *
+ *   6. recordSupplierRejection() — the supplier REJECTED the returned
+ *      garment: valid ONLY on disposition = return_to_supplier reports; sets
+ *      disposition = rejected_by_supplier with the reason; the garment
+ *      (`returned_to_supplier`) re-enters the blocked damaged-stock holding
+ *      state via the Session 5.3 WIDENING of `damage_report`
+ *      (`returned_to_supplier → damaged`) with `to_location_id` = the
+ *      branch's damaged-stock holding location (deliverable 3); audit
+ *      `damage.rejection`. The SAME report row is re-dispositionable (a
+ *      fresh admin decision — the loop closes; no new report row, no new
+ *      DMG number).
+ *
+ * Lock discipline (ADR-020 + the Session 5.3 extension): document row FIRST,
+ * garment row SECOND (the CourierSettlementService global ordering — the
+ * 5.4 return engine locks the same way); both re-validated AFTER the lock.
+ * Garment mutation happens ONLY through InventoryMovementService::record()
+ * (dispositions/rejection) or plain document-row updates (fact records).
  */
 class DamageService
 {
@@ -88,6 +151,33 @@ class DamageService
     public const REPORTABLE_STATUSES = [
         Garment::STATUS_AVAILABLE,
         Garment::STATUS_CLEARANCE,
+    ];
+
+    /**
+     * The statuses the supplier-rejection loop (recordSupplierRejection,
+     * WF-12 step 6 — Session 5.3) starts from. Together with
+     * REPORTABLE_STATUSES this forms the Session 5.3 union contract with
+     * ALLOWED_FROM_STATUSES[TYPE_DAMAGE_REPORT] (pinned by the drift guard
+     * in DamageReportTest: the map entry is EXACTLY the union of these two
+     * constants — reportDamage owns the first list, the rejection loop owns
+     * the second).
+     */
+    public const SUPPLIER_REJECTION_STATUSES = [
+        Garment::STATUS_RETURNED_TO_SUPPLIER,
+    ];
+
+    /**
+     * The five dispositions an admin may decide on an open report (WF-12
+     * step 5 — Session 5.3). send_to_main is the ROUTING fact (routeToMain,
+     * step 3); rejected_by_supplier is reached ONLY through
+     * recordSupplierRejection (step 6) — neither is a direct decision.
+     */
+    public const DECIDABLE_DISPOSITIONS = [
+        DamageReport::DISPOSITION_REPAIR,
+        DamageReport::DISPOSITION_RETURN_TO_SUPPLIER,
+        DamageReport::DISPOSITION_CLEARANCE,
+        DamageReport::DISPOSITION_KEEP_DAMAGED,
+        DamageReport::DISPOSITION_DISPOSE,
     ];
 
     public function __construct(
@@ -439,5 +529,622 @@ class DamageService
 
             return $locked;
         });
+    }
+
+    /**
+     * WF-12 step 4 — Main Branch records CUSTODY of the routed garment
+     * (Session 5.3, docs/19 §Session 5.3 deliverable 2).
+     *
+     * ONE transaction: lock the report row → re-verify the custody
+     * preconditions AFTER the lock (the report must be VERIFIED — the signed
+     * hand-off — and ROUTED, disposition = send_to_main; custody without the
+     * branch's submission is refused) → lock the garment row → record the
+     * `inspection_start` movement (`damaged → under_inspection`,
+     * `to_branch = Main Branch`, `to_location_id` = Main Branch's inspection
+     * area — the reporter branch's responsibility ends here) → flip the
+     * report `verified → inspected` → audit `damage.inspect` inside the
+     * transaction.
+     *
+     * The inspector IS the custody taker. Authorization is the
+     * damage.disposition token (admin ONLY — inspection is the disposition
+     * workflow's custody step; supervisors/online roles have no token and
+     * are refused with the policy's 403) PLUS the Main-Branch-only context
+     * assertion: a token holder whose assigned context is neither the
+     * main_branch_admin role nor the Main Branch itself is refused — the
+     * custody rule is structural, not accidental (defense in depth; no
+     * non-admin role holds the token today, but roles are data and can
+     * drift).
+     *
+     * @throws AuthorizationException when $inspector lacks damage.disposition
+     *                                (the policy's inspect ability) or is not
+     *                                Main-Branch custody
+     * @throws ValidationException when the report is not verified, not
+     *                             routed, or already inspected (names the
+     *                             state; ZERO rows written), or the garment
+     *                             is not `damaged` under the lock (drift —
+     *                             the movement governance rejects with the
+     *                             whole transaction rolled back)
+     */
+    public function startInspection(DamageReport $report, User $inspector): DamageReport
+    {
+        // ── Authorization ─────────────────────────────────────────────────
+        // Policy: damage.disposition (admin only) via the inspect ability —
+        // the disposition workflow's custody step.
+        if (! $inspector->can('inspect', $report)) {
+            throw new AuthorizationException(__('You do not have permission to inspect damage reports.'));
+        }
+
+        // Main-Branch-only context: the inspector IS the custody taker. The
+        // main_branch_admin role IS Main-Branch authority (all-branch
+        // admin); a hypothetical non-admin token holder assigned to a
+        // non-Main branch is refused — the custody rule holds even if the
+        // permission matrix ever drifts.
+        $mainBranch = Branch::where('type', 'main')->first();
+
+        if (! $mainBranch) {
+            throw ValidationException::withMessages([
+                'main_branch' => __('No Main Branch exists — damage-report custody cannot be recorded.'),
+            ]);
+        }
+
+        $isMainBranchContext = $inspector->hasRole('main_branch_admin')
+            || (int) $inspector->assigned_branch_id === (int) $mainBranch->id;
+
+        if (! $isMainBranchContext) {
+            throw new AuthorizationException(__('Damage-report inspection happens at Main Branch only — you are not Main Branch custody.'));
+        }
+
+        return DB::transaction(function () use ($report, $inspector, $mainBranch) {
+            // 1. Lock the report row — the double-inspect serialization point.
+            $locked = DamageReport::whereKey($report->id)->lockForUpdate()->first();
+
+            if (! $locked) {
+                throw ValidationException::withMessages([
+                    'report' => __('Damage report :number no longer exists.', ['number' => $report->report_number]),
+                ]);
+            }
+
+            // 2. Re-verify the custody preconditions AFTER the lock: the
+            //    signed hand-off chain must be complete — VERIFIED (the
+            //    branch supervisor's verification) and ROUTED
+            //    (disposition = send_to_main). Custody of an unverified or
+            //    unrouted report is refused with the state named.
+            if ($locked->status !== DamageReport::STATUS_VERIFIED) {
+                throw ValidationException::withMessages([
+                    'status' => __('Only a verified damage report can be taken into Main Branch custody (report :number is :status).', [
+                        'number' => $locked->report_number,
+                        'status' => $locked->status,
+                    ]),
+                ]);
+            }
+
+            if ($locked->disposition !== DamageReport::DISPOSITION_SEND_TO_MAIN) {
+                throw ValidationException::withMessages([
+                    'disposition' => __('Only a report routed to Main Branch (send_to_main) can be taken into custody (report :number is :disposition) — routing is the branch\'s submission that precedes custody.', [
+                        'number' => $locked->report_number,
+                        'disposition' => $locked->disposition,
+                    ]),
+                ]);
+            }
+
+            // 3. Lock the garment row (document row FIRST, garment row
+            //    SECOND — the global ordering; the movement mutates it).
+            $garment = Garment::whereKey($locked->garment_id)->lockForUpdate()->first();
+
+            if (! $garment) {
+                throw ValidationException::withMessages([
+                    'garment' => __('Garment :id referenced by this report no longer exists.', ['id' => $locked->garment_id]),
+                ]);
+            }
+
+            // 4. The custody movement — damaged → under_inspection at Main
+            //    Branch, seated in Main's inspection area. The movement map
+            //    re-enforces `damaged` as the only legal from-status
+            //    authoritatively (drift between report state and garment
+            //    state rolls the whole transaction back with ZERO rows).
+            $movement = $this->inventoryMovementService->record($garment, InventoryMovement::TYPE_INSPECTION_START, [
+                'to_branch_id' => $mainBranch->id,
+                'to_location_id' => $this->resolveInspectionArea($mainBranch)->id,
+                'reference_type' => 'damage_report',
+                'reference_id' => $locked->id,
+                'performed_by' => $inspector->id,
+                'notes' => 'Main Branch custody for '.$locked->report_number,
+            ]);
+
+            // 5. The report lifecycle: verified → inspected.
+            $locked->update([
+                'status' => DamageReport::STATUS_INSPECTED,
+            ]);
+
+            // 6. Audit inside the transaction (atomic with the business
+            //    write — a rolled-back custody leaves no audit row).
+            event(new AuditableEvent('damage.inspect', [
+                'category' => 'damaged_stock',
+                'reference_type' => 'damage_report',
+                'reference_id' => $locked->id,
+                'previous_values' => [
+                    'status' => DamageReport::STATUS_VERIFIED,
+                    'garment_status' => $movement->from_status,
+                    'branch_id' => $movement->from_branch_id,
+                ],
+                'new_values' => [
+                    'status' => DamageReport::STATUS_INSPECTED,
+                    'garment_status' => $movement->to_status,
+                    'to_branch_id' => $movement->to_branch_id,
+                    'to_location_id' => $movement->to_location_id,
+                    'movement_id' => $movement->id,
+                    'inspected_by' => $inspector->id,
+                ],
+                'reason' => null,
+                'user_id' => $inspector->id,
+                'branch_id' => $mainBranch->id,
+            ]));
+
+            return $locked;
+        });
+    }
+
+    /**
+     * WF-12 step 5 — the ADMIN DISPOSITION MACHINE (Session 5.3, docs/19
+     * §Session 5.3 deliverable 2). ONE transaction per outcome:
+     *
+     *   report row locked → state guards re-verified AFTER the lock →
+     *   garment row locked → the outcome's governed movement recorded
+     *   through InventoryMovementService (the single sanctioned write path)
+     *   → the report stamped (disposition/disposition_by/disposition_at/
+     *   disposition_notes, lifecycle status per outcome) → audit
+     *   `damage.disposition` inside the transaction.
+     *
+     * Outcomes (the movement map is the authoritative transition rule — a
+     * decision whose movement is illegal for the garment's committed status
+     * rolls the WHOLE decision back with zero rows):
+     *
+     *   repair             → inspection_complete (custody REQUIRED:
+     *                        under_inspection → available); report status =
+     *                        disposed (lifecycle complete).
+     *   return_to_supplier → return_to_supplier (damaged|under_inspection →
+     *                        returned_to_supplier); the supplier-return FACT
+     *                        in disposition_notes (supplier + reference —
+     *                        REQUIRED, §3.7 decision 9); report status
+     *                        UNCHANGED (the rejection loop keeps the row
+     *                        open).
+     *   clearance          → clearance_mark (damaged|under_inspection →
+     *                        clearance); `is_clearance = true` written INSIDE
+     *                        InventoryMovementService (the guard allow-list
+     *                        constraint); report status UNCHANGED.
+     *   keep_damaged       → NO movement (the garment stays `damaged`); the
+     *                        damaged-stock holding location designation is
+     *                        part of the SAME AUDIT STORY (ADR-020 — no
+     *                        garment write without a movement; the
+     *                        designation lives in the audit payload);
+     *                        report status = disposed.
+     *   dispose            → disposal (damaged|under_inspection → disposed,
+     *                        TERMINAL); report status = disposed.
+     *
+     * Idempotency (state guard): a report with a decided disposition cannot
+     * be re-decided — EXCEPT disposition = rejected_by_supplier (the
+     * supplier-rejection loop's re-decision, WF-12 step 6). `DamageDispositionDecided`
+     * fires ONLY after commit (ADR-021).
+     *
+     * @param  DamageReport  $report  The open report (verified or inspected;
+     *                                authoritative state re-read under the row
+     *                                lock).
+     * @param  User  $admin  The deciding admin (damage.disposition — admin
+     *                       ONLY via DamageReportPolicy::dispose).
+     * @param  string  $disposition  One of DECIDABLE_DISPOSITIONS.
+     * @param  string|null  $notes  The decision notes. REQUIRED (non-empty)
+     *                              for return_to_supplier — the notes ARE the
+     *                              supplier-return fact (supplier + reference).
+     *
+     * @throws AuthorizationException when $admin lacks damage.disposition
+     * @throws ValidationException on an unknown disposition, a missing
+     *                             supplier-return fact, a report whose state
+     *                             cannot receive a decision (pending /
+     *                             already decided / disposed — each named),
+     *                             or a movement-illegal garment status
+     *                             (all with ZERO rows written)
+     */
+    public function decideDisposition(DamageReport $report, User $admin, string $disposition, ?string $notes = null): DamageReport
+    {
+        // ── Authorization (policy — damage.disposition, admin ONLY) ───────
+        if (! $admin->can('dispose', $report)) {
+            throw new AuthorizationException(__('You do not have permission to decide damage dispositions.'));
+        }
+
+        $disposition = trim($disposition);
+
+        if (! in_array($disposition, self::DECIDABLE_DISPOSITIONS, true)) {
+            throw ValidationException::withMessages([
+                'disposition' => __('Unknown disposition ":disposition". Decidable outcomes: :outcomes.', [
+                    'disposition' => $disposition,
+                    'outcomes' => implode(', ', self::DECIDABLE_DISPOSITIONS),
+                ]),
+            ]);
+        }
+
+        // The supplier-return FACT (§3.7 decision 9 — docs/20 §4.4 crux D):
+        // the report row IS the supplier-return record, so a
+        // return_to_supplier decision without the supplier + reference notes
+        // would record nothing. Refused before any lock is taken.
+        if ($disposition === DamageReport::DISPOSITION_RETURN_TO_SUPPLIER && trim((string) $notes) === '') {
+            throw ValidationException::withMessages([
+                'disposition_notes' => __('A return_to_supplier decision requires notes naming the supplier and reference — the report row is the supplier-return record.'),
+            ]);
+        }
+
+        $decidedAt = now();
+
+        [$locked, $movement, $holdingLocationId] = DB::transaction(function () use ($report, $admin, $disposition, $notes, $decidedAt) {
+            // 1. Lock the report row — the double-decide serialization point.
+            $locked = DamageReport::whereKey($report->id)->lockForUpdate()->first();
+
+            if (! $locked) {
+                throw ValidationException::withMessages([
+                    'report' => __('Damage report :number no longer exists.', ['number' => $report->report_number]),
+                ]);
+            }
+
+            // 2. State guards AFTER the lock.
+            //
+            //    Lifecycle: verification is the prerequisite for ANY
+            //    decision (the signed hand-off), so only verified/inspected
+            //    reports are decidable. `disposed` = lifecycle complete.
+            if (! in_array($locked->status, [DamageReport::STATUS_VERIFIED, DamageReport::STATUS_INSPECTED], true)) {
+                throw ValidationException::withMessages([
+                    'status' => __('Only a verified or inspected damage report can receive a disposition (report :number is :status).', [
+                        'number' => $locked->report_number,
+                        'status' => $locked->status,
+                    ]),
+                ]);
+            }
+
+            //    Idempotency: a decided disposition is final — the ONLY
+            //    re-decision path is the supplier-rejection loop
+            //    (disposition = rejected_by_supplier, WF-12 step 6).
+            $undecided = in_array($locked->disposition, [
+                DamageReport::DISPOSITION_PENDING,
+                DamageReport::DISPOSITION_SEND_TO_MAIN,
+            ], true);
+            $reOpenedByRejection = $locked->disposition === DamageReport::DISPOSITION_REJECTED_BY_SUPPLIER;
+
+            if (! $undecided && ! $reOpenedByRejection) {
+                throw ValidationException::withMessages([
+                    'disposition' => __('Damage report :number already has a decided disposition (:disposition) — a decided report cannot be re-decided; the supplier-rejection path is the only re-decision.', [
+                        'number' => $locked->report_number,
+                        'disposition' => $locked->disposition,
+                    ]),
+                ]);
+            }
+
+            $previousStatus = $locked->status;
+            $previousDisposition = $locked->disposition;
+
+            // 3. Lock the garment row (document row FIRST, garment row
+            //    SECOND — the global ordering).
+            $garment = Garment::whereKey($locked->garment_id)->lockForUpdate()->first();
+
+            if (! $garment) {
+                throw ValidationException::withMessages([
+                    'garment' => __('Garment :id referenced by this report no longer exists.', ['id' => $locked->garment_id]),
+                ]);
+            }
+
+            // 4. The outcome's governed movement (or none, for keep_damaged).
+            $movement = null;
+            $holdingLocationId = null;
+
+            switch ($disposition) {
+                case DamageReport::DISPOSITION_REPAIR:
+                    // REPAIR requires Main-Branch custody — the movement
+                    // governance (under_inspection ONLY) re-enforces it
+                    // authoritatively; a repair decision on a garment still
+                    // `damaged` (custody not taken) rolls back with ZERO
+                    // rows.
+                    $movement = $this->inventoryMovementService->record($garment, InventoryMovement::TYPE_INSPECTION_COMPLETE, [
+                        'reference_type' => 'damage_report',
+                        'reference_id' => $locked->id,
+                        'performed_by' => $admin->id,
+                        'notes' => 'Disposition repair — '.$locked->report_number,
+                    ]);
+                    $newStatus = DamageReport::STATUS_DISPOSED;
+                    break;
+
+                case DamageReport::DISPOSITION_RETURN_TO_SUPPLIER:
+                    $movement = $this->inventoryMovementService->record($garment, InventoryMovement::TYPE_RETURN_TO_SUPPLIER, [
+                        'reference_type' => 'damage_report',
+                        'reference_id' => $locked->id,
+                        'performed_by' => $admin->id,
+                        'notes' => 'Disposition return_to_supplier — '.$locked->report_number,
+                    ]);
+                    // The rejection loop (step 6) keeps this row OPEN —
+                    // status unchanged by design.
+                    $newStatus = $previousStatus;
+                    break;
+
+                case DamageReport::DISPOSITION_CLEARANCE:
+                    // is_clearance = true is written INSIDE
+                    // InventoryMovementService as the clearance_mark
+                    // movement's context-driven field — this call performs
+                    // NO garment write of its own (the guard allow-list
+                    // constraint; GarmentWriterGuardTest green with NO
+                    // allow-list change).
+                    $movement = $this->inventoryMovementService->record($garment, InventoryMovement::TYPE_CLEARANCE_MARK, [
+                        'reference_type' => 'damage_report',
+                        'reference_id' => $locked->id,
+                        'performed_by' => $admin->id,
+                        'notes' => 'Disposition clearance — '.$locked->report_number,
+                    ]);
+                    $newStatus = $previousStatus;
+                    break;
+
+                case DamageReport::DISPOSITION_KEEP_DAMAGED:
+                    // NO movement — the garment stays `damaged` exactly as
+                    // the damage report left it (ADR-020: no garment write
+                    // without a movement). The damaged-stock holding
+                    // location designation is part of the same AUDIT story:
+                    // it lands in this decision's audit payload
+                    // (holding_location_id), never as a silent garment
+                    // write.
+                    $holdingLocationId = $this->resolveDamagedHoldingLocation($garment)?->id;
+                    $newStatus = DamageReport::STATUS_DISPOSED;
+                    break;
+
+                case DamageReport::DISPOSITION_DISPOSE:
+                    // TERMINAL: `disposed` appears in NO movement from-status
+                    // list — the garment can never re-enter any workflow.
+                    $movement = $this->inventoryMovementService->record($garment, InventoryMovement::TYPE_DISPOSAL, [
+                        'reference_type' => 'damage_report',
+                        'reference_id' => $locked->id,
+                        'performed_by' => $admin->id,
+                        'notes' => 'Disposition dispose — '.$locked->report_number,
+                    ]);
+                    $newStatus = DamageReport::STATUS_DISPOSED;
+                    break;
+
+                default:
+                    // Unreachable (validated above) — kept total for the
+                    // switch's sake.
+                    throw ValidationException::withMessages([
+                        'disposition' => __('Unknown disposition ":disposition".', ['disposition' => $disposition]),
+                    ]);
+            }
+
+            // 5. Stamp the decision on the report row.
+            $locked->update([
+                'disposition' => $disposition,
+                'disposition_by' => $admin->id,
+                'disposition_at' => $decidedAt,
+                'disposition_notes' => $notes,
+                'status' => $newStatus,
+            ]);
+
+            // 6. Audit INSIDE the transaction — the full decision payload
+            //    (the movement trail, the holding designation, the actor).
+            event(new AuditableEvent('damage.disposition', [
+                'category' => 'damaged_stock',
+                'reference_type' => 'damage_report',
+                'reference_id' => $locked->id,
+                'previous_values' => [
+                    'status' => $previousStatus,
+                    'disposition' => $previousDisposition,
+                    'garment_status' => $movement?->from_status ?? $garment->current_status,
+                ],
+                'new_values' => [
+                    'status' => $newStatus,
+                    'disposition' => $disposition,
+                    'garment_status' => $movement?->to_status ?? $garment->current_status,
+                    'garment_id' => $garment->id,
+                    'movement_id' => $movement?->id,
+                    'holding_location_id' => $holdingLocationId,
+                    'disposition_by' => $admin->id,
+                ],
+                'reason' => $notes,
+                'user_id' => $admin->id,
+                'branch_id' => $locked->branch_id,
+            ]));
+
+            return [$locked, $movement, $holdingLocationId];
+        });
+
+        // ── ADR-021: the domain event fires ONLY after commit — a
+        //    rolled-back decision dispatches nothing.
+        event(new DamageDispositionDecided(
+            reportId: $locked->id,
+            disposition: $disposition,
+            decidedBy: $admin->id,
+        ));
+
+        return $locked->fresh();
+    }
+
+    /**
+     * WF-12 step 6 — the supplier REJECTED the returned garment (Session
+     * 5.3, docs/19 §Session 5.3 deliverable 2). The loop closes ON THE SAME
+     * report row: no new report, no new DMG number.
+     *
+     * ONE transaction: lock the report row → re-verify (disposition MUST be
+     * return_to_supplier — a rejection of anything else is refused) → lock
+     * the garment row → the Session 5.3 WIDENED `damage_report` movement
+     * (`returned_to_supplier → damaged`) into the branch's damaged-stock
+     * holding location (the movement's `to_location_id` — deliverable 3) →
+     * the report stamped disposition = rejected_by_supplier with the reason
+     * → audit `damage.rejection` inside the transaction.
+     *
+     * After this, the report is RE-DISPOSITIONABLE: a fresh admin decision
+     * on the same row (decideDisposition accepts rejected_by_supplier as
+     * the only re-decision entry). The first decision's audit history is
+     * retained (append-only — nothing is ever rewritten).
+     *
+     * @throws AuthorizationException when $admin lacks damage.disposition
+     * @throws ValidationException when the reason is empty, the report's
+     *                             disposition is not return_to_supplier
+     *                             (named), or the garment is not
+     *                             `returned_to_supplier` under the lock
+     *                             (drift — zero rows written)
+     */
+    public function recordSupplierRejection(DamageReport $report, User $admin, string $reason): DamageReport
+    {
+        // ── Authorization (policy — damage.disposition, admin ONLY) ───────
+        if (! $admin->can('dispose', $report)) {
+            throw new AuthorizationException(__('You do not have permission to record supplier rejections.'));
+        }
+
+        if (trim($reason) === '') {
+            throw ValidationException::withMessages([
+                'reason' => __('A supplier rejection reason is required.'),
+            ]);
+        }
+
+        [$locked, $movement] = DB::transaction(function () use ($report, $admin, $reason) {
+            // 1. Lock the report row — the rejection serialization point.
+            $locked = DamageReport::whereKey($report->id)->lockForUpdate()->first();
+
+            if (! $locked) {
+                throw ValidationException::withMessages([
+                    'report' => __('Damage report :number no longer exists.', ['number' => $report->report_number]),
+                ]);
+            }
+
+            // 2. WF-12 step 6 is ONLY valid on supplier-return reports.
+            if ($locked->disposition !== DamageReport::DISPOSITION_RETURN_TO_SUPPLIER) {
+                throw ValidationException::withMessages([
+                    'disposition' => __('Only a return_to_supplier disposition can be rejected by the supplier (report :number is :disposition).', [
+                        'number' => $locked->report_number,
+                        'disposition' => $locked->disposition,
+                    ]),
+                ]);
+            }
+
+            // 3. Lock the garment row (document row FIRST, garment row
+            //    SECOND).
+            $garment = Garment::whereKey($locked->garment_id)->lockForUpdate()->first();
+
+            if (! $garment) {
+                throw ValidationException::withMessages([
+                    'garment' => __('Garment :id referenced by this report no longer exists.', ['id' => $locked->garment_id]),
+                ]);
+            }
+
+            // 4. THE WIDENED damage_report movement — returned_to_supplier →
+            //    damaged, into the damaged-stock holding location. The
+            //    movement map (the union contract) re-enforces the
+            //    from-status authoritatively; a garment that already left
+            //    the supplier-return state rolls the whole rejection back
+            //    with ZERO rows.
+            $holdingLocation = $this->resolveDamagedHoldingLocation($garment);
+
+            $movement = $this->inventoryMovementService->record($garment, InventoryMovement::TYPE_DAMAGE_REPORT, [
+                'reference_type' => 'damage_report',
+                'reference_id' => $locked->id,
+                'to_location_id' => $holdingLocation?->id,
+                'performed_by' => $admin->id,
+                'notes' => 'Supplier rejection — '.$locked->report_number.': '.$reason,
+            ]);
+
+            // 5. The re-disposition fact — the SAME row flips to
+            //    rejected_by_supplier (the loop's re-decision entry). The
+            //    report stays lifecycle-open (status unchanged).
+            $locked->update([
+                'disposition' => DamageReport::DISPOSITION_REJECTED_BY_SUPPLIER,
+                'disposition_by' => $admin->id,
+                'disposition_at' => now(),
+                'disposition_notes' => $reason,
+            ]);
+
+            // 6. Audit inside the transaction.
+            event(new AuditableEvent('damage.rejection', [
+                'category' => 'damaged_stock',
+                'reference_type' => 'damage_report',
+                'reference_id' => $locked->id,
+                'previous_values' => [
+                    'disposition' => DamageReport::DISPOSITION_RETURN_TO_SUPPLIER,
+                    'garment_status' => $movement->from_status,
+                ],
+                'new_values' => [
+                    'disposition' => DamageReport::DISPOSITION_REJECTED_BY_SUPPLIER,
+                    'garment_status' => $movement->to_status,
+                    'to_location_id' => $movement->to_location_id,
+                    'movement_id' => $movement->id,
+                    'rejection_reason' => $reason,
+                    'rejected_by' => $admin->id,
+                ],
+                'reason' => $reason,
+                'user_id' => $admin->id,
+                'branch_id' => $locked->branch_id,
+            ]));
+
+            return [$locked, $movement];
+        });
+
+        // ── ADR-021: after commit — the rejection IS a re-decision fact
+        //    (the event's payload contract covers rejected_by_supplier,
+        //    Session 5.1).
+        event(new DamageDispositionDecided(
+            reportId: $locked->id,
+            disposition: DamageReport::DISPOSITION_REJECTED_BY_SUPPLIER,
+            decidedBy: $admin->id,
+        ));
+
+        return $locked->fresh();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Location resolution (Session 5.3 deliverable 3 — no new location types)
+    |--------------------------------------------------------------------------
+    |
+    | The `damaged` and `inspection` location TYPES exist since Phase 1
+    | (StockLocation::TYPES). The disposition flow ASSIGNS the locations:
+    | BranchSeeder provisions a damaged holding location per stock-holding
+    | branch and Main Branch's inspection area; the resolvers below
+    | firstOrCreate the row on first use — the seeder convention, idempotent
+    | — so databases provisioned before Session 5.3 are covered on the fly
+    | (long-lived correctness: the flow never fails for want of a location
+    | row, and never invents a new type).
+    |
+    */
+
+    /**
+     * The damaged-stock holding location at the garment's current branch —
+     * the `to_location_id` of the supplier-rejection re-entry movement and
+     * the keep_damaged audit designation. firstOrCreate (idempotent; the
+     * BranchSeeder provisioning is the normal path — this is the
+     * robustness net for pre-5.3 databases).
+     */
+    protected function resolveDamagedHoldingLocation(Garment $garment): ?StockLocation
+    {
+        $branchId = $garment->current_branch_id;
+
+        if (! $branchId) {
+            return null;
+        }
+
+        $branch = Branch::find($branchId);
+
+        return StockLocation::firstOrCreate(
+            ['branch_id' => $branchId, 'code' => 'DAMAGED'],
+            [
+                'name' => ($branch?->name ?? 'Branch').' - Damaged Stock',
+                'type' => 'damaged',
+                'is_active' => true,
+            ],
+        );
+    }
+
+    /**
+     * Main Branch's inspection area — the `to_location_id` of the custody
+     * movement (startInspection). firstOrCreate (idempotent; BranchSeeder
+     * provisions it for the main branch — this is the robustness net).
+     */
+    protected function resolveInspectionArea(Branch $mainBranch): StockLocation
+    {
+        return StockLocation::firstOrCreate(
+            ['branch_id' => $mainBranch->id, 'code' => 'INSPECTION'],
+            [
+                'name' => $mainBranch->name.' - Inspection Area',
+                'type' => 'inspection',
+                'is_active' => true,
+            ],
+        );
     }
 }

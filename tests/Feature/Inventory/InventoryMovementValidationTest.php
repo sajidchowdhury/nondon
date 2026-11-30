@@ -13,7 +13,12 @@
 | These tests pin the ALLOWED_FROM_STATUSES map for every movement type
 | governed by an implemented workflow (goods receipt, sale, reservation,
 | release, dispatch, receive, missing report, damage report — the latter
-| widened to [available, clearance] in Phase 5 Session 5.2) and verify:
+| widened to [available, clearance] in Phase 5 Session 5.2 and to include
+| returned_to_supplier in Session 5.3 (the supplier-rejection loop's
+| re-entry, written ONLY by DamageService::recordSupplierRejection);
+| inspection_start/inspection_complete/return_to_supplier/clearance_mark/
+| disposal joined the map in Session 5.3 — their transition coverage lives
+| in tests/Feature/Damage/DispositionTest.php) and verify:
 |   1. Illegal transitions are rejected BEFORE anything is written —
 |      no movement row, no garment change, no projection change, no audit.
 |   2. The legal real-workflow paths still pass (positive controls).
@@ -79,7 +84,15 @@ describe('illegal transitions are rejected before any write', function () {
         'damage report on a missing garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_MISSING],
         'damage report on a frozen garment (stock count holds it)' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_FROZEN],
         'damage report on a disposed garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_DISPOSED],
-        'damage report on a returned_to_supplier garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_RETURNED_TO_SUPPLIER],
+        // NOTE (Session 5.3): 'damage report on a returned_to_supplier
+        // garment' was REMOVED from this illegal list — the governance was
+        // widened to include returned_to_supplier for the supplier-rejection
+        // loop (docs/19 §Session 5.3 deliverable 2); the transition's ONLY
+        // sanctioned writer is DamageService::recordSupplierRejection, and
+        // its transition tests live in DispositionTest.php. reportDamage
+        // itself still rejects a returned_to_supplier garment (its
+        // REPORTABLE_STATUSES are unchanged) — that rejection is pinned in
+        // DamageReportTest.php.
         'damage report on an already damaged garment (the double report)' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_DAMAGED],
     ];
 

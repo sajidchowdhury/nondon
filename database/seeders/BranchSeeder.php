@@ -89,6 +89,40 @@ class BranchSeeder extends Seeder
                     'is_active' => true,
                 ]
             );
+
+            // Damaged-stock holding location (Session 5.3 — docs/19 §Session
+            // 5.3 deliverable 3): every stock-holding branch gets one, so the
+            // disposition flow's to_location_id assignments (supplier
+            // rejection re-entry, keep_damaged audit designation) always have
+            // their target. The 'damaged' TYPE exists since Phase 1 — no new
+            // location types (DamageService::resolveDamagedHoldingLocation is
+            // the firstOrCreate robustness net for the online channel and for
+            // databases provisioned before this seeder change).
+            if (! $branch->is_online_channel) {
+                StockLocation::firstOrCreate(
+                    ['branch_id' => $branch->id, 'code' => 'DAMAGED'],
+                    [
+                        'name' => $branch->name.' - Damaged Stock',
+                        'type' => 'damaged',
+                        'is_active' => true,
+                    ]
+                );
+            }
+
+            // Main Branch inspection area (Session 5.3): custody confirmation
+            // (the inspection_start movement) seats the garment here when Main
+            // Branch takes custody of a routed damage report. Type registered
+            // since Phase 1; only Main inspects.
+            if ($branch->type === 'main') {
+                StockLocation::firstOrCreate(
+                    ['branch_id' => $branch->id, 'code' => 'INSPECTION'],
+                    [
+                        'name' => $branch->name.' - Inspection Area',
+                        'type' => 'inspection',
+                        'is_active' => true,
+                    ]
+                );
+            }
         }
 
         // The online channel's cash account (Session 4.8 — the WF-16

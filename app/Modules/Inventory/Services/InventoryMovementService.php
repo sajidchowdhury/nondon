@@ -21,13 +21,12 @@ class InventoryMovementService
      * For each movement type governed by an IMPLEMENTED workflow, this maps
      * the garment from-statuses the movement may legally start from. A
      * movement whose type is absent from the map is NOT yet governed by any
-     * implemented workflow (inspection, stock counts, clearance marking,
-     * disposal, returns, adjustments — Phases 5–8) and stays unrestricted
-     * until its owning phase defines its rules.
+     * implemented workflow (stock counts, adjustments — Phases 7–8) and
+     * stays unrestricted until its owning phase defines its rules.
      *
      * Sources: every caller in app/ (ReceivingService, SaleService,
-     * TransferService) + the garment status machine in doc 03 §3.5 / doc 04
-     * WF-3/WF-6/WF-7.
+     * TransferService, DamageService) + the garment status machine in
+     * doc 03 §3.5 / doc 04 WF-3/WF-6/WF-7/WF-12.
      */
     protected const ALLOWED_FROM_STATUSES = [
         // Garments are created 'available' by GarmentIdentityService; the
@@ -59,7 +58,68 @@ class InventoryMovementService
         // composition (Session 5.4: return_from_customer restores, then the
         // damage report blocks again — two governed movements, never one
         // custom transition).
-        InventoryMovement::TYPE_DAMAGE_REPORT => [Garment::STATUS_AVAILABLE, Garment::STATUS_CLEARANCE],
+        //
+        // Session 5.3 widening (docs/19 §Session 5.3 deliverable 2 — the
+        // supplier-rejection loop is this session's workflow): a garment
+        // already `returned_to_supplier` that the supplier REJECTS re-enters
+        // the blocked damaged-stock holding state through DamageService::
+        // recordSupplierRejection() — the ONLY writer of this transition
+        // (reportDamage still starts from REPORTABLE_STATUSES alone:
+        // available|clearance; a fresh report on a supplier-returned garment
+        // is not the rejection loop's business). The map is the union of the
+        // two entry paths; the union contract is pinned by the drift guard
+        // in tests/Feature/Damage/DamageReportTest.php.
+        InventoryMovement::TYPE_DAMAGE_REPORT => [
+            Garment::STATUS_AVAILABLE,
+            Garment::STATUS_CLEARANCE,
+            Garment::STATUS_RETURNED_TO_SUPPLIER,
+        ],
+
+        // WF-12 step 4 (Phase 5, Session 5.3): Main-Branch custody
+        // confirmation — `damaged → under_inspection`, `to_branch = Main
+        // Branch` (DamageService::startInspection; the reporter branch's
+        // responsibility ends here). A garment can only be taken into
+        // custody from `damaged` — anything else never travelled the
+        // damage-report path.
+        InventoryMovement::TYPE_INSPECTION_START => [Garment::STATUS_DAMAGED],
+
+        // WF-12 step 5 (Phase 5, Session 5.3): the REPAIR outcome ONLY —
+        // `under_inspection → available`, back to sellable stock at Main
+        // Branch (DamageService::decideDisposition). Every OTHER outcome has
+        // its own dedicated movement type below; a repair decision on a
+        // garment still `damaged` (custody not taken) is impossible — repair
+        // happens after Main Branch physically inspected the garment.
+        InventoryMovement::TYPE_INSPECTION_COMPLETE => [Garment::STATUS_UNDER_INSPECTION],
+
+        // WF-12 step 5 (Phase 5, Session 5.3): the supplier-return outcome —
+        // `damaged|under_inspection → returned_to_supplier`, referenced to
+        // the damage report (DamageService::decideDisposition). Legal from
+        // BOTH custody states: the admin may decide the supplier return
+        // after inspection (under_inspection, at Main) or directly from the
+        // routed report while the garment is still `damaged` at the
+        // reporting branch (the report row IS the routing document — no
+        // custody requirement for a garment leaving to an external party).
+        InventoryMovement::TYPE_RETURN_TO_SUPPLIER => [Garment::STATUS_DAMAGED, Garment::STATUS_UNDER_INSPECTION],
+
+        // WF-12 step 5 (Phase 5, Session 5.3): the clearance outcome —
+        // `under_inspection|damaged → clearance` (DamageService::
+        // decideDisposition). Same dual-custody reasoning as
+        // return_to_supplier. NOTE: an already-`clearance` garment is NOT a
+        // legal from-status — clearance marking is the disposition's act,
+        // applied once to a damaged-flow garment, never a re-mark of
+        // existing clearance stock (bulk clearance campaigns are Phase 7).
+        // The `is_clearance` flag is written by THIS service as a
+        // context-driven field of the clearance_mark movement — the guard
+        // allow-list constraint (GarmentWriterGuardTest green with NO
+        // allow-list change; docs/19 §Session 5.3 deliverable 2).
+        InventoryMovement::TYPE_CLEARANCE_MARK => [Garment::STATUS_UNDER_INSPECTION, Garment::STATUS_DAMAGED],
+
+        // WF-12 step 5 (Phase 5, Session 5.3): the disposal outcome —
+        // `damaged|under_inspection → disposed` (DamageService::
+        // decideDisposition). TERMINAL: `disposed` appears in NO
+        // from-status list anywhere in this map — a disposed garment can
+        // never re-enter any workflow (the terminality test pins it).
+        InventoryMovement::TYPE_DISPOSAL => [Garment::STATUS_DAMAGED, Garment::STATUS_UNDER_INSPECTION],
     ];
 
     /**
@@ -155,12 +215,26 @@ class InventoryMovementService
                 'notes' => $context['notes'] ?? null,
             ]);
 
-            // Update the garment's current state
-            $garment->update([
+            // Update the garment's current state. The clearance_mark
+            // movement ALSO flips `is_clearance` — written INSIDE this
+            // sanctioned service as a context-driven field of the movement
+            // (docs/19 §Session 5.3 deliverable 2 / docs/20 §4.4 crux D's
+            // allow-list constraint): GarmentWriterGuardTest stays green
+            // with NO allow-list change, because the write lives in the one
+            // file the guard already sanctions. From commit the garment
+            // re-enters the sellable pool as clearance stock (canBeSold()
+            // true — POS sells clearance).
+            $garmentUpdate = [
                 'current_status' => $toStatus,
                 'current_branch_id' => $toBranchId,
                 'current_location_id' => $toLocationId,
-            ]);
+            ];
+
+            if ($movementType === InventoryMovement::TYPE_CLEARANCE_MARK) {
+                $garmentUpdate['is_clearance'] = true;
+            }
+
+            $garment->update($garmentUpdate);
 
             // Update the current stock projection
             $this->updateProjection($garment, $movement, $context);

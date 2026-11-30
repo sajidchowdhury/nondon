@@ -136,17 +136,28 @@ function repExpectZeroSideEffects(Garment $garment, string $statusBefore): void
 |--------------------------------------------------------------------------
 */
 
-describe('the damage_report governance widening (Session 5.2 registration)', function () {
-    it('DamageService::REPORTABLE_STATUSES is exactly ALLOWED_FROM_STATUSES[TYPE_DAMAGE_REPORT] — the drift guard', function () {
+describe('the damage_report governance widening (Session 5.2 registration; Session 5.3 union)', function () {
+    it('the damage_report movement map is EXACTLY the union of the report path and the supplier-rejection loop — the drift guard', function () {
         $map = (new ReflectionClass(InventoryMovementService::class))
             ->getConstant('ALLOWED_FROM_STATUSES');
 
-        expect(DamageService::REPORTABLE_STATUSES)
-            ->toBe($map[InventoryMovement::TYPE_DAMAGE_REPORT])
+        // Session 5.2: reportDamage starts from available|clearance (the
+        // widened floor rule). Session 5.3: the supplier-rejection loop
+        // (recordSupplierRejection) owns returned_to_supplier → damaged —
+        // the ONLY writer of that transition. The map entry is the union of
+        // the two entry paths, no more, no less.
+        expect($map[InventoryMovement::TYPE_DAMAGE_REPORT])
+            ->toBe([
+                ...DamageService::REPORTABLE_STATUSES,
+                ...DamageService::SUPPLIER_REJECTION_STATUSES,
+            ])
             ->and(DamageService::REPORTABLE_STATUSES)->toBe([
                 Garment::STATUS_AVAILABLE,
                 Garment::STATUS_CLEARANCE,
-            ], 'floor stock AND clearance stock are damage-reportable (POS sells clearance)');
+            ], 'floor stock AND clearance stock are damage-reportable (POS sells clearance)')
+            ->and(DamageService::SUPPLIER_REJECTION_STATUSES)->toBe([
+                Garment::STATUS_RETURNED_TO_SUPPLIER,
+            ], 'the supplier-rejection re-entry is the Session 5.3 widening');
     });
 });
 

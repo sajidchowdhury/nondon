@@ -279,20 +279,27 @@ Route::middleware('auth')->group(function () {
         Route::post('/', [ReturnController::class, 'store'])->name('store');
     });
 
-    // Damage-report routes (Session 5.2 — the WF-12 steps 1-3 core surface).
-    // Policy-gated: POST is the WF-12 reporting endpoint behind
-    // DamageReportPolicy::report (damage.report — all five roles) wired to
-    // DamageService::reportDamage — the immediate sale block (the 5.1 stub
-    // body was replaced this session). verify/route are the supervisor's
-    // signed hand-off behind DamageReportPolicy::verify (damage.verify —
-    // supervisor + admin, own-branch scope enforced in the service). GET is
-    // the viewAny-gated list placeholder; the inspection board /
-    // disposition console UI is Session 5.8.
+    // Damage-report routes (Session 5.2 — the WF-12 steps 1-3 core surface;
+    // Session 5.3 adds the steps 4-6 surface). Policy-gated: POST is the
+    // WF-12 reporting endpoint behind DamageReportPolicy::report
+    // (damage.report — all five roles) wired to DamageService::reportDamage
+    // — the immediate sale block (the 5.1 stub body was replaced in 5.2).
+    // verify/route are the supervisor's signed hand-off behind
+    // DamageReportPolicy::verify (damage.verify — supervisor + admin,
+    // own-branch scope enforced in the service). inspect/disposition/
+    // supplier-rejection are the admin-only steps 4-6 (damage.disposition —
+    // DamageReportPolicy::inspect/dispose) wired to startInspection /
+    // decideDisposition / recordSupplierRejection. GET is the viewAny-gated
+    // list placeholder; the inspection board / disposition console UI is
+    // Session 5.8.
     Route::prefix('damage-reports')->name('damage-reports.')->group(function () {
         Route::get('/', [DamageReportController::class, 'index'])->name('index');
         Route::post('/', [DamageReportController::class, 'store'])->name('store');
         Route::post('/{report}/verify', [DamageReportController::class, 'verify'])->name('verify');
         Route::post('/{report}/route', [DamageReportController::class, 'routeToMain'])->name('route');
+        Route::post('/{report}/inspect', [DamageReportController::class, 'inspect'])->name('inspect');
+        Route::post('/{report}/disposition', [DamageReportController::class, 'dispose'])->name('disposition');
+        Route::post('/{report}/supplier-rejection', [DamageReportController::class, 'supplierRejection'])->name('supplier-rejection');
     });
 
     // Transfer Management routes (Session 3.7)

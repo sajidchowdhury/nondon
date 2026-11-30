@@ -85,6 +85,19 @@ class DamageReportPolicy
     }
 
     /**
+     * Take Main-Branch custody of a routed report (WF-12 step 4 — Session
+     * 5.3's startInspection). Inspection is the disposition workflow's
+     * custody step: same admin-only token as the disposition itself. The
+     * Main-Branch-only CONTEXT (the inspector IS the custody taker) is
+     * enforced by DamageService under the row lock — the policy owns the
+     * token only (the verify/dispose convention).
+     */
+    public function inspect(User $user, DamageReport $damageReport): bool
+    {
+        return $user->can('damage.disposition');
+    }
+
+    /**
      * Decide/execute the disposition (WF-12 steps 4-6: repair / supplier
      * return / clearance / keep damaged / dispose — admin ONLY). Also the
      * authority for the supplier-rejection re-disposition (Session 5.3).

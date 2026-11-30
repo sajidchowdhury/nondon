@@ -33,6 +33,26 @@ use Symfony\Component\HttpFoundation\Response as Http;
  *                                    disposition = send_to_main, NO garment
  *                                    movement (docs/20 §4.2 crux B — custody
  *                                    confirmation lands in 5.3's startInspection).
+ *  - POST /damage-reports/{report}/inspect → DamageReportPolicy::inspect
+ *                                    (damage.disposition — admin ONLY) +
+ *                                    startInspection: Main Branch custody
+ *                                    (damaged → under_inspection at Main —
+ *                                    the inspection area), report verified →
+ *                                    inspected (Session 5.3, WF-12 step 4).
+ *  - POST /damage-reports/{report}/disposition → DamageReportPolicy::dispose
+ *                                    (damage.disposition — admin ONLY) +
+ *                                    decideDisposition: the five outcomes
+ *                                    (repair / return_to_supplier /
+ *                                    clearance / keep_damaged / dispose),
+ *                                    each with its governed movement
+ *                                    (Session 5.3, WF-12 step 5).
+ *  - POST /damage-reports/{report}/supplier-rejection →
+ *                                    DamageReportPolicy::dispose +
+ *                                    recordSupplierRejection: the loop
+ *                                    closes on the SAME report
+ *                                    (rejected_by_supplier; the widened
+ *                                    damage_report movement re-blocks the
+ *                                    garment — Session 5.3, WF-12 step 6).
  *  - GET /damage-reports           → DamageReportPolicy::viewAny — the list
  *                                    placeholder. Session 5.8 replaces it with
  *                                    the inspection board / disposition console UI.
@@ -136,6 +156,102 @@ class DamageReportController extends Controller
                 'report_number' => $routed->report_number,
                 'status' => $routed->status,
                 'disposition' => $routed->disposition,
+            ],
+        ]);
+    }
+
+    /**
+     * WF-12 step 4: Main Branch takes custody of the routed garment
+     * (inspection_start movement — damaged → under_inspection at Main; the
+     * report flips verified → inspected).
+     */
+    public function inspect(Request $request, DamageReport $report): JsonResponse
+    {
+        Gate::authorize('inspect', $report);
+
+        $inspected = app(DamageService::class)->startInspection($report, $request->user());
+
+        return response()->json([
+            'message' => __('Damage report :number taken into Main Branch custody — the garment is under inspection.', [
+                'number' => $inspected->report_number,
+            ]),
+            'report' => [
+                'id' => $inspected->id,
+                'report_number' => $inspected->report_number,
+                'status' => $inspected->status,
+                'disposition' => $inspected->disposition,
+                'garment_current_status' => $inspected->garment->current_status,
+            ],
+        ]);
+    }
+
+    /**
+     * WF-12 step 5: the admin decides the disposition (repair /
+     * return_to_supplier / clearance / keep_damaged / dispose — each with
+     * its governed movement).
+     */
+    public function dispose(Request $request, DamageReport $report): JsonResponse
+    {
+        Gate::authorize('dispose', $report);
+
+        $data = $request->validate([
+            'disposition' => ['required', 'string', 'in:repair,return_to_supplier,clearance,keep_damaged,dispose'],
+            'notes' => ['nullable', 'string', 'max:2000', 'required_if:disposition,return_to_supplier'],
+        ]);
+
+        $decided = app(DamageService::class)->decideDisposition(
+            $report,
+            $request->user(),
+            $data['disposition'],
+            $data['notes'] ?? null,
+        );
+
+        return response()->json([
+            'message' => __('Damage report :number disposition decided: :disposition.', [
+                'number' => $decided->report_number,
+                'disposition' => $decided->disposition,
+            ]),
+            'report' => [
+                'id' => $decided->id,
+                'report_number' => $decided->report_number,
+                'status' => $decided->status,
+                'disposition' => $decided->disposition,
+                'disposition_notes' => $decided->disposition_notes,
+                'garment_current_status' => $decided->garment->current_status,
+            ],
+        ]);
+    }
+
+    /**
+     * WF-12 step 6: the supplier rejected the returned garment — the loop
+     * closes on the SAME report (rejected_by_supplier; the garment re-enters
+     * the damaged holding state via the widened damage_report movement).
+     */
+    public function supplierRejection(Request $request, DamageReport $report): JsonResponse
+    {
+        Gate::authorize('dispose', $report);
+
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $rejected = app(DamageService::class)->recordSupplierRejection(
+            $report,
+            $request->user(),
+            $data['reason'],
+        );
+
+        return response()->json([
+            'message' => __('Supplier rejection recorded on damage report :number — the garment is back in the damaged holding state; a fresh disposition decision may now be made.', [
+                'number' => $rejected->report_number,
+            ]),
+            'report' => [
+                'id' => $rejected->id,
+                'report_number' => $rejected->report_number,
+                'status' => $rejected->status,
+                'disposition' => $rejected->disposition,
+                'disposition_notes' => $rejected->disposition_notes,
+                'garment_current_status' => $rejected->garment->current_status,
             ],
         ]);
     }
