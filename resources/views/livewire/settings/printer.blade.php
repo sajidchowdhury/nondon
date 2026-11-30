@@ -72,6 +72,26 @@
             </p>
         </div>
 
+        {{-- Refund approval limit (Session 5.5 deliverable 4 — admin-only; audited via system_setting.update) --}}
+        <div>
+            <label for="refundApprovalLimit" class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ __('Refund Approval Limit (supervisor)') }}
+            </label>
+            <input id="refundApprovalLimit" type="number" min="0" step="0.01" wire:model="refundApprovalLimit"
+                   placeholder="{{ __('Leave empty to use the default') }}"
+                   class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ __('A branch supervisor may approve refunds up to this amount; above it the return requires Main Branch Admin approval.') }}
+                {{ __('Leave empty to use the system default of :amount.', ['amount' => number_format($refundLimitFallback, 2)]) }}
+            </p>
+            @if($refundLimitOverrideActive)
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ __('A custom limit is currently in effect — clearing the field and saving restores the system default.') }}
+            </p>
+            @endif
+            @error('refundApprovalLimit') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
+        </div>
+
         <div>
             <button type="button" wire:click="save"
                     class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">

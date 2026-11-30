@@ -60,6 +60,10 @@ use App\Modules\Purchasing\Http\Livewire\Suppliers\SupplierEdit;
 use App\Modules\Purchasing\Http\Livewire\Suppliers\SupplierList;
 use App\Modules\Purchasing\Http\Livewire\Suppliers\SupplierView;
 use App\Modules\Returns\Http\Controllers\ReturnController;
+use App\Modules\Returns\Http\Controllers\ReturnReceiptController;
+use App\Modules\Returns\Http\Livewire\ReturnInitiate;
+use App\Modules\Returns\Http\Livewire\ReturnList;
+use App\Modules\Returns\Http\Livewire\ReturnView;
 use App\Modules\Sales\Http\Controllers\ReceiptPrintController;
 use App\Modules\Sales\Http\Livewire\POS\PointOfSale;
 use App\Modules\Sales\Http\Livewire\POS\PrintReceipt;
@@ -268,16 +272,28 @@ Route::middleware('auth')->group(function () {
         Route::get('/settlements/{settlement}', CourierSettlementView::class)->name('settlements.show');
     });
 
-    // Returns routes (Session 5.1 minimal surface; the initiation handler
-    // went live in Session 5.4).
-    // Policy-gated: POST is the physical-return initiation endpoint behind
-    // ReturnPolicy::initiatePhysical (return.initiate), wired to
-    // ReturnService::initiatePhysicalReturn in Session 5.4 — the pending
-    // return document (the eligibility + duplicate guards live in the
-    // service). GET is the viewAny-gated list placeholder; the full WF-10
-    // UI (lookup widget, approval modals, receipts) is Session 5.5.
+    // Returns routes (Session 5.5 — the full WF-10 UI over the 5.4 core).
+    // Policy-gated: every Livewire page authorizes against ReturnPolicy in
+    // its render()/mount() (viewAny on the list, initiatePhysical on the
+    // lookup widget, view on the detail page); the receipt controller
+    // authorizes ReturnPolicy::view. POST remains the JSON initiation
+    // endpoint wired to ReturnService::initiatePhysicalReturn in 5.4 (the
+    // 5.1/5.4-documented non-Livewire contract — ReturnDataModelTest pins
+    // its matrix). The 5.1 GET placeholder controller is REPLACED by the
+    // Livewire management UI (docs/19 §Session 5.5 deliverable 1) — the
+    // route name (returns.index) is unchanged.
     Route::prefix('returns')->name('returns.')->group(function () {
-        Route::get('/', [ReturnController::class, 'index'])->name('index');
+        Route::get('/', ReturnList::class)->name('index');
+        Route::get('/new', ReturnInitiate::class)->name('initiate');
+        Route::get('/{return}', ReturnView::class)->name('show');
+
+        // Return receipt printing (WF-10 step 6): printable 58mm/80mm/A4
+        // via the Phase 3 print transport; view-gated by ReturnPolicy
+        // inside the controller; COMPLETED returns only (the receipt
+        // carries the refund method/reference recorded at completion).
+        // Reprint allowed.
+        Route::get('/{return}/receipt', ReturnReceiptController::class)->name('receipt');
+
         Route::post('/', [ReturnController::class, 'store'])->name('store');
     });
 

@@ -5,6 +5,7 @@ namespace App\Modules\Customers\Services;
 use App\Modules\Audit\Events\AuditableEvent;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Identity\Models\User;
+use App\Modules\Returns\Models\SalesReturn;
 use App\Modules\Sales\Models\SaleInvoice;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
@@ -253,7 +254,8 @@ class CustomerService
      * lookup is allowed on any date (ADR-018) — the today-only rule applies
      * to aggregate customer reports, not a single customer's history.
      *
-     * Returns re-linking (return invoices) is Phase 5 — completed sales only.
+     * Returns history lives alongside: getReturnHistory() (Session 5.5 —
+     * the completed returns for this customer).
      *
      * @throws AuthorizationException if the viewer may not see this customer
      */
@@ -272,6 +274,42 @@ class CustomerService
         ])
             ->completed()
             ->forCustomer($customer->id)
+            ->orderByDesc('completed_at')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    /**
+     * Return history for a customer (Session 5.5 — docs/19 §Session 5.5
+     * deliverable 3; the Phase 3 placeholder section's data source).
+     *
+     * The customer's COMPLETED returns (refund_status completed — a
+     * pending/rejected return touched nothing and is NOT customer-facing
+     * history), newest first, with items + branch + the original invoice.
+     *
+     * Scope: the SAME read surface as getPurchaseHistory (a single
+     * customer's history — ADR-018 transactional boundary; any date; all
+     * branches the customer actually transacted with, mirroring the
+     * purchase history's branch-agnostic read). purchase_cost is never
+     * read (the Returns module discipline).
+     *
+     * @throws AuthorizationException if the viewer may not see this customer
+     */
+    public function getReturnHistory(Customer $customer, User $viewer): Collection
+    {
+        if (! $viewer->can('view', $customer)) {
+            throw new AuthorizationException(__('You do not have permission to view this customer.'));
+        }
+
+        return SalesReturn::with([
+            'items.saleInvoiceItem.product:id,code,name',
+            'items.saleInvoiceItem.productSize:id,size_label',
+            'branch:id,code,name',
+            'originalSaleInvoice:id,invoice_number',
+        ])
+            ->where('return_type', SalesReturn::TYPE_PHYSICAL_POS)
+            ->where('refund_status', SalesReturn::REFUND_STATUS_COMPLETED)
+            ->where('customer_id', $customer->id)
             ->orderByDesc('completed_at')
             ->orderByDesc('id')
             ->get();

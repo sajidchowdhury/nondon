@@ -100,7 +100,44 @@
                 </tbody>
             </table>
         </div>
-        <p class="mt-3 text-xs text-gray-400 dark:text-gray-500">{{ __('Completed sales only. Return history appears with the Returns module (Phase 5).') }}</p>
+        <p class="mt-3 text-xs text-gray-400 dark:text-gray-500">{{ __('Completed sales only.') }}</p>
+        @endif
+    </div>
+
+    {{-- Return history (Session 5.5 — the Phase 3 placeholder replaced) --}}
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mt-6">
+        <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ __('Return History') }}</h3>
+        @if($returnHistory->isEmpty())
+        <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No completed returns yet for this customer.') }}</p>
+        @else
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                <thead class="bg-gray-50 dark:bg-gray-900">
+                    <tr>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Return') }}</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Original Invoice') }}</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Date') }}</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Branch') }}</th>
+                        <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Items') }}</th>
+                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Refund Total') }}</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                    @foreach($returnHistory as $return)
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
+                        <td class="px-4 py-3 text-sm font-mono text-gray-900 dark:text-white">
+                            <a href="{{ route('returns.show', $return) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ $return->return_number }}</a>
+                        </td>
+                        <td class="px-4 py-3 text-sm font-mono text-gray-900 dark:text-white">{{ $return->originalSaleInvoice?->invoice_number ?? __('—') }}</td>
+                        <td class="px-4 py-3 text-sm text-gray-900 dark:text-white">{{ $return->completed_at?->format('Y-m-d H:i') }}</td>
+                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{{ $return->branch?->code }}</td>
+                        <td class="px-4 py-3 text-sm text-center text-gray-900 dark:text-white">{{ $return->items->count() }}</td>
+                        <td class="px-4 py-3 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $return->total_refund_amount, 2) }}</td>
+                    </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
         @endif
     </div>
 </div>

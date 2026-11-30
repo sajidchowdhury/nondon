@@ -69,6 +69,31 @@ class ReturnPolicy
     }
 
     /**
+     * The DATA scope behind view (docs/19 §3.5 "View returns" row +
+     * Session 5.5's single-document surfaces — ReturnView, the receipt
+     * controller): admin sees all; online-channel users see ONLINE returns
+     * only (their physical screens are policy-blocked — "online-scoped");
+     * branch roles see their own branch's returns. Date is free here
+     * (ADR-018 transactional-search boundary — single-return lookup any
+     * date); the aggregate LIST enforces the today-pin separately.
+     *
+     * Enforced by the single-document read surfaces (5.5/5.9) on top of
+     * the view token.
+     */
+    public function viewData(User $user, SalesReturn $salesReturn): bool
+    {
+        if ($user->hasRole('main_branch_admin')) {
+            return true;
+        }
+
+        if ($user->is_online_channel) {
+            return $salesReturn->return_type === SalesReturn::TYPE_ONLINE;
+        }
+
+        return (int) $salesReturn->branch_id === (int) $user->assigned_branch_id;
+    }
+
+    /**
      * Initiate a PHYSICAL return at the counter (WF-10). return.initiate:
      * admin / branch_supervisor (own branch) / salesperson (docs/05 §4.1
      * "Initiate physical return — Salesperson: Yes"; the seeder grant

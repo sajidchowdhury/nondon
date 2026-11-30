@@ -41,9 +41,15 @@ class CustomerView extends Component
 
         $history = $customerService->getPurchaseHistory($this->customer, $viewer);
 
+        // Session 5.5 — the returns section (docs/19 §Session 5.5
+        // deliverable 3): the customer's completed returns replace the
+        // Phase 3 placeholder (the last @deferred(Phase 5) UI anchor).
+        $returnHistory = $customerService->getReturnHistory($this->customer, $viewer);
+
         return view('livewire.customers.view', [
             'customer' => $this->customer,
             'history' => $history,
+            'returnHistory' => $returnHistory,
         ])->layout('layouts.app');
     }
 }

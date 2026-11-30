@@ -2,7 +2,6 @@
 
 namespace App\Modules\Returns\Http\Controllers;
 
-use App\Http\Controllers\Controller;
 use App\Modules\Identity\Models\User;
 use App\Modules\Returns\Models\SalesReturn;
 use App\Modules\Returns\Services\ReturnService;
@@ -14,34 +13,26 @@ use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response as Http;
 
 /**
- * Returns endpoints (Session 5.1 minimal surface; the initiation stub was
- * replaced by the REAL WF-10 flow in Session 5.4).
+ * Returns JSON surface (Session 5.1 minimal surface; the initiation stub
+ * was replaced by the REAL WF-10 flow in Session 5.4).
  *
  *  - POST /returns  → ReturnPolicy::initiatePhysical (return.initiate) →
  *    ReturnService::initiatePhysicalReturn — the pending return document
  *    (eligibility enforced: original branch, snapshot window, duplicate
- *    prevention, garment-on-invoice). The full WF-10 UI (lookup widget,
- *    item selection, approval modals, receipts) is Session 5.5; this JSON
- *    surface is the backend contract the UI drives and the tests prove.
+ *    prevention, garment-on-invoice). This JSON surface is the backend
+ *    contract for non-Livewire clients (ReturnDataModelTest pins its
+ *    matrix); the full WF-10 UI (lookup widget, item selection, approval
+ *    modals, receipts) is the Session 5.5 Livewire layer driving the same
+ *    service.
  *
- *  - GET /returns   → ReturnPolicy::viewAny — the list placeholder.
- *    Session 5.5 replaces it with the Livewire management UI.
+ *  - GET /returns   → REPLACED in Session 5.5 by the Livewire management
+ *    UI (ReturnList — route name returns.index unchanged, policy viewAny).
  *
  * purchase_cost and supplier data are structurally absent from every
  * payload (the Returns module never reads them).
  */
-class ReturnController extends Controller
+class ReturnController
 {
-    public function index(): JsonResponse
-    {
-        Gate::authorize('viewAny', SalesReturn::class);
-
-        return response()->json([
-            'message' => __('Returns list placeholder — the management UI arrives in Session 5.5 (docs/19 §Session 5.5).'),
-            'implemented_in' => 'Session 5.5',
-        ]);
-    }
-
     public function store(Request $request, ReturnService $returnService): JsonResponse
     {
         Gate::authorize('initiatePhysical', SalesReturn::class);

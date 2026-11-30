@@ -29,6 +29,11 @@
                                 {{ __('POS') }}
                             </x-nav-link>
                             @endcan
+                            @can('viewAny', \App\Modules\Returns\Models\SalesReturn::class)
+                            <x-nav-link href="{{ route('returns.index') }}" :active="request()->routeIs('returns.*')">
+                                {{ __('Returns') }}
+                            </x-nav-link>
+                            @endcan
                             @can('viewAny', \App\Modules\Identity\Models\User::class)
                             <x-nav-link href="{{ route('users.index') }}" :active="request()->routeIs('users.*')">
                                 {{ __('Users') }}
