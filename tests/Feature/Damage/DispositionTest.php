@@ -64,7 +64,6 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 beforeEach(function () {
     $this->seed(RolePermissionSeeder::class);
@@ -642,7 +641,9 @@ describe('decideDisposition — clearance (the guard allow-list constraint)', fu
         preg_match('/function garmentWriterAllowList\(\): array\s*\{.*?return \[(.*?)\];/s', $source, $block);
         expect($block)->not()->toBeEmpty('the allow-list block was found');
 
-        preg_match_all('/\'(app\/[^\']+)\'/', $block[1], $entries);
+        preg_match_all('/\'(app\/[^\']+ )\'/x', '', $unused); // placeholder no-op to keep structure
+
+        preg_match_all('/\'(app\/[^\']+)\'/x', $block[1], $entries);
 
         expect($entries[1])->toBe([
             'app/Modules/Inventory/Services/InventoryMovementService.php',
@@ -799,6 +800,7 @@ describe('recordSupplierRejection — the loop closes on the SAME report', funct
         expect($garment->fresh()->current_status)->toBe(Garment::STATUS_RETURNED_TO_SUPPLIER);
 
         $holding = disDamagedLocation($this->b1);
+
         $admin = adminUser();
         $rejected = $this->service->recordSupplierRejection($report, $admin, 'Supplier refused: wrong defect category');
 
