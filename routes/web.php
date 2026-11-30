@@ -268,12 +268,14 @@ Route::middleware('auth')->group(function () {
         Route::get('/settlements/{settlement}', CourierSettlementView::class)->name('settlements.show');
     });
 
-    // Returns routes (Session 5.1 — minimal JSON surface, tests only).
+    // Returns routes (Session 5.1 minimal surface; the initiation handler
+    // went live in Session 5.4).
     // Policy-gated: POST is the physical-return initiation endpoint behind
-    // ReturnPolicy::initiatePhysical (return.initiate); the handler is an
-    // explicit 5.4 stub (503 + session pointer — no document created, no
-    // stock touched). GET is the viewAny-gated list placeholder; the full
-    // WF-10 UI is Session 5.5.
+    // ReturnPolicy::initiatePhysical (return.initiate), wired to
+    // ReturnService::initiatePhysicalReturn in Session 5.4 — the pending
+    // return document (the eligibility + duplicate guards live in the
+    // service). GET is the viewAny-gated list placeholder; the full WF-10
+    // UI (lookup widget, approval modals, receipts) is Session 5.5.
     Route::prefix('returns')->name('returns.')->group(function () {
         Route::get('/', [ReturnController::class, 'index'])->name('index');
         Route::post('/', [ReturnController::class, 'store'])->name('store');

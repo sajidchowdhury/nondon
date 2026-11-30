@@ -25,8 +25,8 @@ class InventoryMovementService
      * stays unrestricted until its owning phase defines its rules.
      *
      * Sources: every caller in app/ (ReceivingService, SaleService,
-     * TransferService, DamageService) + the garment status machine in
-     * doc 03 §3.5 / doc 04 WF-3/WF-6/WF-7/WF-12.
+     * TransferService, DamageService, ReturnService) + the garment status
+     * machine in doc 03 §3.5 / doc 04 WF-3/WF-6/WF-7/WF-10/WF-12.
      */
     protected const ALLOWED_FROM_STATUSES = [
         // Garments are created 'available' by GarmentIdentityService; the
@@ -90,6 +90,20 @@ class InventoryMovementService
         // garment still `damaged` (custody not taken) is impossible — repair
         // happens after Main Branch physically inspected the garment.
         InventoryMovement::TYPE_INSPECTION_COMPLETE => [Garment::STATUS_UNDER_INSPECTION],
+
+        // WF-10 step 5 (Phase 5, Session 5.4): the customer-return restore —
+        // `sold → available`, restock at the ORIGINAL selling branch
+        // (ReturnService::completePhysicalReturn). The only legal from-status
+        // is `sold`: a garment being returned is with the customer. The
+        // restore fires at COMPLETION only — a pending/rejected return never
+        // touches stock (docs/19 §3.7 decisions 11 + 14). Defective items
+        // compose TWO governed movements (this restore, then the immediate
+        // damage report re-blocks) — never one custom `sold → damaged`
+        // transition (§3.7 decision 2). The projection's
+        // reservation_reference_* clearing on this movement is harmless by
+        // construction (sold garments are never reserved) and asserted by
+        // test (§3.7 decision 1 note, docs/20 §5.2).
+        InventoryMovement::TYPE_RETURN_FROM_CUSTOMER => [Garment::STATUS_SOLD],
 
         // WF-12 step 5 (Phase 5, Session 5.3): the supplier-return outcome —
         // `damaged|under_inspection → returned_to_supplier`, referenced to

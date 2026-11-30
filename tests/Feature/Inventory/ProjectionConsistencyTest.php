@@ -34,6 +34,7 @@
 
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductSize;
+use App\Modules\DamagedStock\Models\DamageReport;
 use App\Modules\DamagedStock\Services\DamageService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Http\Livewire\Stock\CrossBranchStockBrowser;
@@ -45,10 +46,14 @@ use App\Modules\Inventory\Services\StockProjectionService;
 use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Online\Services\OnlineOrderService;
 use App\Modules\Organization\Models\Branch;
+use App\Modules\Returns\Models\ReturnItem;
+use App\Modules\Returns\Services\ReturnService;
+use App\Modules\Sales\Services\SaleService;
 use App\Modules\Transfers\Models\TransferRequest;
 use App\Modules\Transfers\Services\TransferService;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
+use Database\Seeders\PaymentMethodsSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -514,6 +519,73 @@ test('damage report case (Session 5.2, docs/20 §5.2): damage_report through the
     // damage-report case, and the projection reports zero drift — the
     // damage path cannot drift the projection (floor stock and the
     // clearance widening alike).
+    expectThreeWayAgreement();
+    expect($this->projectionService->reconcile())->toBeEmpty();
+});
+
+test('return case (Session 5.4, docs/20 §5.2): the WF-10 lifecycle through the real ReturnService leaves all three views in agreement — the restore re-enters the tracked buckets, the defective composition re-blocks, the reservation_reference clearing is asserted harmless', function () {
+    // The WF-10 surfaces need the permission grants + payment methods.
+    $this->seed(RolePermissionSeeder::class);
+    $this->seed(PaymentMethodsSeeder::class);
+
+    // Three sold garments at B1 — via the REAL POS path (the sale is the
+    // precondition of the return; the ledger must say `sold` before the
+    // restore can be honest).
+    [$product] = productWithPrice(1000, 500);
+    $garments = collect([
+        availableGarmentAtBranch($this->b1, $product),
+        availableGarmentAtBranch($this->b1, $product),
+        availableGarmentAtBranch($this->b1, $product),
+    ]);
+
+    $seller = salesperson($this->b1);
+    auth()->login($seller);
+    $invoice = app(SaleService::class)->complete($seller, $this->b1, [
+        'sale_type' => 'retail',
+        'items' => $garments->map(fn (Garment $g) => ['garment_id' => $g->id])->all(),
+        'payments' => [['method' => 'cash', 'amount' => 3000]],
+    ]);
+
+    expect(Garment::where('current_status', Garment::STATUS_SOLD)->count())->toBe(3);
+
+    // The full WF-10 chain through the REAL ReturnService: two items
+    // restock, one item is defective-marked (the WF-10 → WF-12 junction —
+    // the restore makes it available, the damage movement immediately
+    // re-blocks it: two governed movements, never one custom transition).
+    $returnService = app(ReturnService::class);
+    $return = $returnService->initiatePhysicalReturn(
+        $invoice,
+        $garments->pluck('id')->all(),
+        'Projection consistency return case',
+        $seller,
+        [$garments[2]->id => ReturnItem::DISPOSITION_DAMAGED],
+    );
+    $supervisor = supervisor($this->b1);
+    $returnService->approveReturn($return, $supervisor);
+    $returnService->completePhysicalReturn($return->fresh(), $seller, 'cash');
+
+    // The post-state: two garments back in the tracked `available` bucket
+    // at B1; the defective garment sits `damaged` (out of the buckets).
+    expect($garments[0]->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE)
+        ->and($garments[1]->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE)
+        ->and($garments[2]->fresh()->current_status)->toBe(Garment::STATUS_DAMAGED)
+        ->and(DamageReport::where('garment_id', $garments[2]->id)->count())->toBe(1, 'the auto-composed report')
+        ->and(InventoryMovement::where('movement_type', InventoryMovement::TYPE_RETURN_FROM_CUSTOMER)
+            ->where('reference_type', 'return')->where('reference_id', $return->id)->count())->toBe(3, 'one restore row per returned item');
+
+    // The reservation_reference clearing semantics (§3.7 decision 1 note —
+    // harmless by construction, ASSERTED): the restored garments' projection
+    // rows carry NO reservation reference after the return restore.
+    foreach ([$garments[0], $garments[1]] as $restocked) {
+        $projection = GarmentCurrentStock::find($restocked->id);
+        expect($projection->current_status)->toBe(Garment::STATUS_AVAILABLE)
+            ->and($projection->reservation_reference_type)->toBeNull()
+            ->and($projection->reservation_reference_id)->toBeNull();
+    }
+
+    // THE ORACLE: the three sources agree on every bucket after the
+    // return case, and the projection reports zero drift — the restore
+    // and the defective composition cannot drift the projection.
     expectThreeWayAgreement();
     expect($this->projectionService->reconcile())->toBeEmpty();
 });

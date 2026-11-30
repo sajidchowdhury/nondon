@@ -37,6 +37,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * difference is the natural net of the two immutable documents and is
  * NEVER stored as an amount on the return).
  *
+ * Refund rail record (Session 5.4 — WF-10 step 5c): refund_method names
+ * the rail (PaymentMethod vocabulary — cash/bkash/nagad/bank_transfer/
+ * card) and refund_reference carries the digital transaction id the rail
+ * returned (bKash/Nagad/bank). The reference is REQUIRED for rails whose
+ * payment_methods.requires_reference is true (honored by the service);
+ * cash carries none (the ledger records custody — rails are operational,
+ * docs/19 §3.7 decision 3). The column is the 5.4 migration's
+ * documented docs/03-compatible extension.
+ *
  * Origin: exactly one of original_sale_invoice_id (physical_pos) /
  * original_online_order_id (online) is populated per return_type.
  *
@@ -95,6 +104,7 @@ class SalesReturn extends Model
         'customer_id',
         'total_refund_amount',
         'refund_method',
+        'refund_reference',
         'refund_status',
         'approved_by',
         'approved_at',
@@ -122,7 +132,9 @@ class SalesReturn extends Model
 
     public function items(): HasMany
     {
-        return $this->hasMany(ReturnItem::class);
+        // Explicit FK: Laravel's name-based guess ("return_item_id") does
+        // not exist — the docs/03 §3.9 column is return_id.
+        return $this->hasMany(ReturnItem::class, 'return_id');
     }
 
     public function originalSaleInvoice(): BelongsTo
@@ -219,9 +231,9 @@ class SalesReturn extends Model
     /**
      * The supervisor refund-approval limit (docs/19 §3.7 decision 7):
      * system_settings key `returns.refund_approval_limit` overrides the
-     * config default `nondon.refund_approval_limit` (5000). Written by the
-     * admin settings surface in Session 5.4; read here as the pure
-     * policy-surface helper.
+     * config default `nondon.refund_approval_limit` (5000). Written by
+     * ReturnLimitService (Session 5.4 — admin writes through the settings
+     * surface); read here as the pure policy-surface helper.
      */
     public static function refundApprovalLimit(): float
     {

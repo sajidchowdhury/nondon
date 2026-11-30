@@ -117,4 +117,32 @@ class ReturnPolicy
     {
         return $user->can('return.approve.unlimited');
     }
+
+    /**
+     * Process/complete a physical return's refund (WF-10 step 5 — the
+     * salesperson selects the refund method and the system completes the
+     * transaction). The SAME return.initiate token as initiation (docs/05
+     * §4.1: initiation and refund processing are the same counter role);
+     * the branch scope (own branch, admin exempt) is enforced in
+     * ReturnService::completePhysicalReturn. Online-channel users are
+     * excluded — the online refund path is 5.6's
+     * online.refund.approve.limited surface.
+     */
+    public function completePhysical(User $user, SalesReturn $salesReturn): bool
+    {
+        return $user->can('return.initiate')
+            && ! $user->is_online_channel;
+    }
+
+    /**
+     * Link an exchange sale to a completed return (docs/20 §4.1 crux A —
+     * Session 5.4's linkExchangeSale). The same counter authority as
+     * completion: return.initiate, physical scope; branch scope enforced
+     * in the service.
+     */
+    public function linkExchange(User $user, SalesReturn $salesReturn): bool
+    {
+        return $user->can('return.initiate')
+            && ! $user->is_online_channel;
+    }
 }

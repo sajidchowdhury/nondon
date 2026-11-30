@@ -126,9 +126,7 @@ class BranchSeeder extends Seeder
         }
 
         // The online channel's cash account (Session 4.8 — the WF-16
-        // credit target). Created only for the online-channel branch: the
-        // account_type CHECK (migration 000080) accepts 'online_channel'
-        // alone until Phase 6 introduces the other account kinds.
+        // credit target). Created only for the online-channel branch.
         $onlineBranch = Branch::where('is_online_channel', true)->first();
 
         if ($onlineBranch) {
@@ -143,5 +141,31 @@ class BranchSeeder extends Seeder
                 ]
             );
         }
+
+        // One BRANCH cash account per active physical branch (Session 5.4 —
+        // docs/19 §Session 5.4 deliverable 2, docs/19 §3.7 decision 3): the
+        // debit source of every physical refund's `refund_disbursement`
+        // ledger row (WF-10 step 5b). Main Branch IS a physical branch
+        // (head office + central warehouse + retail floor). The 5.4
+        // migration creates these accounts for existing databases; this
+        // firstOrCreate keeps fresh installs and the no-seed concurrency
+        // suites covered — idempotent on the UNIQUE(account_type,
+        // branch_id) constraint, the BranchSeeder pattern.
+        Branch::where('is_active', true)
+            ->where('is_online_channel', false)
+            ->orderBy('id')
+            ->get()
+            ->each(function (Branch $branch) {
+                CashAccount::firstOrCreate(
+                    [
+                        'account_type' => CashAccount::TYPE_BRANCH,
+                        'branch_id' => $branch->id,
+                    ],
+                    [
+                        'current_balance' => 0,
+                        'is_active' => true,
+                    ]
+                );
+            });
     }
 }

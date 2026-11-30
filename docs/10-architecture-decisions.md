@@ -709,6 +709,70 @@ Session 5.2 builds the damage-report lifecycle (report → verify → route) and
 
 ---
 
+## ADR-024: Exchange Modeling — a Return Plus a Linked New Sale
+
+**Status:** Accepted
+**Date:** November 2026
+**Session:** Phase 5.4 (docs/19) — physical returns core. Decided in writing at the Phase 5 gate (docs/20 §4.1, crux A); the ADR lands in this session's commit per that binding.
+
+### Context
+
+WF-10 step 3b (docs/04) says "if exchange: calculate price difference" — read literally, an exchange could be a bespoke document type with its own price-difference engine, or a mutation of the original invoice. Phase 5's most tempting bypass lives here: welding the refund flow to a sale flow inside ONE transaction with coupled guards.
+
+Session 5.4 delivers the WF-10 core and had to fix the exchange mechanics BEFORE the 5.5 UI could offer the exchange flow on top of it.
+
+### Decision
+
+1. **An exchange is TWO ordinary documents linked by one column.** The return is processed normally through the full WF-10 machine (eligibility, approval, refund — the refund may legitimately be 0.00 when the replacement costs the same); the replacement garment is sold through a NEW, ordinary POS sale. `returns.replacement_sale_invoice_id` (nullable link column — shipped with the 5.1 migration, consumed by 5.4's `ReturnService::linkExchangeSale()`) records the linkage. The price difference is the natural net of the two immutable documents; it is NEVER stored as an amount on the return.
+2. **The link is OPTIONAL and post-hoc.** `linkExchangeSale()` validates the replacement invoice is a completed POS sale at the SAME branch created AFTER the return completed, then sets the column; a refused/abandoned replacement sale leaves the return standing alone with the column null. Re-linking is rejected — one link per return (the plan's idempotency requirement). Within the UI (5.5), the optional replacement payload materializes as this post-completion linkage call: the link is created only after BOTH documents succeed — the crux's binding wording, realized without any cross-flow transaction.
+3. **The linkage is one-directional and immutable once set.** The original invoice is never touched (BRD §8.5 POS immutability); the return document carries the link; no exchange-specific amount, status, or workflow exists anywhere in the schema.
+
+### Rejected alternatives
+
+- **A bespoke exchange engine / `exchange` document type:** it would weld the refund flow to a sale flow inside ONE transaction with coupled guards — exactly the mixing of two risk-critical state machines Phase 4 rejected (docs/17 §3.2, the order/payment split). A failed replacement sale would need partial-exchange rollback semantics that exist NOWHERE else in the codebase.
+- **A second price-difference implementation inside an exchange engine:** the math already exists in the POS sale path (`PriceService` pre-fill + the 3.3 discount-guard floor) — a second implementation is guaranteed drift.
+- **Storing a `price_difference` column:** derivable from the two immutable documents at read time; a stored copy is a second truth for a computable fact (ADR-004 discipline).
+
+### Consequences
+
+- Customer history and reporting present the exchange as one story by joining the linked documents (5.5's UI, Phase 9 reporting) — no exchange-specific queries beyond the one join.
+- Partial returns compose with exchanges for free: each document is ordinary and partiality lives in the return items, not in an exchange semantics layer.
+- A 0.00 refund (same-price exchange) completes with NO cash ledger row — the `cash_transactions.amount <> 0` CHECK records only money that MOVED; the restore movement still happens (tested).
+
+---
+
+## ADR-025: Refund Cash Boundary — the Branch Account and the refund_disbursement Writer (Phase 6 Hand-off)
+
+**Status:** Accepted
+**Date:** November 2026
+**Session:** Phase 5.4 (docs/19) — physical returns core. Decided in writing at the Phase 5 gate (docs/20 §4.3, crux C); the ADR lands in this session's commit per that binding.
+
+### Context
+
+WF-10 step 5b (docs/04) says "If cash: debit salesperson's or branch cash account" — but full cash management (salesperson accounts, handovers, daily closings, expenses) is Phase 6, and Phase 4 deliberately shipped the MINIMAL cash surface (docs/17 §3.6 decision 5): one `online_channel` account, one ledger writer (`CourierSettlementService`), the `refund_disbursement` type RESERVED in the `cash_transactions` CHECK vocabulary. Phase 5 had to decide where refund money lives and who writes it, without building half of Phase 6.
+
+### Decision
+
+1. **Phase 5 writes ONLY `refund_disbursement` cash rows.** The type is in the Phase 4 CHECK (migration 000081) — no CHECK alteration on the LEDGER, no new type, no vocabulary growth. The hand-off boundary is asserted by a query-level guard test (the `CourierSettlementTest` pattern): after return flows, `cash_transactions` contains ONLY `refund_disbursement` rows.
+2. **Physical-branch refunds debit a `branch` cash account.** The 5.4 migration widens `cash_accounts.account_type` CHECK to add `branch` (the CHECK grows with the first real need — the Phase 4 precedent verbatim) and seeds one account per active physical branch (`firstOrCreate`, idempotent; `BranchSeeder` carries the same creation). The UNIQUE(`account_type`, `branch_id`) constraint guarantees one per branch. Digital-method refunds (bKash/Nagad/bank) debit the SAME branch account — the money leaves the branch's custody regardless of rail; rails are operational, the ledger records custody. The digital reference number is recorded on the return row (`returns.refund_reference`, the 5.4 migration's documented docs/03-compatible extension — WF-10 step 5c).
+3. **The debit follows the global lock ordering.** The branch-account row is locked AFTER the document and garment rows (the `CourierSettlementService` ordering: documents → garments ascending → account last), `balance_after` is computed under the lock, and the fast-read mirror is updated atomically with its ledger row — the balance and its ledger row cannot drift. Debits are NEVER refused for balance: the mirror may sit below zero until Phase 6's `sale_collection`/handover writers record the cash a branch physically holds (the documented minimal-cash posture — the alternative, refusing debits, would block every refund until Phase 6 ships).
+4. **Salesperson-level cash stays Phase 6.** WF-10's "salesperson's OR branch cash account" is implemented as the BRANCH account debit; per-salesperson attribution arrives with Phase 6's salesperson accounts and handover flow (`@deferred(Phase 6)` in every touched docblock — the documented hand-off, exactly like Phase 4 owning the online-channel account).
+5. **A zero-amount refund writes NO cash row.** The `amount <> 0` CHECK is the design speaking: the ledger records money that MOVED. A same-price exchange completes normally with the restore movement intact and no ledger row (tested).
+6. **WF-11 Path B (online returns) will reuse this writer in Session 5.6** as a two-legged entry (branch debit + online-channel credit, shared reference) — decided at the gate; the 5.4 writer is its first leg's implementation pattern.
+
+### Rejected alternatives
+
+- **A distinct `refund` cash type:** pointless vocabulary growth against a reserved, CHECK-constrained type — the Phase 4 CHECK was designed so Phase 5/6 never alter it.
+- **Refusing debits below zero:** negative by construction until Phase 6 records sale collections — every refund would block; the mirror's semantics (fast-read of RECORDED flows, not of physical drawers) make below-zero honest, not broken.
+- **Salesperson-level refund debits now:** per-salesperson debit without the handover/closing machinery is half a cash system with no reconciliation story — Phase 6 owns it.
+
+### Consequences
+
+- Phase 6 will find: the `branch` account type live with seeded accounts, exactly one refund writer (`ReturnService`), the hand-off guard test it can extend, and a mirror that may hold negative balances until its own writers land — all documented in the touched docblocks.
+- The convergence of the two minimal-cash phases (Phase 4's credit writer, Phase 5's debit writer) under one lock-ordering discipline means the Phase 6 cash module inherits a single, proven concurrency pattern instead of reconciling two.
+
+---
+
 ## Summary of ADRs
 
 
@@ -737,6 +801,8 @@ Session 5.2 builds the damage-report lifecycle (report → verify → route) and
 | ADR-021 | Online Order Confirmation — Orchestrated Transfer Creation | Accepted |
 | ADR-022 | Transfer→Order Status Sync — Event-Driven One-Way Mirror, Band-Gated | Accepted |
 | ADR-023 | Damaged-Garment Routing to Main Branch — Dedicated Custody Movements, Not the Transfer Pipeline | Accepted |
+| ADR-024 | Exchange Modeling — a Return Plus a Linked New Sale | Accepted |
+| ADR-025 | Refund Cash Boundary — the Branch Account and the refund_disbursement Writer (Phase 6 Hand-off) | Accepted |
 
 ---
 

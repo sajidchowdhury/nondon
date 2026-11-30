@@ -54,6 +54,7 @@ use App\Modules\Returns\Models\ReturnItem;
 use App\Modules\Returns\Models\SalesReturn;
 use App\Modules\Returns\Services\ReturnNumberService;
 use App\Modules\Sales\Models\SaleInvoice;
+use App\Modules\Sales\Services\SaleService;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
 use Database\Seeders\RolePermissionSeeder;
@@ -625,10 +626,16 @@ describe('routes — policy wiring end-to-end', function () {
     });
 
     it('gates POST /returns by initiatePhysical — physical roles authorized, online roles 403', function () {
+        // Session 5.4 replaced the 503 stub with the real WF-10 initiation:
+        // an authorized role with an EMPTY payload now reaches the
+        // controller's validation (422 — authorization passed, the payload
+        // shape is missing), while the online roles still hit the policy
+        // gate first (403). The authorized-with-real-payload happy path
+        // (201, document created) is proven by PhysicalReturnTest.
         $cases = [
-            [adminUser(), 503],       // authorized → the explicit 5.4 stub contract
-            [supervisor($this->b1), 503],
-            [salesperson($this->b1), 503], // the corrected seeder grant, live
+            [adminUser(), 422],
+            [supervisor($this->b1), 422],
+            [salesperson($this->b1), 422], // the corrected seeder grant, live
             [onlineTeamMember(), 403],
             [onlineSupervisor(), 403],    // initiatePhysical is physical-branch scope
         ];
@@ -640,17 +647,45 @@ describe('routes — policy wiring end-to-end', function () {
         }
     });
 
-    it('answers the authorized POST /returns with the explicit 5.4 stub contract — nothing created', function () {
-        $this->actingAs(salesperson($this->b1));
+    it('wired POST /returns to the real WF-10 initiation in Session 5.4 — the pending document is created, NOTHING else', function () {
+        // REPLACED (rule 7, documented in the Session 5.4 commit): the 5.1
+        // stub contract asserted the 503 + create-is-inert placeholder. The
+        // stub's own docblock promised "Session 5.4 replaces the stub body
+        // with ReturnService::initiate()" — this test now pins the REAL
+        // contract at the same route: the pending return document EXISTS
+        // (the eligible happy path), and NOTHING else happened yet (no
+        // movement, no cash, no projection change — a pending return
+        // changes nothing, asserted at the HTTP boundary too). The full
+        // service-level initiation suite lives in PhysicalReturnTest.
+        [$product] = productWithPrice(1000, 500);
+        $garment = availableGarmentAtBranch($this->b1, $product);
+        $seller = salesperson($this->b1);
+        $this->seed(PaymentMethodsSeeder::class);
 
-        $response = $this->postJson('/returns');
+        $this->actingAs($seller);
+        $invoice = app(SaleService::class)->complete($seller, $this->b1, [
+            'sale_type' => 'retail',
+            'items' => [['garment_id' => $garment->id]],
+            'payments' => [['method' => 'cash', 'amount' => 1000]],
+        ]);
 
-        $response->assertStatus(503)
-            ->assertJsonPath('implemented_in', 'Session 5.4');
+        $response = $this->postJson('/returns', [
+            'original_sale_invoice_id' => $invoice->id,
+            'garment_ids' => [$garment->id],
+            'reason' => 'Changed mind at the counter',
+        ]);
 
-        expect(SalesReturn::count())->toBe(0, 'the stub creates nothing')
-            ->and(DB::table('document_sequences')->where('doc_type', 'return')->count())->toBe(0, 'no number burned')
-            ->and(InventoryMovement::count())->toBe(0);
+        $response->assertStatus(201);
+        $return = SalesReturn::where('return_number', $response->json('return.return_number'))->firstOrFail();
+
+        expect($return->refund_status)->toBe('pending')
+            ->and($return->return_type)->toBe('physical_pos')
+            ->and($return->branch_id)->toBe($this->b1->id)
+            ->and((float) $return->total_refund_amount)->toBe(1000.0)
+            ->and($garment->fresh()->current_status)->toBe(Garment::STATUS_SOLD, 'a pending return restores NOTHING')
+            ->and(InventoryMovement::where('reference_type', 'return')->count())->toBe(0, 'no stock movement on initiation')
+            ->and(DB::table('cash_transactions')->count())->toBe(0, 'no cash movement on initiation')
+            ->and(GarmentCurrentStock::find($garment->id)->current_status)->toBe(Garment::STATUS_SOLD);
     });
 });
 
