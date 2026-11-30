@@ -57,7 +57,6 @@ use Database\Seeders\PaymentMethodsSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use InvalidArgumentException;
 
 beforeEach(function () {
     $this->seed(BranchSeeder::class);
