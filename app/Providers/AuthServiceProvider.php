@@ -12,6 +12,8 @@ use App\Modules\Courier\Models\CourierSettlement;
 use App\Modules\Courier\Policies\CourierSettlementPolicy;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Policies\CustomerPolicy;
+use App\Modules\DamagedStock\Models\DamageReport;
+use App\Modules\DamagedStock\Policies\DamageReportPolicy;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Policies\UserPolicy;
 use App\Modules\Inventory\Models\Garment;
@@ -28,6 +30,8 @@ use App\Modules\Purchasing\Models\Purchase;
 use App\Modules\Purchasing\Models\Supplier;
 use App\Modules\Purchasing\Policies\PurchasePolicy;
 use App\Modules\Purchasing\Policies\SupplierPolicy;
+use App\Modules\Returns\Models\SalesReturn;
+use App\Modules\Returns\Policies\ReturnPolicy;
 use App\Modules\Sales\Models\SaleInvoice;
 use App\Modules\Sales\Policies\SaleInvoicePolicy;
 use App\Modules\Transfers\Models\TransferRequest;
@@ -58,6 +62,8 @@ class AuthServiceProvider extends ServiceProvider
         TransferRequest::class => TransferRequestPolicy::class,
         OnlineOrder::class => OnlineOrderPolicy::class,
         CourierSettlement::class => CourierSettlementPolicy::class,
+        SalesReturn::class => ReturnPolicy::class,
+        DamageReport::class => DamageReportPolicy::class,
     ];
 
     /**

@@ -14,6 +14,7 @@ use App\Modules\Customers\Http\Livewire\Customers\CustomerEdit;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerList;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerMerge;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerView;
+use App\Modules\DamagedStock\Http\Controllers\DamageReportController;
 use App\Modules\Identity\Http\Livewire\Auth\Dashboard;
 use App\Modules\Identity\Http\Livewire\Auth\Login;
 use App\Modules\Identity\Http\Livewire\Auth\RoleSwitcher;
@@ -58,6 +59,7 @@ use App\Modules\Purchasing\Http\Livewire\Suppliers\SupplierCreate;
 use App\Modules\Purchasing\Http\Livewire\Suppliers\SupplierEdit;
 use App\Modules\Purchasing\Http\Livewire\Suppliers\SupplierList;
 use App\Modules\Purchasing\Http\Livewire\Suppliers\SupplierView;
+use App\Modules\Returns\Http\Controllers\ReturnController;
 use App\Modules\Sales\Http\Controllers\ReceiptPrintController;
 use App\Modules\Sales\Http\Livewire\POS\PointOfSale;
 use App\Modules\Sales\Http\Livewire\POS\PrintReceipt;
@@ -264,6 +266,28 @@ Route::middleware('auth')->group(function () {
         Route::get('/settlements', CourierSettlementList::class)->name('settlements.index');
         Route::get('/settlements/create', CourierSettlementCreate::class)->name('settlements.create');
         Route::get('/settlements/{settlement}', CourierSettlementView::class)->name('settlements.show');
+    });
+
+    // Returns routes (Session 5.1 — minimal JSON surface, tests only).
+    // Policy-gated: POST is the physical-return initiation endpoint behind
+    // ReturnPolicy::initiatePhysical (return.initiate); the handler is an
+    // explicit 5.4 stub (503 + session pointer — no document created, no
+    // stock touched). GET is the viewAny-gated list placeholder; the full
+    // WF-10 UI is Session 5.5.
+    Route::prefix('returns')->name('returns.')->group(function () {
+        Route::get('/', [ReturnController::class, 'index'])->name('index');
+        Route::post('/', [ReturnController::class, 'store'])->name('store');
+    });
+
+    // Damage-report routes (Session 5.1 — minimal JSON surface, tests
+    // only). Policy-gated: POST is the WF-12 reporting endpoint behind
+    // DamageReportPolicy::report (damage.report — all five roles); the
+    // handler is an explicit 5.2 stub (503 + session pointer — no garment
+    // state touched). GET is the viewAny-gated list placeholder; the
+    // inspection board / disposition console UI is Session 5.8.
+    Route::prefix('damage-reports')->name('damage-reports.')->group(function () {
+        Route::get('/', [DamageReportController::class, 'index'])->name('index');
+        Route::post('/', [DamageReportController::class, 'store'])->name('store');
     });
 
     // Transfer Management routes (Session 3.7)

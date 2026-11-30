@@ -4,17 +4,31 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Return Policy (sale-time snapshot)
+    | Return Policy (sale-time snapshot) + Approval Limit (Session 5.1)
     |--------------------------------------------------------------------------
     |
     | The return policy that is snapshotted into sale_invoices.return_policy_snapshot
     | at sale completion. The Returns module (Phase 5) enforces the 7-day window
-    | using this snapshot. A dedicated return_policies table + admin management UI
-    | is planned for Phase 5; in Phase 3 we snapshot this default config.
+    | using this snapshot — eligibility ALWAYS reads the invoice's snapshot
+    | (the policy truth at sale time — BRD §11.1 "preserved for historical
+    | eligibility"), never current config.
+    |
+    | The supervisor refund-approval limit (docs/19 §3.7 decision 7) lives in
+    | the system_settings table (key `returns.refund_approval_limit`,
+    | admin-editable via the existing system_settings.manage surface —
+    | Session 5.4 writes it); config('nondon.refund_approval_limit') is the
+    | DEFAULT FALLBACK only. A dedicated return_policies TABLE + admin
+    | management UI is DEFERRED WITH A TRIGGER (decision 7): build it when
+    | management needs per-product-category or time-varying policies — until
+    | then a table with one active row would be speculative schema. This
+    | docblock corrects the Phase 3 wording ("planned for Phase 5") per
+    | docs/19 §Session 5.1 deliverable 8.
     |
     | return_period_days: the customer-return window (BRD §3.9 — 7 days).
     | defect_claim_period_days: defect-claim window (Phase 5 / damaged stock).
     | original_branch_only: returns must happen at the original sale branch.
+    | refund_approval_limit: the supervisor-approval fallback (system_settings
+    |   overrides it at runtime).
     |
     */
 
@@ -23,5 +37,7 @@ return [
         'defect_claim_period_days' => (int) env('NONDON_DEFECT_CLAIM_PERIOD_DAYS', 30),
         'original_branch_only' => true,
     ],
+
+    'refund_approval_limit' => 5000,
 
 ];

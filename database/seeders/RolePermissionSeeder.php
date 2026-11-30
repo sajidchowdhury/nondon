@@ -77,6 +77,13 @@ class RolePermissionSeeder extends Seeder
             ['name' => 'return.approve.limited', 'module' => 'returns', 'display_name' => 'Approve Return (within limit)'],
             ['name' => 'return.approve.unlimited', 'module' => 'returns', 'display_name' => 'Approve Return (above limit)'],
 
+            // Damaged Stock (Phase 5 — docs/19 §3.6; registered in Session 5.1
+            // with their §3.5 grants; the grants GO LIVE as the policies
+            // enforce them in Sessions 5.2+)
+            ['name' => 'damage.report', 'module' => 'damaged_stock', 'display_name' => 'Report Damaged Garment'],
+            ['name' => 'damage.verify', 'module' => 'damaged_stock', 'display_name' => 'Verify Damage Report'],
+            ['name' => 'damage.disposition', 'module' => 'damaged_stock', 'display_name' => 'Approve Damage Disposition'],
+
             // Cash
             ['name' => 'cash.handover.initiate', 'module' => 'cash', 'display_name' => 'Initiate Cash Handover'],
             ['name' => 'cash.handover.receive', 'module' => 'cash', 'display_name' => 'Receive Cash Handover'],
@@ -160,6 +167,8 @@ class RolePermissionSeeder extends Seeder
                     'transfer.request.create', 'transfer.approve', 'transfer.dispatch', 'transfer.receive',
                     // Returns
                     'return.initiate', 'return.approve.limited',
+                    // Damaged stock (supervisor verifies — WF-12 step 2)
+                    'damage.report', 'damage.verify',
                     // Cash
                     'cash.handover.initiate', 'cash.handover.receive', 'cash.closing.submit',
                     // Inventory
@@ -187,6 +196,13 @@ class RolePermissionSeeder extends Seeder
                     'customer.create',
                     // Cash
                     'cash.handover.initiate',
+                    // Returns (Session 5.1 seeder correction — docs/19 §3.5
+                    // correction 1: docs/05 §4.1 "Initiate physical return —
+                    // Salesperson: Yes"; the Phase 1 seeder omitted the grant
+                    // because the token had no consumer until Phase 5)
+                    'return.initiate',
+                    // Damaged stock (floor-level reporting — all roles)
+                    'damage.report',
                     // Reporting (own today only)
                     'report.view.own_today',
                 ],
@@ -202,6 +218,9 @@ class RolePermissionSeeder extends Seeder
                     'inventory.view.all_branches',
                     // Customers
                     'customer.create',
+                    // Damaged stock (floor-level reporting — all roles; the
+                    // online channel reports damage on garments in its custody)
+                    'damage.report',
                     // Reporting (own today only)
                     'report.view.own_today',
                 ],
@@ -216,6 +235,8 @@ class RolePermissionSeeder extends Seeder
                     'online.refund.approve.limited', 'online.reservation.release',
                     // Courier reconciliation
                     'courier.settlement.reconcile',
+                    // Damaged stock (floor-level reporting — all roles)
+                    'damage.report',
                     // Inventory
                     'inventory.view.all_branches',
                     // Customers
