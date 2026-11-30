@@ -21,7 +21,7 @@
 | 4.3 Cancellation Before Dispatch & Manual Reservation Release Core | COMPLETE | 74ff685 |
 | 4.4 Online Orders UI — Create, Source, Confirm, Track, Cancel | COMPLETE | 03eac75 |
 | 4.5 Transfer Tracking & Online-Channel Receiving Sync | COMPLETE | 45a58d5 |
-| 4.6 Courier Dispatch, Delivery Confirmation & Cancel-After-Dispatch | PLANNED | — |
+| 4.6 Courier Dispatch, Delivery Confirmation & Cancel-After-Dispatch | COMPLETE | e873caf |
 | 4.7 Online Payment Tracking — Advance / COD (Idempotent Recording) | PLANNED | — |
 | 4.8 Courier COD Settlement Reconciliation & Minimal Cash Posting | PLANNED | — |
 | 4.9 Phase 4 Integration & Hardening | PLANNED | — |
@@ -553,15 +553,17 @@ Branch scope: online team/supervisor operate on the online channel branch; admin
 - `tests/Concurrency/OnlineOrderConcurrencyTest.php` addition: dispatch racing a (theoretical) competing write on the same garment → lock discipline holds; ascending-id proof for multi-item dispatch.
 
 ### Acceptance criteria — Session 4.6
-- [ ] Dispatch marks garments sold ONLY via `record()` under the ADR-020 convention — `GarmentWriterGuardTest` stays green (no allow-list growth).
-- [ ] No new movement type introduced; `sale` movement carries `reference_type='online_order'` (tested); R2 guard untouched.
-- [ ] Unpaid orders cannot dispatch (rule tested); payment/order status independence asserted.
-- [ ] Cancel-after-dispatch boundary: order-level only, Phase 5 deferral documented, zero garment mutation (test).
-- [ ] Dispatch slip: both formats, no tax line, no cost (ADR-010 tests).
-- [ ] R3 consistency battery extended and green with the online-dispatch case.
-- [ ] Atomicity + contention: raced dispatch fails cleanly, ascending-id locks (tests).
-- [ ] Full suite green on fresh PostgreSQL + Pint clean; numbers recorded.
-- [ ] Committed AND pushed (`feat(online): courier dispatch, delivery confirmation & cancel-after-dispatch`).
+- [x] Dispatch marks garments sold ONLY via `record()` under the ADR-020 convention — `GarmentWriterGuardTest` stays green (no allow-list growth) — order row locked + re-verified inside ONE transaction, garments locked ascending-id, post-lock re-validation (e873caf; `OnlineOrderDispatchTest`, `GarmentWriterGuardTest` in the 1100-test run).
+- [x] No new movement type introduced; `sale` movement carries `reference_type='online_order'` (tested); R2 guard untouched (`InventoryMovement::TYPE_SALE` from `available` — the same mapping POS uses; asserted per garment in the happy-path test).
+- [x] Unpaid orders cannot dispatch (rule tested); payment/order status independence asserted — unpaid-ADVANCE rejected with the named rule (zero side effects proven); unpaid-COD dispatches (the rule-2 amendment above) and NEVER auto-derives payment status (cod `unpaid` stays `unpaid`, `cod_pending` stays `cod_pending`; advance `advance_received` stays through dispatch AND delivery).
+- [x] Cancel-after-dispatch boundary: order-level only, Phase 5 deferral documented, zero garment mutation (test) — advance ⇒ `refund_pending`, cod ⇒ `cancelled`; garments stay sold with zero new movements; items keep `courier_dispatched`; delivered orders rejected with the Phase 5 pointer.
+- [x] Dispatch slip: both formats, no tax line, no cost (ADR-010 tests) — COD slip carries the "Collect Tk X" line + courier/tracking/signature; reprint allowed; blocked pre-dispatch (redirect).
+- [x] R3 consistency battery extended and green with the online-dispatch case — the full WF-8→WF-9 chain inside `ProjectionConsistencyTest`: three-way agreement exact, `reconcile()` zero drift, sold garments leave the tracked buckets.
+- [x] Atomicity + contention: raced dispatch fails cleanly, ascending-id locks (tests) — competitor holds the garment row lock → dispatch genuinely blocks (55P03) → committed competitor wins → retry fails with the NAMED item and zero partial dispatch state; multi-item dispatch locks ascending regardless of item order.
+- [x] Full suite green on fresh PostgreSQL + Pint clean; numbers recorded — **1072/3,619 → 1100/3,870, exit 0, 180.8s** on fresh-migrated `nondon_test` (PostgreSQL 16.4); Pint 299 files PASS; `route:list` verified (slip route registered).
+- [x] Committed AND pushed (`feat(online): courier dispatch, delivery confirmation & cancel-after-dispatch`).
+
+**Session notes (4.6):** (1) The dispatch payment precondition landed with a rule-2 amendment (documented at the deliverable above + the service docblock): unpaid-ADVANCE rejected exactly as specified; COD dispatches from `unpaid` until 4.7 starts establishing `cod_pending` at confirmation — dispatching an unpaid COD order IS the normal COD flow, and payment status is never auto-derived (two named tests). (2) WF-9 lifecycle authorization: dispatch/deliver/cancel-after-dispatch all gated by `online.order.dispatch` via the policy's dispatch() (the §3.5 matrix row "Dispatch to courier": online_team/supervisor/admin); the pre-dispatch cancel stays under `online.order.cancel` — documented on the policy. (3) Delivery mirrors items courier_dispatched → delivered (the docs/03 item lifecycle); cancel-after-dispatch deliberately leaves items at `courier_dispatched` (no enum extension without an ADR — the §4.3 precedent). (4) markDelivered/cancelDispatchedOrder fire no domain events — the plan names only `OnlineOrderDispatched`; both are audited with explicit actor attribution. (5) The slip gate is the dispatch TIMESTAMP (not a status list): every post-dispatch state (incl. cancel-after-dispatch outcomes) keeps its slip for reference; pre-dispatch cancellations never gained courier fields and redirect. (6) ADR-020/ADR-006/ADR-011/ADR-010 all cited from code docblocks; no ADR needed — no architectural decision beyond the documented precondition amendment. Next session: 4.7 (payment tracking — the replay criterion).
 
 ---
 
