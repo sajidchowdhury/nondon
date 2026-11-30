@@ -59,6 +59,11 @@
                                 {{ __('Online Orders') }}
                             </x-nav-link>
                             @endcan
+                            @can('viewAny', \App\Modules\Courier\Models\CourierSettlement::class)
+                            <x-nav-link href="{{ route('courier.settlements.index') }}" :active="request()->routeIs('courier.*')">
+                                {{ __('Courier Settlements') }}
+                            </x-nav-link>
+                            @endcan
                             @can('viewAny', \App\Modules\Transfers\Models\TransferRequest::class)
                             <x-nav-link href="{{ route('transfers.index') }}" :active="request()->routeIs('transfers.*')">
                                 {{ __('Transfers') }}

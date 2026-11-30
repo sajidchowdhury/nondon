@@ -4,6 +4,7 @@ namespace App\Modules\Online\Http\Livewire\Orders;
 
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductSize;
+use App\Modules\Courier\Models\CourierSettlement;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Services\StockQueryService;
@@ -637,6 +638,24 @@ class OnlineOrderView extends Component
             // controller; every post-dispatch state keeps its slip for
             // reference (reprint allowed).
             'canPrintSlip' => $canManageDispatch && $this->order->courier_dispatched_at !== null,
+            // Session 4.8 (WF-16 — the 4.7 hint's promised wiring): once a
+            // COD order is cod_settled, the payment card names the
+            // settlement(s) that claimed it (the claiming statuses only —
+            // a duplicate-status line never claims). Bounded: one order's
+            // lines → its settlements, ids/numbers/dates only.
+            'settlements' => $this->order->payment_status === OnlineOrder::PAYMENT_STATUS_COD_SETTLED
+                ? CourierSettlement::query()
+                    ->whereHas('lines', function ($q) {
+                        $q->where('online_order_id', $this->order->id)
+                            ->whereIn('match_status', [
+                                CourierSettlement::MATCH_MATCHED,
+                                CourierSettlement::MATCH_SHORT,
+                                CourierSettlement::MATCH_EXCESS,
+                            ]);
+                    })
+                    ->orderBy('id')
+                    ->get(['id', 'settlement_number', 'settlement_date'])
+                : collect(),
             'timeline' => $this->buildTimeline(),
             'branchCodes' => Branch::query()->orderBy('id')->pluck('code', 'id'),
             'missingItems' => $this->missingAtOnlineItems(),

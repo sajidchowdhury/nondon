@@ -162,9 +162,20 @@
             @endif
             @if($order->payment_method === \App\Modules\Online\Models\OnlineOrder::PAYMENT_METHOD_COD)
             <div class="md:col-span-3">
-                <dd class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900 rounded-md p-3">
-                    {{ __('Cash on delivery — the amount is collected at the door and settles via the courier settlement flow (Session 4.8). Delivery does not change the payment status.') }}
+                @if($order->payment_status === \App\Modules\Online\Models\OnlineOrder::PAYMENT_STATUS_COD_SETTLED)
+                {{-- Session 4.8 (WF-16): the hint becomes the actual settlement
+                     record — the settlement(s) that claimed this order, linked. --}}
+                <dd class="text-sm text-green-700 dark:text-green-300 bg-green-50 dark:bg-green-900 rounded-md p-3">
+                    {{ __('Cash on delivery — settled via courier settlement:') }}
+                    @foreach($settlements as $settlement)
+                    <a href="{{ route('courier.settlements.show', $settlement) }}" wire:navigate class="font-medium underline">{{ $settlement->settlement_number }}</a>@if(!$loop->last), @endif
+                    @endforeach
                 </dd>
+                @else
+                <dd class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900 rounded-md p-3">
+                    {{ __('Cash on delivery — the amount is collected at the door and settles via the courier settlement flow. Delivery does not change the payment status.') }}
+                </dd>
+                @endif
             </div>
             @endif
         </dl>

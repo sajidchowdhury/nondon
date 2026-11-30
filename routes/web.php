@@ -6,6 +6,9 @@ use App\Modules\Catalog\Http\Livewire\Products\ProductCreate;
 use App\Modules\Catalog\Http\Livewire\Products\ProductEdit;
 use App\Modules\Catalog\Http\Livewire\Products\ProductList;
 use App\Modules\Catalog\Http\Livewire\Products\ProductView;
+use App\Modules\Courier\Http\Livewire\Settlements\CourierSettlementCreate;
+use App\Modules\Courier\Http\Livewire\Settlements\CourierSettlementList;
+use App\Modules\Courier\Http\Livewire\Settlements\CourierSettlementView;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerCreate;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerEdit;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerList;
@@ -251,6 +254,16 @@ Route::middleware('auth')->group(function () {
         Route::get('/orders/{order}/dispatch-slip', DispatchSlipController::class)->name('orders.slip');
 
         Route::post('/orders', [OnlineOrderController::class, 'store'])->name('orders.store');
+    });
+
+    // Courier settlement routes (Session 4.8 — WF-16 COD reconciliation).
+    // Policy-gated: courier.settlement.reconcile — online_supervisor +
+    // main_branch_admin ONLY (docs/17 §3.5 row "Courier settlement");
+    // each Livewire component authorizes against CourierSettlementPolicy.
+    Route::prefix('courier')->name('courier.')->group(function () {
+        Route::get('/settlements', CourierSettlementList::class)->name('settlements.index');
+        Route::get('/settlements/create', CourierSettlementCreate::class)->name('settlements.create');
+        Route::get('/settlements/{settlement}', CourierSettlementView::class)->name('settlements.show');
     });
 
     // Transfer Management routes (Session 3.7)

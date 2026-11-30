@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Modules\Audit\AuditServiceProvider;
 use App\Modules\Catalog\CatalogServiceProvider;
+use App\Modules\Courier\CourierServiceProvider;
 use App\Modules\Customers\CustomersServiceProvider;
 use App\Modules\Identity\IdentityServiceProvider;
 use App\Modules\Inventory\InventoryServiceProvider;
@@ -59,6 +60,7 @@ class AppServiceProvider extends ServiceProvider
             SalesServiceProvider::class,
             TransfersServiceProvider::class,
             OnlineServiceProvider::class,
+            CourierServiceProvider::class,
             // \App\Modules\OnlineOrders\OnlineOrdersServiceProvider::class,
             // \App\Modules\Returns\ReturnsServiceProvider::class,
             // \App\Modules\Cash\CashServiceProvider::class,

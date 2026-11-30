@@ -8,6 +8,8 @@ use App\Modules\Catalog\Models\ProductSize;
 use App\Modules\Catalog\Policies\PricePolicy;
 use App\Modules\Catalog\Policies\ProductPolicy;
 use App\Modules\Catalog\Policies\ProductSizePolicy;
+use App\Modules\Courier\Models\CourierSettlement;
+use App\Modules\Courier\Policies\CourierSettlementPolicy;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Policies\CustomerPolicy;
 use App\Modules\Identity\Models\User;
@@ -55,6 +57,7 @@ class AuthServiceProvider extends ServiceProvider
         SaleInvoice::class => SaleInvoicePolicy::class,
         TransferRequest::class => TransferRequestPolicy::class,
         OnlineOrder::class => OnlineOrderPolicy::class,
+        CourierSettlement::class => CourierSettlementPolicy::class,
     ];
 
     /**
