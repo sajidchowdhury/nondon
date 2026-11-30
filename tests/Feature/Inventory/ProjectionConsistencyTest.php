@@ -41,9 +41,14 @@ use App\Modules\Inventory\Models\GarmentCurrentStock;
 use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Inventory\Services\InventoryMovementService;
 use App\Modules\Inventory\Services\StockProjectionService;
+use App\Modules\Online\Models\OnlineOrder;
+use App\Modules\Online\Services\OnlineOrderService;
 use App\Modules\Organization\Models\Branch;
+use App\Modules\Transfers\Models\TransferRequest;
+use App\Modules\Transfers\Services\TransferService;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -330,6 +335,124 @@ test('rejected operations leave no three-way drift (guards never half-write)', f
     // The garment is untouched and all three sources still agree.
     expect($garment->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE);
 
+    expectThreeWayAgreement();
+    expect($this->projectionService->reconcile())->toBeEmpty();
+});
+
+/*
+|--------------------------------------------------------------------------
+| Session 4.6 — the ONLINE-DISPATCH case (docs/17 §4.6 deliverable 6)
+|--------------------------------------------------------------------------
+|
+| The new sale path (courier dispatch marks the online-channel garments
+| sold through InventoryMovementService::record('sale', reference_type:
+| 'online_order') — the ONE sanctioned path, ADR-020) must leave the
+| three-way agreement EXACTLY intact: sold garments leave the tracked
+| buckets, the source branch's available bucket drops by exactly the
+| dispatched count, and the projection reports zero drift.
+|
+| Driven through the REAL Phase 4 lifecycle (create → confirm → approve
+| → dispatch → receive → courier dispatch) so the whole WF-8→WF-9 chain
+| is inside the consistency battery, not just the final write.
+*/
+
+test('online-order dispatch battery: garments sold via the sanctioned sale path leave the three-way agreement exactly intact', function () {
+    // The online lifecycle needs the permission matrix (the services
+    // authorize through policies).
+    $this->seed(RolePermissionSeeder::class);
+
+    $service = $this->movementService;
+
+    $product = Product::factory()->create();
+    $size = ProductSize::factory()->for($product)->create();
+
+    // 3 garments received at B1 — the source branch for the online order.
+    collect(range(1, 3))->each(function () use ($product, $size, $service) {
+        $garment = Garment::factory()->for($product)->for($size)->create(['current_branch_id' => $this->b1->id]);
+        $service->record($garment, InventoryMovement::TYPE_GOODS_RECEIPT, ['to_branch_id' => $this->b1->id]);
+    });
+
+    // One B1 garment sold by a plain POS-style sale (baseline churn — the
+    // battery already covers it; kept so the online case runs on a mixed
+    // bucket).
+    $posVictim = Garment::where('product_id', $product->id)
+        ->where('current_branch_id', $this->b1->id)
+        ->where('current_status', Garment::STATUS_AVAILABLE)
+        ->orderBy('id')
+        ->first();
+    $service->record($posVictim, InventoryMovement::TYPE_SALE);
+
+    expect(Garment::where('product_id', $product->id)->where('current_branch_id', $this->b1->id)->where('current_status', Garment::STATUS_AVAILABLE)->count())->toBe(2);
+
+    // The ONLINE path, through the real services: create → confirm →
+    // approve → dispatch → receive → courier dispatch (2 items).
+    $onlineBranch = Branch::where('is_online_channel', true)->firstOrFail();
+    $staff = User::factory()->forBranch($onlineBranch)->onlineChannel()->create();
+    $staff->assignRole('online_team');
+    $staff = $staff->fresh();
+
+    $items = [
+        ['product_id' => $product->id, 'final_price' => 1200],
+        ['product_id' => $product->id, 'final_price' => 1200],
+    ];
+
+    $order = app(OnlineOrderService::class)->createOrder([
+        'phone' => '01712000077',
+        'payment_method' => 'cod',
+        'items' => $items,
+    ], $staff);
+
+    $order = app(OnlineOrderService::class)->confirmOrder($order, $staff);
+    expect($order->fresh()->status)->toBe(OnlineOrder::STATUS_TRANSFERS_PENDING);
+
+    $supervisor = User::factory()->forBranch($this->b1)->create();
+    $supervisor->assignRole('branch_supervisor');
+    $supervisor = $supervisor->fresh();
+
+    foreach ($order->fresh()->items()->orderBy('id')->get() as $item) {
+        $transfer = TransferRequest::findOrFail($item->transfer_request_id);
+        app(TransferService::class)->approve($transfer, $supervisor);
+        app(TransferService::class)->dispatch($transfer->fresh(), $supervisor);
+    }
+
+    $receiver = User::factory()->create();
+    $receiver->assignRole('main_branch_admin');
+    $receiver = $receiver->fresh();
+    auth()->login($receiver);
+
+    foreach ($order->fresh()->items()->orderBy('id')->get() as $item) {
+        $transfer = TransferRequest::findOrFail($item->transfer_request_id);
+        app(TransferService::class)->receive($transfer->fresh(), $receiver, [$item->garment_id]);
+    }
+
+    expect($order->fresh()->status)->toBe(OnlineOrder::STATUS_TRANSFERS_RECEIVED);
+
+    $dispatched = app(OnlineOrderService::class)->dispatchToCourier(
+        $order->fresh(),
+        $staff->fresh(),
+        'Pathao',
+        'PTH-R3',
+    );
+
+    // WF-9 outcome: both garments sold via the sanctioned sale path with
+    // the online_order reference.
+    expect($dispatched->status)->toBe(OnlineOrder::STATUS_COURIER_DISPATCHED)
+        ->and(Garment::where('current_status', Garment::STATUS_SOLD)->count())->toBe(3) // 1 POS + 2 online
+        ->and(InventoryMovement::where('movement_type', InventoryMovement::TYPE_SALE)
+            ->where('reference_type', 'online_order')
+            ->where('reference_id', $order->id)
+            ->count())->toBe(2);
+
+    // B1's available bucket dropped by EXACTLY the 2 dispatched garments
+    // (3 received − 1 POS sale − 2 online dispatch = 0).
+    expect(Garment::where('product_id', $product->id)
+        ->where('current_branch_id', $this->b1->id)
+        ->where('current_status', Garment::STATUS_AVAILABLE)
+        ->count())->toBe(0);
+
+    // THE ORACLE: the three sources agree on every bucket after the
+    // online-dispatch case, and the projection reports zero drift — the
+    // new sale path cannot drift the projection.
     expectThreeWayAgreement();
     expect($this->projectionService->reconcile())->toBeEmpty();
 });

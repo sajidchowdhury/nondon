@@ -59,6 +59,7 @@ use Database\Seeders\FiscalYearSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
@@ -754,3 +755,255 @@ describe('real concurrency — manual release versus in-flight dispatch', functi
         expect(TransferRequest::find($transfer->id)->status)->toBe(TransferRequest::STATUS_DISPATCHED);
     });
 });
+
+/*
+|--------------------------------------------------------------------------
+| Session 4.6 — Courier dispatch contention (docs/17 §4.6 deliverable 6)
+|--------------------------------------------------------------------------
+|
+| The dispatch is the WF-9 moment — garments leave the stock world. The
+| two contention requirements of the deliverable, on the same
+| two-connection harness:
+|
+|   9. Dispatch racing a competing write on the same garment — the
+|      in-flight competitor holds the row lock; the dispatch genuinely
+|      BLOCKS (55P03); the committed competitor wins and the dispatch
+|      retry fails with the NAMED item — zero partial dispatch state
+|      (order stays transfers_received, items keep received_at_online,
+|      zero dispatch-side sale movements, zero dispatch audit rows).
+|  10. Ascending-id lock proof for MULTI-ITEM dispatch (the ADR-020
+|      global lock discipline — the dispatch touches its garments in
+|      ascending id order regardless of item order, so it can never
+|      deadlock against POS sales, confirmations, cancellations).
+|
+| Fixture: a committed transfers_received order driven through the REAL
+| service path (create → confirm → approve → dispatch → receive) — the
+| harness has no outer transaction, so every step commits.
+*/
+
+/**
+ * A transfers_received order with $unitCount items on COMMITTED data —
+ * the Session 4.6 dispatch-contention fixture (one garment per item at
+ * the source branch; the full 4.1-4.5 service path, every step
+ * committed).
+ *
+ * @return array{order: OnlineOrder, items: Collection<int, OnlineOrderItem>, garments: Collection<int, Garment>}
+ */
+function ooDispatchReadyOrder(Branch $sourceBranch, Product $product, int $unitCount): array
+{
+    foreach (range(1, $unitCount) as $i) {
+        availableGarmentAtBranch($sourceBranch, $product);
+    }
+
+    $staff = onlineTeamMember();
+
+    $items = [];
+
+    for ($i = 0; $i < $unitCount; $i++) {
+        $items[] = ['product_id' => $product->id, 'final_price' => 1500];
+    }
+
+    $order = app(OnlineOrderService::class)->createOrder([
+        'phone' => '01712000141',
+        'payment_method' => 'cod',
+        'items' => $items,
+    ], $staff);
+
+    $order = app(OnlineOrderService::class)->confirmOrder($order, $staff);
+
+    $sourceSupervisor = supervisor($sourceBranch);
+
+    foreach ($order->fresh()->items()->orderBy('id')->get() as $item) {
+        $transfer = TransferRequest::findOrFail($item->transfer_request_id);
+        app(TransferService::class)->approve($transfer, $sourceSupervisor);
+        app(TransferService::class)->dispatch($transfer->fresh(), $sourceSupervisor);
+    }
+
+    $receiver = adminUser();
+    auth()->login($receiver);
+
+    foreach ($order->fresh()->items()->orderBy('id')->get() as $item) {
+        $transfer = TransferRequest::findOrFail($item->transfer_request_id);
+        app(TransferService::class)->receive($transfer->fresh(), $receiver, [$item->garment_id]);
+    }
+
+    $fresh = $order->fresh();
+    expect($fresh->status)->toBe(OnlineOrder::STATUS_TRANSFERS_RECEIVED, 'fixture precondition — the 4.5 gate fired');
+
+    $freshItems = $fresh->items()->orderBy('id')->get();
+
+    return [
+        'order' => $fresh,
+        'items' => $freshItems,
+        'garments' => $freshItems->map(fn ($item) => Garment::findOrFail($item->garment_id)),
+    ];
+}
+
+describe('real concurrency — courier dispatch versus a competing write', function () {
+    it('an in-flight competitor holds the garment row lock, blocks the dispatch (55P03); the committed competitor wins and the dispatch retry fails with the NAMED item — zero partial dispatch state', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+
+        $product = Product::factory()->create();
+        $fixture = ooDispatchReadyOrder($b1, $product, 1);
+        $order = $fixture['order'];
+        $garment = $fixture['garments'][0];
+
+        // Competing writer: a POS sale in-flight on the alt connection —
+        // holding the garment row lock with an uncommitted sold flip
+        // (exactly what SaleService holds mid-flight once it has won the
+        // garment; the projection sync is mirrored for fidelity).
+        ooHoldGarmentInFlight($garment, Garment::STATUS_SOLD);
+        ooAltConnection()->statement(
+            'update garment_current_stock set reservation_reference_type = null, reservation_reference_id = null where garment_id = ?',
+            [$garment->id],
+        );
+
+        // The dispatch on the default connection must genuinely BLOCK on
+        // the garment row lock — bounded lock_timeout turns it into 55P03.
+        ooExpectLockTimeout($this, fn () => app(OnlineOrderService::class)->dispatchToCourier(
+            $order,
+            onlineSupervisor(),
+            'Pathao',
+            'PTH-RACE',
+        ));
+
+        // The competitor commits — the sale won the race.
+        ooAltConnection()->commit();
+
+        // The dispatch RETRIES: the per-garment re-validation under the
+        // lock sees the SOLD garment — the item is named exactly, and the
+        // whole dispatch rolls back with ZERO side effects.
+        try {
+            app(OnlineOrderService::class)->dispatchToCourier(
+                $order->fresh(),
+                onlineSupervisor(),
+                'Pathao',
+                'PTH-RACE',
+            );
+            $this->fail('the dispatch retry must lose cleanly on the sold garment');
+        } catch (ValidationException $e) {
+            $message = $e->errors()['items'][0];
+            expect($message)->toContain('no longer available')
+                ->and($message)->toContain($garment->barcode);
+        }
+
+        // NO PARTIAL DISPATCH — the four-way zero:
+        //   the order never left transfers_received;
+        //   the item never left received_at_online;
+        //   the dispatch wrote NO sale movement (reference online_order);
+        //   the dispatch wrote NO audit row.
+        expect($order->fresh()->status)->toBe(OnlineOrder::STATUS_TRANSFERS_RECEIVED)
+            ->and($order->fresh()->items()->first()->status)->toBe(OnlineOrderItem::STATUS_RECEIVED_AT_ONLINE)
+            ->and(InventoryMovement::where('movement_type', 'sale')->where('reference_type', 'online_order')->count())->toBe(0)
+            ->and(AuditLog::where('action', 'online_order.dispatch')->count())->toBe(0)
+            ->and($order->fresh()->courier_name)->toBeNull();
+
+        // The competitor's committed state is intact (exactly-one sale).
+        expect(Garment::find($garment->id)->current_status)->toBe(Garment::STATUS_SOLD)
+            ->and(GarmentCurrentStock::find($garment->id)->current_status)->toBe(Garment::STATUS_SOLD);
+    });
+});
+
+describe('lock discipline — multi-item dispatch lock ordering', function () {
+    it('a multi-item dispatch acquires its garment locks in ascending id order, regardless of item order', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+        $b2 = Branch::where('code', 'B2')->first();
+
+        // Two products so the two items never share a garment pool; GLOW
+        // (the low id) belongs to the SECOND item's product, GHIGH to the
+        // FIRST's — item order and lock order intentionally disagree.
+        $productP1 = Product::factory()->create();
+        $productP2 = Product::factory()->create();
+
+        $glow = availableGarmentAtBranch($b2, $productP2);
+        $ghigh = availableGarmentAtBranch($b1, $productP1);
+        expect($glow->id)->toBeLessThan($ghigh->id);
+
+        $fixture = ooDispatchReadyOrderFixtureForTwoBranches($productP1, $productP2, $ghigh->id, $glow->id);
+
+        $lockQueries = [];
+        DB::listen(function ($query) use (&$lockQueries) {
+            if (str_contains($query->sql, 'for update') && str_contains($query->sql, 'garments')) {
+                $lockQueries[] = ['sql' => $query->sql, 'bindings' => $query->bindings];
+            }
+        });
+
+        $dispatched = app(OnlineOrderService::class)->dispatchToCourier(
+            $fixture['order'],
+            onlineSupervisor(),
+            'Pathao',
+            'PTH-LOCKORDER',
+        );
+
+        expect($dispatched->fresh()->status)->toBe(OnlineOrder::STATUS_COURIER_DISPATCHED);
+
+        // Both garments were locked, each via the deterministic per-garment
+        // query — and ACROSS the whole dispatch the locked garment ids
+        // ascend, even though the item order is the reverse.
+        $singleGarmentLocks = collect($lockQueries)
+            ->filter(fn (array $q) => str_contains($q['sql'], '"id" = ?'))
+            ->values();
+
+        expect($singleGarmentLocks->count())->toBeGreaterThanOrEqual(2, 'one ascending lock per item');
+        $singleGarmentLocks->each(fn (array $q) => expect($q['sql'])->toContain('order by')
+            ->and($q['sql'])->toContain('for update'));
+
+        $lockedIds = $singleGarmentLocks->map(fn (array $q) => (int) $q['bindings'][0])->values()->all();
+        expect($lockedIds)->toBe([$glow->id, $ghigh->id], 'locks acquired ascending garment id — GLOW first despite being item 2');
+
+        // Both items moved: each garment sold exactly once.
+        expect(InventoryMovement::where('movement_type', 'sale')->where('reference_type', 'online_order')->count())->toBe(2);
+    });
+});
+
+/**
+ * The two-item cross-branch dispatch fixture: item 1 pinned to $ghighId
+ * (P1, B1) and item 2 to $glowId (P2, B2) via explicit per-item garment
+ * overrides at confirm — so the item order and the ascending lock order
+ * intentionally disagree. Everything committed (the harness has no outer
+ * transaction).
+ *
+ * @return array{order: OnlineOrder}
+ */
+function ooDispatchReadyOrderFixtureForTwoBranches(Product $productP1, Product $productP2, int $ghighId, int $glowId): array
+{
+    $staff = onlineTeamMember();
+
+    $order = app(OnlineOrderService::class)->createOrder([
+        'phone' => '01712000151',
+        'payment_method' => 'cod',
+        'items' => [
+            ['product_id' => $productP1->id, 'final_price' => 1000],
+            ['product_id' => $productP2->id, 'final_price' => 2000],
+        ],
+    ], $staff);
+
+    // Confirm with explicit garment pins: item 1 → GHIGH, item 2 → GLOW.
+    $items = $order->fresh()->items()->orderBy('id')->get()->values();
+    $order = app(OnlineOrderService::class)->confirmOrder($order, $staff, [
+        $items[0]->id => $ghighId,
+        $items[1]->id => $glowId,
+    ]);
+
+    // Approve + dispatch + receive BOTH transfers (their source branches
+    // are the garments' branches — read from the transfer rows).
+    foreach ($order->fresh()->items()->orderBy('id')->get() as $item) {
+        $transfer = TransferRequest::findOrFail($item->transfer_request_id);
+        $sourceBranch = Branch::findOrFail($transfer->from_branch_id);
+        $sourceSupervisor = supervisor($sourceBranch);
+        app(TransferService::class)->approve($transfer, $sourceSupervisor);
+        app(TransferService::class)->dispatch($transfer->fresh(), $sourceSupervisor);
+    }
+
+    $receiver = adminUser();
+    auth()->login($receiver);
+
+    foreach ($order->fresh()->items()->orderBy('id')->get() as $item) {
+        $transfer = TransferRequest::findOrFail($item->transfer_request_id);
+        app(TransferService::class)->receive($transfer->fresh(), $receiver, [$item->garment_id]);
+    }
+
+    expect($order->fresh()->status)->toBe(OnlineOrder::STATUS_TRANSFERS_RECEIVED);
+
+    return ['order' => $order->fresh()];
+}

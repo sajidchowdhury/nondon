@@ -15,6 +15,7 @@ use App\Modules\Inventory\Services\StockQueryService;
 use App\Modules\Online\Events\OnlineOrderCancelled;
 use App\Modules\Online\Events\OnlineOrderConfirmed;
 use App\Modules\Online\Events\OnlineOrderCreated;
+use App\Modules\Online\Events\OnlineOrderDispatched;
 use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Online\Models\OnlineOrderItem;
 use App\Modules\Organization\Models\Branch;
@@ -172,6 +173,72 @@ use Illuminate\Validation\ValidationException;
  * workflow, no silent auto-cancellation). The released state is visible on
  * the ReservationBoard (garment no longer reserved) and the 4.4 order view
  * (flag columns).
+ *
+ * -----------------------------------------------------------------------
+ * COURIER DISPATCH (Session 4.6, docs/17 §4.6 — WF-9): dispatchToCourier()
+ * is the WF-9 transaction — the moment the garments LEAVE the stock world
+ * (docs/17 §1: "courier dispatch — which marks garments sold via the one
+ * sanctioned mutation path"). ONE transaction: the order row is locked and
+ * re-verified (transfers_received — the 4.5 gate) INSIDE the lock, the
+ * payment precondition is re-checked under the same lock, then every
+ * item's garment is locked in ASCENDING id order (the ADR-020 global lock
+ * discipline — mirrors SaleService/TransferService/confirmOrder so a
+ * concurrent POS sale, confirmation, cancellation or release can never
+ * deadlock), availability is re-validated UNDER the lock, and the garment
+ * is marked sold THROUGH InventoryMovementService::record('sale',
+ * reference_type: 'online_order', reference_id: order id) — the ONE
+ * sanctioned path (ADR-020). NO new movement type is introduced (§3.6
+ * decision 3): `sale` from `available` is the same mapping POS uses.
+ *
+ * PAYMENT PRECONDITION (the documented matrix): advance orders dispatch
+ * ONLY from advance_received — an unpaid advance order is REJECTED with a
+ * named rule (the advance must be recorded first, Session 4.7's
+ * recordAdvance(); this protects the revenue-recognition and COD-
+ * reconciliation invariant). COD orders dispatch from cod_pending OR
+ * unpaid: the plan's "cod ⇒ cod_pending" is satisfied from Session 4.7
+ * onward (markCodPending is established at CONFIRMATION — docs/17 §4.7 +
+ * Appendix B-3), but Session 4.6 must not gate dispatch on a status 4.7
+ * has not started maintaining — dispatching an unpaid COD order IS the
+ * normal COD flow (the courier collects the money at the door), so the
+ * unpaid allowance is documented here and in docs/17 §4.6 (rule 2
+ * amendment, same commit). Payment status NEVER auto-derives at dispatch
+ * or delivery (WF-9: "remains") — the independence matrix is asserted by
+ * test (the 4.7 contract).
+ *
+ * DELIVERY (markDelivered): courier_dispatched → delivered +
+ * delivered_at; items mirror courier_dispatched → delivered (one-way,
+ * docs/03 §3.8 item lifecycle). COD orders stay cod_pending (settlement
+ * is WF-16 / Session 4.8); advance orders stay advance_received.
+ *
+ * CANCEL-AFTER-DISPATCH (cancelDispatchedOrder — the Phase 5 boundary,
+ * §3.6 decision 6): legal ONLY from courier_dispatched (NOT delivered —
+ * delivered orders are the Phase 5 returns workflow). The mapping is
+ * payment-method-driven and order-level ONLY:
+ *   - advance ⇒ refund_pending (the money was collected — the refund
+ *     workflow that resolves it is Phase 5);
+ *   - cod ⇒ cancelled (the money was never collected — no refund is
+ *     pending; the parcel recall is a courier operation).
+ * Garments STAY `sold` (zero garment mutation, zero movements — the
+ * WF-10 online return path routes them back in Phase 5, @deferred);
+ * items keep `courier_dispatched` (docs/03's item enum has no cancelled
+ * value and extending it would need an ADR — the ORDER status carries
+ * the cancellation, the same documented decision as §4.3); payment
+ * status is untouched (refunded/partially_refunded are Phase 5 exits —
+ * §4.6 deliverable 3).
+ *
+ * Authorization (docs/17 §3.5 matrix row "Dispatch to courier"): the
+ * WF-9 lifecycle actions (dispatch / deliver / cancel-after-dispatch)
+ * are gated by the `online.order.dispatch` token via the policy's
+ * dispatch() — online_team, online_supervisor, main_branch_admin; the
+ * pre-dispatch cancellation (§4.3) stays under `online.order.cancel`.
+ * The service owns every state rule, re-verified under the order row
+ * lock; audit (online_order.dispatch / .deliver / .cancel) is written
+ * INSIDE the respective transaction with EXPLICIT actor attribution
+ * (the 3.12.5 pattern) and rolls back with it. OnlineOrderDispatched
+ * fires AFTER the dispatch commit only (docs/14 §3.12.6); deliver and
+ * cancel-after-dispatch fire no domain events — nothing subscribes to
+ * them in Phase 4, and the plan names only OnlineOrderDispatched
+ * (§4.6 deliverable 1).
  */
 class OnlineOrderService
 {
@@ -925,6 +992,467 @@ class OnlineOrderService
 
         // NOTE: no domain event — the release is a stock-state correction
         // with its own audit trail; nothing subscribes to it (ADR-008).
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Courier dispatch, delivery confirmation, cancel-after-dispatch
+    | (Session 4.6, docs/17 §4.6 — WF-9)
+    |--------------------------------------------------------------------------
+    |
+    | The WF-9 lifecycle: dispatch (garments sold via the ONE sanctioned
+    | path), delivery confirmation, and the cancel-after-dispatch boundary
+    | to Phase 5. Design + authorization + payment-precondition decisions
+    | are documented on the class docblock (Session 4.6 section).
+    */
+
+    /**
+     * Dispatch an online order to a courier (WF-9, Session 4.6).
+     *
+     * ONE transaction: the order row is locked and re-verified
+     * (`transfers_received` — the 4.5 gate) INSIDE the lock; the payment
+     * precondition matrix is re-checked under the same lock; every item's
+     * garment is locked in ASCENDING id order (ADR-020 — the global lock
+     * discipline), availability is RE-VALIDATED under the lock, and the
+     * garment is marked sold THROUGH InventoryMovementService::record()
+     * (the one sanctioned path — `sale` with reference_type
+     * 'online_order'; no new movement type, §3.6 decision 3). Items move
+     * received_at_online → courier_dispatched; the order carries the
+     * courier free-text fields (ADR-011) + courier_dispatched_at. Any
+     * failure rolls back the WHOLE dispatch: zero sold garments, zero
+     * item changes, no audit rows (audit is atomic with the write).
+     *
+     * Precondition matrix (documented on the class docblock): advance
+     * orders dispatch ONLY from advance_received (unpaid advance → the
+     * named rejection); COD orders from cod_pending OR unpaid (the 4.7
+     * markCodPending-at-confirmation reality; never auto-derived here).
+     *
+     * @param  string  $courierName  free-text (ADR-011), 1-100 chars after trim
+     * @param  string  $trackingNumber  free-text (ADR-011), 1-100 chars after trim
+     *
+     * @throws AuthorizationException when the staff member lacks
+     *                                online.order.dispatch (policy dispatch)
+     * @throws ValidationException on any state/validation failure — always
+     *                             with zero side effects; a raced garment
+     *                             names its item exactly (the 4.2 contract)
+     */
+    public function dispatchToCourier(OnlineOrder $order, User $staff, string $courierName, string $trackingNumber): OnlineOrder
+    {
+        // Authorization at the composite level (docs/17 §3.5): the policy
+        // owns the online.order.dispatch token; the service owns the state
+        // machine (re-verified under the lock below).
+        if (! $staff->can('dispatch', $order)) {
+            throw new AuthorizationException(__('You do not have permission to dispatch online orders.'));
+        }
+
+        // Free-text courier fields (ADR-011): mandatory, trimmed, ≤100
+        // chars (docs/03 §3.8 column widths). Validation lives HERE (the
+        // service layer) — never the UI.
+        $courierName = trim($courierName);
+        $trackingNumber = trim($trackingNumber);
+
+        if ($courierName === '') {
+            throw ValidationException::withMessages([
+                'courier_name' => __('A courier name is mandatory for dispatch.'),
+            ]);
+        }
+
+        if (mb_strlen($courierName) > 100) {
+            throw ValidationException::withMessages([
+                'courier_name' => __('The courier name must be 100 characters or fewer.'),
+            ]);
+        }
+
+        if ($trackingNumber === '') {
+            throw ValidationException::withMessages([
+                'courier_tracking_number' => __('A courier tracking number is mandatory for dispatch.'),
+            ]);
+        }
+
+        if (mb_strlen($trackingNumber) > 100) {
+            throw ValidationException::withMessages([
+                'courier_tracking_number' => __('The courier tracking number must be 100 characters or fewer.'),
+            ]);
+        }
+
+        // Fast state guard before any lock — clear errors, zero side
+        // effects (the authoritative re-check runs under the lock).
+        if ($order->status !== OnlineOrder::STATUS_TRANSFERS_RECEIVED) {
+            throw ValidationException::withMessages([
+                'status' => __('Only orders with every item received at the online channel (transfers_received) can be dispatched — current status: :status.', [
+                    'status' => $order->statusLabel(),
+                ]),
+            ]);
+        }
+
+        $onlineBranch = Branch::where('is_online_channel', true)->first();
+
+        if (! $onlineBranch) {
+            throw ValidationException::withMessages([
+                'branches' => __('The online channel branch is missing — cannot dispatch an online order.'),
+            ]);
+        }
+
+        /*
+         * The garments to sell, in ASCENDING id order (ADR-020): one item
+         * is one garment (§3.6 decision 8); the 4.5 gate guarantees every
+         * item is received_at_online — an item missing its garment here is
+         * a data anomaly and fails the dispatch defensively (zero writes).
+         */
+        $items = $order->items->sortBy(fn (OnlineOrderItem $item) => (int) ($item->garment_id ?? 0))->values();
+
+        foreach ($items as $item) {
+            if ($item->status !== OnlineOrderItem::STATUS_RECEIVED_AT_ONLINE || $item->garment_id === null) {
+                throw ValidationException::withMessages([
+                    'items' => [__('Item :index (:product) is not received at the online channel (item status: :status) — dispatch aborted.', [
+                        'index' => $item->id,
+                        'product' => $this->itemProductLabel($item),
+                        'status' => ucfirst(str_replace('_', ' ', $item->status)),
+                    ])],
+                ]);
+            }
+        }
+
+        $order = DB::transaction(function () use ($order, $staff, $courierName, $trackingNumber, $items, $onlineBranch) {
+            // Lock the ORDER row and re-verify state + payment INSIDE the
+            // lock — a concurrent confirm/cancel/dispatch serializes here.
+            $order = $this->lockOrder($order->getKey());
+
+            if ($order->status !== OnlineOrder::STATUS_TRANSFERS_RECEIVED) {
+                throw ValidationException::withMessages([
+                    'status' => __('Only orders with every item received at the online channel (transfers_received) can be dispatched — current status: :status.', [
+                        'status' => $order->statusLabel(),
+                    ]),
+                ]);
+            }
+
+            $this->assertPaymentReadyForDispatch($order);
+
+            $previousStatus = $order->status;
+            $soldCount = 0;
+
+            foreach ($items as $item) {
+                // Lock THE garment row (ascending-id across the whole
+                // dispatch — the items collection above was sorted by
+                // garment id) and RE-VALIDATE under the lock: a concurrent
+                // writer that claimed the garment after the pre-read is
+                // detected HERE — never overwritten (the 4.2 pattern).
+                $garment = Garment::whereKey($item->garment_id)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $garment || $garment->current_status !== Garment::STATUS_AVAILABLE) {
+                    throw ValidationException::withMessages([
+                        'items' => [__('Item :index (:product): garment :barcode is no longer available at the online channel (current status: :status) — dispatch aborted, nothing was sold.', [
+                            'index' => $item->id,
+                            'product' => $this->itemProductLabel($item),
+                            'barcode' => $garment?->barcode ?? ('#'.$item->garment_id),
+                            'status' => $garment?->current_status ?? 'unknown',
+                        ])],
+                    ]);
+                }
+
+                if ((int) $garment->current_branch_id !== (int) $onlineBranch->id) {
+                    throw ValidationException::withMessages([
+                        'items' => [__('Item :index (:product): garment :barcode is not at the online channel branch (stale location) — dispatch aborted, nothing was sold.', [
+                            'index' => $item->id,
+                            'product' => $this->itemProductLabel($item),
+                            'barcode' => $garment->barcode,
+                        ])],
+                    ]);
+                }
+
+                // THE sanctioned write path (ADR-020): ledger row + garment
+                // state + projection sync + inventory audit, atomically in
+                // this transaction. `sale` from `available` is the SAME
+                // mapping POS uses — no new movement type (§3.6 decision
+                // 3). reference_type 'online_order' is the WF-9 reference
+                // convention (docs/04 WF-9 step 4).
+                $this->inventoryMovementService->record(
+                    garment: $garment,
+                    movementType: InventoryMovement::TYPE_SALE,
+                    context: [
+                        'reference_type' => 'online_order',
+                        'reference_id' => $order->id,
+                        'performed_by' => $staff->id,
+                        'notes' => 'Courier dispatch (online order '.$order->order_number.')',
+                    ],
+                );
+
+                $soldCount++;
+            }
+
+            // Items mirror the dispatch — one-way from received_at_online.
+            $order->items()
+                ->where('status', OnlineOrderItem::STATUS_RECEIVED_AT_ONLINE)
+                ->update(['status' => OnlineOrderItem::STATUS_COURIER_DISPATCHED]);
+
+            // Order → courier_dispatched with the courier free-text fields
+            // (ADR-011) + the dispatch timestamp (WF-9 step 4).
+            $order->update([
+                'status' => OnlineOrder::STATUS_COURIER_DISPATCHED,
+                'courier_name' => $courierName,
+                'courier_tracking_number' => $trackingNumber,
+                'courier_dispatched_at' => now(),
+            ]);
+
+            // Explicit action audit INSIDE the transaction — atomic with
+            // the business write (a rolled-back dispatch leaves no audit
+            // row); actor attribution is EXPLICIT (the 3.12.5 pattern).
+            event(new AuditableEvent('online_order.dispatch', [
+                'category' => 'online',
+                'reference_type' => 'online_order',
+                'reference_id' => $order->id,
+                'previous_values' => ['status' => $previousStatus],
+                'new_values' => [
+                    'status' => OnlineOrder::STATUS_COURIER_DISPATCHED,
+                    'courier_name' => $courierName,
+                    'courier_tracking_number' => $trackingNumber,
+                    'garments_sold' => $soldCount,
+                ],
+                'user_id' => $staff->id,
+            ]));
+
+            return $order;
+        });
+
+        // Domain event — AFTER the commit only (docs/14 §3.12.6). The item
+        // count is the dispatch's sold count (one item = one garment, §3.6
+        // decision 8 — every item was sold exactly once inside the commit).
+        event(new OnlineOrderDispatched($order->id, $order->items()->count(), $courierName));
+
+        return $order;
+    }
+
+    /**
+     * Mark a dispatched order as delivered (WF-9 delivery confirmation,
+     * Session 4.6): courier_dispatched → delivered + delivered_at; items
+     * mirror courier_dispatched → delivered (one-way). Payment status is
+     * deliberately untouched — COD orders stay cod_pending (settlement is
+     * WF-16 / Session 4.8), advance orders stay advance_received (the
+     * payment/order independence the 4.7 matrix contract asserts).
+     *
+     * Audit `online_order.deliver` inside the transaction, actor
+     * attributed; no domain event (nothing subscribes; the plan names
+     * only OnlineOrderDispatched).
+     *
+     * @throws AuthorizationException when the staff member lacks
+     *                                online.order.dispatch (policy dispatch)
+     * @throws ValidationException on any state failure — zero side effects
+     */
+    public function markDelivered(OnlineOrder $order, User $staff): OnlineOrder
+    {
+        if (! $staff->can('dispatch', $order)) {
+            throw new AuthorizationException(__('You do not have permission to manage online order dispatches.'));
+        }
+
+        if ($order->status !== OnlineOrder::STATUS_COURIER_DISPATCHED) {
+            throw ValidationException::withMessages([
+                'status' => __('Only courier_dispatched orders can be marked delivered — current status: :status.', [
+                    'status' => $order->statusLabel(),
+                ]),
+            ]);
+        }
+
+        $order = DB::transaction(function () use ($order, $staff) {
+            $order = $this->lockOrder($order->getKey());
+
+            if ($order->status !== OnlineOrder::STATUS_COURIER_DISPATCHED) {
+                throw ValidationException::withMessages([
+                    'status' => __('Only courier_dispatched orders can be marked delivered — current status: :status.', [
+                        'status' => $order->statusLabel(),
+                    ]),
+                ]);
+            }
+
+            $previousStatus = $order->status;
+
+            // Items mirror the delivery — one-way from courier_dispatched.
+            $order->items()
+                ->where('status', OnlineOrderItem::STATUS_COURIER_DISPATCHED)
+                ->update(['status' => OnlineOrderItem::STATUS_DELIVERED]);
+
+            $order->update([
+                'status' => OnlineOrder::STATUS_DELIVERED,
+                'delivered_at' => now(),
+            ]);
+
+            // Payment status untouched BY CONSTRUCTION (nothing writes it
+            // here) — the independence is asserted by test (4.7 contract).
+
+            event(new AuditableEvent('online_order.deliver', [
+                'category' => 'online',
+                'reference_type' => 'online_order',
+                'reference_id' => $order->id,
+                'previous_values' => ['status' => $previousStatus],
+                'new_values' => [
+                    'status' => OnlineOrder::STATUS_DELIVERED,
+                    'payment_status' => $order->payment_status,
+                ],
+                'user_id' => $staff->id,
+            ]));
+
+            return $order;
+        });
+
+        return $order;
+    }
+
+    /**
+     * Cancel a DISPATCHED-but-not-delivered order (Session 4.6 deliverable
+     * 3 — the Phase 5 boundary, §3.6 decision 6). The mapping is
+     * payment-method-driven, ORDER-LEVEL ONLY:
+     *   - advance ⇒ refund_pending (money collected — Phase 5 refund
+     *     workflow resolves it);
+     *   - cod ⇒ cancelled (money never collected — no refund pending).
+     * Garments STAY sold (zero garment mutation, zero movements — the
+     * WF-10 online return path is @deferred(Phase 5)); items keep
+     * courier_dispatched (docs/03's item enum is not extended); payment
+     * status is untouched (refunded/partially_refunded are Phase 5
+     * transitions — §4.6 deliverable 3).
+     *
+     * Delivered orders are NOT cancellable (the Phase 5 returns workflow);
+     * a reason is mandatory and audited (the 4.3 convention).
+     *
+     * @throws AuthorizationException when the actor lacks
+     *                                online.order.dispatch (policy dispatch)
+     * @throws ValidationException on any state/validation failure — always
+     *                             with zero side effects
+     */
+    public function cancelDispatchedOrder(OnlineOrder $order, User $actor, string $reason): OnlineOrder
+    {
+        if (! $actor->can('dispatch', $order)) {
+            throw new AuthorizationException(__('You do not have permission to cancel dispatched online orders.'));
+        }
+
+        $reason = trim($reason);
+
+        if ($reason === '') {
+            throw ValidationException::withMessages([
+                'reason' => __('A cancellation reason is mandatory.'),
+            ]);
+        }
+
+        if ($order->status !== OnlineOrder::STATUS_COURIER_DISPATCHED) {
+            throw ValidationException::withMessages([
+                'status' => match ($order->status) {
+                    OnlineOrder::STATUS_DELIVERED => __('A delivered order cannot be cancelled — returns are handled by the returns workflow (Phase 5).'),
+                    OnlineOrder::STATUS_RETURNED, OnlineOrder::STATUS_REFUND_PENDING => __('The order is already in the returns flow — no further cancellation is possible.'),
+                    default => __('Only courier_dispatched orders can be cancelled after dispatch — current status: :status.', [
+                        'status' => $order->statusLabel(),
+                    ]),
+                },
+            ]);
+        }
+
+        // The target is decided from the payment method (the documented
+        // mapping) — decided BEFORE the lock on committed data and
+        // RE-VERIFIED under the lock (payment_method is immutable after
+        // creation, but the discipline keeps the decision provably fresh).
+        $targetStatus = $order->payment_method === OnlineOrder::PAYMENT_METHOD_ADVANCE
+            ? OnlineOrder::STATUS_REFUND_PENDING
+            : OnlineOrder::STATUS_CANCELLED;
+
+        $order = DB::transaction(function () use ($order, $actor, $reason, $targetStatus) {
+            $order = $this->lockOrder($order->getKey());
+
+            if ($order->status !== OnlineOrder::STATUS_COURIER_DISPATCHED) {
+                throw ValidationException::withMessages([
+                    'status' => match ($order->status) {
+                        OnlineOrder::STATUS_DELIVERED => __('A delivered order cannot be cancelled — returns are handled by the returns workflow (Phase 5).'),
+                        OnlineOrder::STATUS_RETURNED, OnlineOrder::STATUS_REFUND_PENDING => __('The order is already in the returns flow — no further cancellation is possible.'),
+                        default => __('Only courier_dispatched orders can be cancelled after dispatch — current status: :status.', [
+                            'status' => $order->statusLabel(),
+                        ]),
+                    },
+                ]);
+            }
+
+            $targetStatus = $order->payment_method === OnlineOrder::PAYMENT_METHOD_ADVANCE
+                ? OnlineOrder::STATUS_REFUND_PENDING
+                : OnlineOrder::STATUS_CANCELLED;
+
+            $previousStatus = $order->status;
+
+            // Order-level ONLY: garments stay sold, items keep
+            // courier_dispatched, payment status untouched — Phase 5 owns
+            // the routing/refund follow-ups (@deferred, §3.6 decision 6).
+            $order->update([
+                'status' => $targetStatus,
+                'cancellation_reason' => $reason,
+            ]);
+
+            event(new AuditableEvent('online_order.cancel', [
+                'category' => 'online',
+                'reference_type' => 'online_order',
+                'reference_id' => $order->id,
+                'previous_values' => ['status' => $previousStatus],
+                'new_values' => [
+                    'status' => $targetStatus,
+                    'payment_method' => $order->payment_method,
+                    'garments_stayed_sold' => $order->items()->where('status', OnlineOrderItem::STATUS_COURIER_DISPATCHED)->count(),
+                ],
+                'reason' => $reason,
+                'user_id' => $actor->id,
+            ]));
+
+            return $order;
+        });
+
+        // NOTE: no domain event — the plan names only OnlineOrderDispatched
+        // for this session; the pre-dispatch cancellation's
+        // OnlineOrderCancelled does NOT fire here (an advance target is
+        // refund_pending, not cancelled).
+
+        return $order;
+    }
+
+    /**
+     * The dispatch payment-precondition matrix, re-verified under the
+     * order row lock (the documented decisions live on the class
+     * docblock — Session 4.6 section).
+     *
+     * @throws ValidationException
+     */
+    protected function assertPaymentReadyForDispatch(OnlineOrder $order): void
+    {
+        // An advance order dispatches ONLY after its full advance payment
+        // was recorded (Session 4.7's recordAdvance). The unpaid-advance
+        // rejection is the named rule that protects the revenue-
+        // recognition + COD-reconciliation invariant (docs/17 §4.6).
+        if ($order->payment_method === OnlineOrder::PAYMENT_METHOD_ADVANCE) {
+            if ($order->payment_status !== OnlineOrder::PAYMENT_STATUS_ADVANCE_RECEIVED) {
+                throw ValidationException::withMessages([
+                    'payment' => __('An advance order cannot be dispatched before its full advance payment is recorded — current payment status: :status.', [
+                        'status' => $order->paymentStatusLabel(),
+                    ]),
+                ]);
+            }
+
+            return;
+        }
+
+        // A COD order dispatches from cod_pending OR unpaid: unpaid is the
+        // normal pre-4.7 reality (markCodPending is established at
+        // confirmation from Session 4.7 — Appendix B-3); dispatching never
+        // auto-derives payment status (WF-9: payment status "remains").
+        if ($order->payment_method === OnlineOrder::PAYMENT_METHOD_COD) {
+            if ($order->payment_status === OnlineOrder::PAYMENT_STATUS_UNPAID
+                || $order->payment_status === OnlineOrder::PAYMENT_STATUS_COD_PENDING) {
+                return;
+            }
+
+            throw ValidationException::withMessages([
+                'payment' => __('A COD order in payment status :status cannot be dispatched (expected cod_pending) — dispatch aborted.', [
+                    'status' => $order->paymentStatusLabel(),
+                ]),
+            ]);
+        }
+
+        throw ValidationException::withMessages([
+            'payment' => __('The order has no recorded payment method — dispatch aborted.'),
+        ]);
     }
 
     /*

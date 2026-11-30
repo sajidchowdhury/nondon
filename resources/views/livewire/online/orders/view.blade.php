@@ -116,6 +116,18 @@
                 <dd class="mt-1 text-sm text-red-700 dark:text-red-300">{{ $order->cancellation_reason }}</dd>
             </div>
             @endif
+            {{-- Session 4.6: the courier fields recorded at dispatch (ADR-011
+                 free-text) — displayed from courier_dispatched onward. --}}
+            @if($order->courier_dispatched_at)
+            <div>
+                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Courier') }}</dt>
+                <dd class="mt-1 text-sm text-gray-900 dark:text-white">{{ $order->courier_name }}</dd>
+            </div>
+            <div>
+                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Tracking') }}</dt>
+                <dd class="mt-1 text-sm text-gray-900 dark:text-white">{{ $order->courier_tracking_number }} · {{ $order->courier_dispatched_at->format('Y-m-d H:i') }}</dd>
+            </div>
+            @endif
         </dl>
     </div>
 
@@ -222,6 +234,41 @@
             class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm">
             {{ __('Cancel order') }}
         </button>
+        @endif
+
+        {{-- Session 4.6 (deliverable 5): the WF-9 lifecycle actions —
+             rendered per the state machine; the service re-enforces every
+             rule under the lock (presentation guard only). --}}
+        @if($canDispatch)
+        <button type="button" wire:click="openDispatch" wire:loading.attr="disabled"
+            class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            {{ __('Dispatch to courier') }}
+        </button>
+        @endif
+
+        @if($canDeliver)
+        <button type="button" wire:click="markDelivered" wire:loading.attr="disabled"
+            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            {{ __('Mark delivered') }}
+        </button>
+        @endif
+
+        @if($canCancelDispatched)
+        <button type="button" wire:click="openCancelDispatched"
+            class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm">
+            {{ __('Cancel dispatched order') }}
+        </button>
+        @endif
+
+        @if($canPrintSlip)
+        <a href="{{ route('online.orders.slip', ['order' => $order, 'format' => 'a4']) }}" target="_blank" rel="noopener"
+            class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+            {{ __('Print slip (A4)') }}
+        </a>
+        <a href="{{ route('online.orders.slip', ['order' => $order, 'format' => '80mm']) }}" target="_blank" rel="noopener"
+            class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+            {{ __('Print slip (80mm)') }}
+        </a>
         @endif
     </div>
 
@@ -348,6 +395,96 @@
                         class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                         <span wire:loading.remove>{{ __('Release reservation') }}</span>
                         <span wire:loading>{{ __('Releasing...') }}</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
+
+    {{-- Dispatch modal (Session 4.6 — WF-9): courier name + tracking
+         number (ADR-011 free-text), validated by the SERVICE; raced
+         dispatch / payment-precondition failures render verbatim here
+         (the named-item contract). --}}
+    @if($showDispatchModal)
+    <div class="fixed inset-0 z-50 overflow-y-auto" aria-modal="true" role="dialog" aria-labelledby="dispatch-modal-title">
+        <div class="flex items-center justify-center min-h-screen p-4">
+            <div class="absolute inset-0 bg-gray-900/50" wire:click="closeDispatch"></div>
+            <div class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-lg w-full p-6">
+                <h3 id="dispatch-modal-title" class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('Dispatch to courier') }}</h3>
+                <p class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900 rounded-md p-3 mb-4">
+                    {{ __('Dispatching marks every garment sold through the sanctioned sale path — this is final until the Phase 5 return path. Availability is re-verified under the lock; conflicts will name the item.') }}
+                </p>
+
+                @if($dispatchErrors)
+                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 border-l-4 border-red-400 p-3">
+                    <ul class="list-disc list-inside text-sm text-red-700 dark:text-red-300 space-y-1">
+                        @foreach($dispatchErrors as $err)
+                        <li>{{ $err }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+                @endif
+
+                <div class="space-y-4 mb-6">
+                    <div>
+                        <label for="courier-name" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Courier name') }}</label>
+                        <input id="courier-name" type="text" wire:model="courierName" maxlength="100"
+                            placeholder="{{ __('e.g. Pathao, RedX, Sundarban (free-text)') }}"
+                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-orange-500 focus:border-orange-500 dark:bg-gray-700 dark:text-white" />
+                    </div>
+                    <div>
+                        <label for="courier-tracking" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Tracking number') }}</label>
+                        <input id="courier-tracking" type="text" wire:model="courierTrackingNumber" maxlength="100"
+                            placeholder="{{ __('Free-text tracking reference') }}"
+                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-orange-500 focus:border-orange-500 dark:bg-gray-700 dark:text-white" />
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-3">
+                    <button type="button" wire:click="closeDispatch" class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+                        {{ __('Back') }}
+                    </button>
+                    <button type="button" wire:click="dispatchOrder" wire:loading.attr="disabled"
+                        class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                        <span wire:loading.remove>{{ __('Dispatch to courier') }}</span>
+                        <span wire:loading>{{ __('Dispatching...') }}</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
+
+    {{-- Cancel-after-dispatch modal (Session 4.6 — the Phase 5 boundary):
+         reason mandatory; the service decides refund_pending (advance) vs
+         cancelled (COD) — garments stay sold, payment status untouched. --}}
+    @if($showCancelDispatchedModal)
+    <div class="fixed inset-0 z-50 overflow-y-auto" aria-modal="true" role="dialog" aria-labelledby="cancel-dispatched-modal-title">
+        <div class="flex items-center justify-center min-h-screen p-4">
+            <div class="absolute inset-0 bg-gray-900/50" wire:click="closeCancelDispatched"></div>
+            <div class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-lg w-full p-6">
+                <h3 id="cancel-dispatched-modal-title" class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('Cancel dispatched order') }}</h3>
+                <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                    {{ __('The garments are already sold and stay sold — routing them back is the Phase 5 return path. An advance order moves to refund_pending; a COD order to cancelled. Payment status is not changed here. The reason is mandatory and audited.') }}
+                </p>
+
+                @error('cancelDispatchedReason') <p class="mb-2 text-sm text-red-600">{{ $message }}</p> @enderror
+
+                <div class="mb-6">
+                    <label class="sr-only" for="cancel-dispatched-reason">{{ __('Cancellation reason') }}</label>
+                    <textarea id="cancel-dispatched-reason" wire:model="cancelDispatchedReason" rows="3" placeholder="{{ __('Why is this dispatched order being cancelled?') }}"
+                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
+                </div>
+
+                <div class="flex justify-end gap-3">
+                    <button type="button" wire:click="closeCancelDispatched" class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+                        {{ __('Back') }}
+                    </button>
+                    <button type="button" wire:click="cancelDispatchedOrder" wire:loading.attr="disabled"
+                        class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                        <span wire:loading.remove>{{ __('Cancel dispatched order') }}</span>
+                        <span wire:loading>{{ __('Cancelling...') }}</span>
                     </button>
                 </div>
             </div>

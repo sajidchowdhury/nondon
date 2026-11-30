@@ -60,8 +60,19 @@ use Livewire\Component;
  * authority: genuinely in-transit/received items are rejected there with
  * the named-item 4.3 messages (presentation guard, not business logic).
  *
- * Session 4.6 wires the courier-dispatch form here; Session 4.7 wires the
- * record-payment form — they are intentionally absent in 4.4.
+ * COURIER DISPATCH SURFACE (Session 4.6, docs/17 §4.6 deliverable 5):
+ * the dispatch modal (courier name + tracking number — free-text ADR-011,
+ * validated in the SERVICE, never here), visible exactly at
+ * `transfers_received` (the 4.5 gate); the Mark-delivered action and the
+ * Cancel-dispatched action (reason modal, Phase 5 boundary — the service
+ * decides refund_pending vs cancelled by payment method) at
+ * `courier_dispatched`; the Print-slip links (80mm + A4, new tab — the
+ * Phase 3 print transport) from `courier_dispatched` onward. The service
+ * is the authority: raced dispatch failures name the item verbatim
+ * inside the dispatch modal (the 4.2 named-item contract).
+ *
+ * Session 4.7 wires the record-payment form here — intentionally absent
+ * in 4.4/4.6.
  */
 class OnlineOrderView extends Component
 {
@@ -89,6 +100,20 @@ class OnlineOrderView extends Component
     public ?int $releaseItemId = null;
 
     public string $releaseReason = '';
+
+    // -- Dispatch modal (Session 4.6 — WF-9) --
+    public bool $showDispatchModal = false;
+
+    public string $courierName = '';
+
+    public string $courierTrackingNumber = '';
+
+    public array $dispatchErrors = [];
+
+    // -- Cancel-after-dispatch modal (Session 4.6 — the Phase 5 boundary) --
+    public bool $showCancelDispatchedModal = false;
+
+    public string $cancelDispatchedReason = '';
 
     public string $actionError = '';
 
@@ -354,6 +379,136 @@ class OnlineOrderView extends Component
 
     /*
     |--------------------------------------------------------------------------
+    | Courier dispatch + delivery + cancel-after-dispatch (Session 4.6)
+    |--------------------------------------------------------------------------
+    |
+    | THIN over the service (the 4.4 convention): every action delegates
+    | to OnlineOrderService; the component owns only the modals and the
+    | verbatim display of the service's named-item / payment-matrix
+    | failures. Validation lives in the service (ADR-011 free-text rules).
+    */
+
+    public function openDispatch(): void
+    {
+        $this->actionError = '';
+        $this->actionSuccess = '';
+        $this->dispatchErrors = [];
+        $this->courierName = '';
+        $this->courierTrackingNumber = '';
+
+        $this->order = $this->order->fresh();
+
+        if ($this->order->status !== OnlineOrder::STATUS_TRANSFERS_RECEIVED) {
+            $this->actionError = __('Only orders with every item received at the online channel (transfers_received) can be dispatched.');
+
+            return;
+        }
+
+        $this->showDispatchModal = true;
+    }
+
+    public function closeDispatch(): void
+    {
+        $this->showDispatchModal = false;
+        $this->dispatchErrors = [];
+    }
+
+    public function dispatchOrder(OnlineOrderService $service): void
+    {
+        $this->dispatchErrors = [];
+        $this->actionError = '';
+        $this->actionSuccess = '';
+
+        try {
+            /** @var User $user */
+            $user = auth()->user();
+            $this->order = $service->dispatchToCourier($this->order, $user, $this->courierName, $this->courierTrackingNumber);
+            $this->loadOrder($this->order->fresh());
+
+            $this->showDispatchModal = false;
+            $this->actionSuccess = __('Order dispatched to the courier — garments marked sold through the sanctioned sale path.');
+            $this->courierName = '';
+            $this->courierTrackingNumber = '';
+        } catch (ValidationException $e) {
+            // Service messages name the raced item / payment rule exactly —
+            // displayed verbatim inside the modal (the 4.2 contract).
+            $this->dispatchErrors = collect($e->errors())->flatten()->filter()->values()->all();
+        } catch (AuthorizationException $e) {
+            $this->dispatchErrors = [$e->getMessage()];
+        }
+    }
+
+    public function markDelivered(OnlineOrderService $service): void
+    {
+        $this->actionError = '';
+        $this->actionSuccess = '';
+
+        try {
+            /** @var User $user */
+            $user = auth()->user();
+            $this->order = $service->markDelivered($this->order, $user);
+            $this->loadOrder($this->order->fresh());
+
+            $this->actionSuccess = __('Order marked delivered — COD settlement remains with the courier settlement flow.');
+        } catch (ValidationException $e) {
+            $this->actionError = collect($e->errors())->flatten()->filter()->implode(' ');
+        } catch (AuthorizationException $e) {
+            $this->actionError = $e->getMessage();
+        }
+    }
+
+    public function openCancelDispatched(): void
+    {
+        $this->actionError = '';
+        $this->actionSuccess = '';
+        $this->cancelDispatchedReason = '';
+
+        $this->order = $this->order->fresh();
+
+        if ($this->order->status !== OnlineOrder::STATUS_COURIER_DISPATCHED) {
+            $this->actionError = __('Only courier_dispatched orders can be cancelled after dispatch.');
+
+            return;
+        }
+
+        $this->showCancelDispatchedModal = true;
+    }
+
+    public function closeCancelDispatched(): void
+    {
+        $this->showCancelDispatchedModal = false;
+    }
+
+    public function cancelDispatchedOrder(OnlineOrderService $service): void
+    {
+        $this->actionError = '';
+
+        if (trim($this->cancelDispatchedReason) === '') {
+            $this->addError('cancelDispatchedReason', __('A cancellation reason is mandatory.'));
+
+            return;
+        }
+
+        try {
+            /** @var User $user */
+            $user = auth()->user();
+            $this->order = $service->cancelDispatchedOrder($this->order, $user, $this->cancelDispatchedReason);
+            $this->loadOrder($this->order->fresh());
+
+            $this->showCancelDispatchedModal = false;
+            $this->actionSuccess = $this->order->status === OnlineOrder::STATUS_REFUND_PENDING
+                ? __('Dispatched order cancelled — the advance refund is handled by the returns workflow.')
+                : __('Dispatched order cancelled — the garments stay sold until the Phase 5 return path routes them back.');
+            $this->cancelDispatchedReason = '';
+        } catch (ValidationException $e) {
+            $this->actionError = collect($e->errors())->flatten()->filter()->implode(' ');
+        } catch (AuthorizationException $e) {
+            $this->actionError = $e->getMessage();
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Render + display helpers
     |--------------------------------------------------------------------------
     */
@@ -361,6 +516,18 @@ class OnlineOrderView extends Component
     public function render()
     {
         $this->authorize('view', $this->order);
+
+        // Session 4.6 (docs/17 §4.6 deliverable 5): the WF-9 lifecycle
+        // actions render per the state machine — dispatch exactly at
+        // `transfers_received` (the 4.5 gate), deliver / cancel-dispatched
+        // exactly at `courier_dispatched`, the print-slip links from
+        // `courier_dispatched` onward (the slip carries the courier
+        // fields; reprint allowed — delivered + refund_pending keep their
+        // slips for reference). The policy owns the dispatch token for all
+        // three lifecycle actions (docs/17 §3.5 matrix row "Dispatch to
+        // courier"); the SERVICE re-enforces every state rule under the
+        // lock — these flags are the presentation guard only.
+        $canManageDispatch = (bool) auth()->user()?->can('dispatch', $this->order);
 
         return view('livewire.online.orders.view', [
             'canConfirm' => auth()->user()?->can('confirm', $this->order) && $this->order->isPendingConfirmation(),
@@ -376,6 +543,14 @@ class OnlineOrderView extends Component
                     OnlineOrder::STATUS_TRANSFERS_DISPATCHED,
                 ], true),
             'canRelease' => auth()->user()?->can('releaseReservation', $this->order),
+            'canDispatch' => $canManageDispatch && $this->order->status === OnlineOrder::STATUS_TRANSFERS_RECEIVED,
+            'canDeliver' => $canManageDispatch && $this->order->status === OnlineOrder::STATUS_COURIER_DISPATCHED,
+            'canCancelDispatched' => $canManageDispatch && $this->order->status === OnlineOrder::STATUS_COURIER_DISPATCHED,
+            // The slip exists from dispatch onward — gated by the dispatch
+            // timestamp (the courier fields it renders), matching the
+            // controller; every post-dispatch state keeps its slip for
+            // reference (reprint allowed).
+            'canPrintSlip' => $canManageDispatch && $this->order->courier_dispatched_at !== null,
             'timeline' => $this->buildTimeline(),
             'branchCodes' => Branch::query()->orderBy('id')->pluck('code', 'id'),
             'missingItems' => $this->missingAtOnlineItems(),

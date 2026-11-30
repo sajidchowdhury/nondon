@@ -106,7 +106,16 @@ class OnlineOrderPolicy
     }
 
     /**
-     * Dispatch an order to a courier (WF-9, Session 4.6).
+     * The WF-9 courier-dispatch lifecycle (Session 4.6): dispatch-to-courier,
+     * mark-delivered AND cancel-after-dispatch are all gated by the
+     * `online.order.dispatch` token — online_team, online_supervisor and
+     * main_branch_admin per the docs/17 §3.5 matrix row "Dispatch to
+     * courier". The pre-dispatch cancellation stays under cancel() (the
+     * online.order.cancel token with its own online_team ownership scope).
+     * Every state rule (transfers_received precondition, payment matrix,
+     * delivered-not-cancellable) is owned by OnlineOrderService and
+     * re-verified under the order row lock — the policy owns the token
+     * only.
      */
     public function dispatch(User $user, OnlineOrder $order): bool
     {

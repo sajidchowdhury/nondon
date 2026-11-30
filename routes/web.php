@@ -30,6 +30,7 @@ use App\Modules\Inventory\Http\Livewire\Stock\GarmentHistory;
 use App\Modules\Inventory\Http\Livewire\Stock\ReservationBoard;
 use App\Modules\Inventory\Http\Livewire\Stock\StockAvailability;
 use App\Modules\Inventory\Http\Livewire\Stock\StockOverview;
+use App\Modules\Online\Http\Controllers\DispatchSlipController;
 use App\Modules\Online\Http\Controllers\OnlineOrderController;
 use App\Modules\Online\Http\Livewire\Orders\OnlineOrderCreate;
 use App\Modules\Online\Http\Livewire\Orders\OnlineOrderList;
@@ -241,6 +242,14 @@ Route::middleware('auth')->group(function () {
         Route::get('/orders', OnlineOrderList::class)->name('orders.index');
         Route::get('/orders/create', OnlineOrderCreate::class)->name('orders.create');
         Route::get('/orders/{order}', OnlineOrderView::class)->name('orders.show');
+
+        // Courier dispatch slip (Session 4.6 deliverable 4 — WF-9 step 5):
+        // printable 80mm + A4 via the Phase 3 print transport; view-gated
+        // by the OnlineOrderPolicy inside the controller; post-dispatch
+        // states only (the slip carries the courier fields recorded at
+        // dispatch). Reprint allowed.
+        Route::get('/orders/{order}/dispatch-slip', DispatchSlipController::class)->name('orders.slip');
+
         Route::post('/orders', [OnlineOrderController::class, 'store'])->name('orders.store');
     });
 
