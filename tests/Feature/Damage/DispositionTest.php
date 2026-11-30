@@ -64,7 +64,6 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 beforeEach(function () {
     $this->seed(RolePermissionSeeder::class);

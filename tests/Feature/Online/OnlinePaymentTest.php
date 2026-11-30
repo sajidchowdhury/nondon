@@ -74,7 +74,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
-use RuntimeException;
 
 beforeEach(function () {
     $this->seed(RolePermissionSeeder::class);

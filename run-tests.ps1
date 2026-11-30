@@ -38,7 +38,27 @@ Write-Host "  nondon-app is running." -ForegroundColor Green
 Write-Host ""
 
 # ----------------------------------------------------------
-# Check 3: Verify PostgreSQL is healthy
+# Check 3: Clear any stale config cache (defensive)
+# ----------------------------------------------------------
+# A leftover bootstrap/cache/config.php (e.g. produced by a manual
+# config:cache/route:cache/view:cache) is loaded verbatim by Laravel and
+# overrides the phpunit.xml env overrides (APP_ENV=testing,
+# DB_DATABASE=nondon_test, SESSION_DRIVER=array, CACHE_STORE=array). That
+# made config('app.env') report 'local' during tests, so VerifyCsrfToken
+# kept running and every HTTP POST failed with 419, and the suite ran
+# against the dev database instead of nondon_test. Clear it before every
+# test run so a stale cache can never poison the run.
+Write-Host "[Check] Clearing any stale config cache..." -ForegroundColor Yellow
+docker compose exec -T app php artisan config:clear
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  ERROR: Failed to clear the config cache inside the app container." -ForegroundColor Red
+    exit 1
+}
+Write-Host "  Config cache is clear." -ForegroundColor Green
+Write-Host ""
+
+# ----------------------------------------------------------
+# Check 4: Verify PostgreSQL is healthy
 # ----------------------------------------------------------
 Write-Host "[Check] Verifying PostgreSQL health..." -ForegroundColor Yellow
 $pgCheck = docker compose exec -T db pg_isready -U nondon_app -d nondon 2>&1
