@@ -21,7 +21,7 @@
 | 5.3 Damaged Stock Core II — Inspection, Disposition Decisions & Supplier Returns | COMPLETE | 470d778 |
 | 5.4 Physical Returns Core — Eligibility, Duplicate Prevention, Approval Limits & Refund Recording (WF-10) | COMPLETE | 636d877 |
 | 5.5 Physical Returns UI & Return Receipt Printing | COMPLETE | 9b3af44 |
-| 5.6 Online Returns Core — Two Refund Paths, Garment Routing Back, Payment-Status Exits (WF-11) | PENDING | — |
+| 5.6 Online Returns Core — Two Refund Paths, Garment Routing Back, Payment-Status Exits (WF-11) | COMPLETE | 4fbf131 |
 | 5.7 Online Returns UI — Receive, Path Determination, Refund Processing | PENDING | — |
 | 5.8 Damaged Stock UI — Report Flow, Inspection Board, Disposition Console | PENDING | — |
 | 5.9 Phase 5 Integration & Hardening | PENDING | — |
