@@ -1,6 +1,39 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/*
+ * Nondon — Tailwind CSS v4 entry (Phase 1 toolchain follow-up)
+ *
+ * This file replaces the v3 setup that used `@tailwind` directives,
+ * `tailwind.config.js` and `postcss.config.js`. Everything those files
+ * provided is ported here using Tailwind v4 CSS-first configuration:
+ *
+ *  - `@import 'tailwindcss'` is the v4 entry point
+ *  - class-based dark mode is preserved (v3 config had `darkMode: 'class'`)
+ *  - the `nondon` brand palette is ported into `@theme` tokens
+ *  - the forms plugin is loaded via the v4 `@plugin` directive
+ *
+ * A broader compatibility layer for legacy view classes lands with the
+ * phase-1 shell work (see docs/22 §2).
+ */
+
+@import 'tailwindcss';
+
+@plugin '@tailwindcss/forms';
+
+/* v3 config used `darkMode: 'class'` — keep the same behavior in v4 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Nondon brand palette (warm neutrals + emerald accents) */
+@theme {
+    --color-nondon-50: #f0fdf4;
+    --color-nondon-100: #dcfce7;
+    --color-nondon-200: #bbf7d0;
+    --color-nondon-300: #86efac;
+    --color-nondon-400: #4ade80;
+    --color-nondon-500: #22c55e;
+    --color-nondon-600: #16a34a;
+    --color-nondon-700: #15803d;
+    --color-nondon-800: #166534;
+    --color-nondon-900: #14532d;
+}
 
 /* Custom scrollbar styling for long lists */
 @layer utilities {
