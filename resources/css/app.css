@@ -1,8 +1,9 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
-/* Custom scrollbar styling for long lists */
+/* Custom scrollbar styling for long lists.
+   Tailwind v4: the `utilities` cascade layer is declared by the
+   tailwindcss import above, so appending to it here is valid.
+   (v3 `@tailwind` directives are no longer supported in v4.) */
 @layer utilities {
     .scrollbar-thin {
         scrollbar-width: thin;
