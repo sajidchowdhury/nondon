@@ -13,11 +13,12 @@
 | **Goal** | Complete UI/UX modernization (scope A–H) as a standalone milestone BEFORE resuming main ERP development phases |
 | **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main |
 | **Branch** | `uiux/phase-1-shell-reland` |
-| **Latest commit** | `6bdbbe4` (step 4 — overlays/data kit) |
+| **Latest commit** | `0d92a39` (dashboard rebuild — scope B) |
 | **PR** | Not yet opened — will be opened ONLY after all work is pushed (see merge-risk note) |
 | **PR title (fixed)** | `UI/UX Modernization – Complete Phase 1` |
-| **All work committed & pushed?** | Steps 1–4: yes. New work: in progress |
-| **Build state** | Step-4 tip verified green before push: CSS 63.82 kB, compile-output grep checks all passed |
+| **All work committed & pushed?** | Yes — branch tip `0d92a39` on origin |
+| **Build state** | Green at tip: CSS 64.59 kB, npm ci verified, compile grep passed |
+| **PR #7** | Confirmed NEVER created (API 404 + no refs/pull/7/head) — verified 2026-12-02 |
 
 ---
 
@@ -47,9 +48,19 @@
 
 ---
 
+## Session log
+
+### 2026-12-02 — recovery + docs + first screens
+- Recovery report delivered (7 items): main still `0112592` w/ only step 1; steps 2–4 unmerged; PR #7 confirmed 404 (never created); zero conflict risk (merge-base = `cf150e1` in main)
+- `683b2c8` — this progress doc created
+- `68529c9` — `docs/uiux-modernization-audit.md` created (92 views inventoried, 37 audit rows)
+- `d5c1fbb` — package-lock.json synced (`@fontsource-variable/inter` missing entry); npm ci + vite build verified green
+- `674551e` — **login form on kit**: brand focus rings replace indigo; x-ui.field/input/button; logic untouched (audit #1 → Adopted)
+- `0d92a39` — **dashboard rebuild (scope B)**: kit cards, 3 session cards, verbatim-gated quick actions grid (conditions copied exactly from sidebar), honest empty state for zero-action roles, stale Phase-0 text removed, NO fabricated metrics — only existing component data (audit #2 → Adopted)
+
 ## What REMAINS (scope B–H + docs + PR + merge)
 
-- [ ] Scope B — dashboard: KPI cards, chart, empty/loading states (**no fabricated business metrics**)
+- [x] Scope B — dashboard done `0d92a39` (session cards + gated quick actions + empty state; loading states n/a — no async data on this screen)
 - [ ] Scope C — form components standardization on real screens (keep validation/messages intact)
 - [ ] Scope D — tables: DataTables look, pagination, sorting, responsive, status badges
 - [ ] Scope E — interactive components adopted into screens (modal/confirm/dropdown/toast/tooltip/tabs)
