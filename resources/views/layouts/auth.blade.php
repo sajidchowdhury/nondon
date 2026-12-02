@@ -6,26 +6,42 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ config('app.name', 'Nondon') }} — {{ __('Login') }}</title>
 
+    {{-- Theme bootstrap (docs/22 §3.1): class-mode dark, applied pre-paint.
+         Preference order: localStorage('theme'), else OS prefers-color-scheme. --}}
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('theme');
+                if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+                    document.documentElement.classList.add('dark');
+                }
+            } catch (e) {}
+        })();
+    </script>
+
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
-<body class="h-full bg-gray-100 dark:bg-gray-900 flex items-center justify-center">
-    <div class="min-h-full flex flex-col justify-center py-12 sm:px-6 lg:px-8 w-full">
-        <div class="sm:mx-auto sm:w-full sm:max-w-md">
-            <div class="text-center">
-                <h1 class="text-3xl font-bold text-gray-900 dark:text-white">
+<body class="h-full font-sans antialiased bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100">
+    <div class="flex min-h-full flex-col justify-center px-4 py-12 sm:px-6 lg:px-8">
+        <div class="mx-auto w-full sm:max-w-md">
+            <div class="flex flex-col items-center">
+                <span class="flex size-12 items-center justify-center rounded-lg bg-brand-600 text-xl font-bold text-white shadow-xs" aria-hidden="true">N</span>
+                <h1 class="mt-4 text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
                     {{ config('app.name', 'Nondon') }}
                 </h1>
-                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+                <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
                     {{ __('Multi-Branch Retail & Wholesale ERP') }}
                 </p>
             </div>
 
-            <div class="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-                <div class="bg-white dark:bg-gray-800 py-8 px-4 shadow sm:rounded-lg sm:px-10">
-                    {{ $slot }}
-                </div>
+            <div class="mt-8 rounded-lg border border-border bg-surface p-6 shadow-xs sm:p-8">
+                {{ $slot }}
             </div>
+
+            <p class="mt-6 text-center text-xs text-gray-400 dark:text-gray-500">
+                {{ config('app.name', 'Nondon') }} ERP &copy; {{ date('Y') }}
+            </p>
         </div>
     </div>
 

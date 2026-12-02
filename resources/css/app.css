@@ -173,3 +173,19 @@
         @apply bg-red-600 hover:bg-red-700 text-white focus:ring-red-500;
     }
 }
+
+/* Shell helpers (Phase 1, docs/22 §3.3) ----------------------------------- */
+
+/* Alpine: hide x-cloak-marked elements until Alpine initializes. */
+[x-cloak] {
+    display: none !important;
+}
+
+/* Sidebar rail mode: when the aside carries data-rail (desktop collapsed
+   state), labels/group titles hide at lg+ only — the mobile drawer always
+   stays expanded. */
+@media (min-width: 1024px) {
+    aside[data-rail] .rail-hide {
+        display: none;
+    }
+}

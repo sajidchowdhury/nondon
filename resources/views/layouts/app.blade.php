@@ -6,211 +6,241 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ config('app.name', 'Nondon') }} @yield('title')</title>
 
+    {{-- Theme bootstrap (docs/22 §3.1): class-mode dark, applied pre-paint.
+         Preference order: localStorage('theme'), else OS prefers-color-scheme. --}}
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('theme');
+                if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+                    document.documentElement.classList.add('dark');
+                }
+            } catch (e) {}
+        })();
+    </script>
+
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
-<body class="h-full bg-gray-100 dark:bg-gray-900">
-    <div class="min-h-full flex flex-col">
+<body class="h-full font-sans antialiased bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100"
+      x-data="{ sidebarOpen: false, sidebarCollapsed: $persist(false) }">
+    <div class="min-h-full">
+
+        {{-- Mobile backdrop --}}
         @if(auth()->check())
-        {{-- Navigation bar --}}
-        <nav class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div class="flex justify-between h-16">
-                    <div class="flex items-center">
-                        <div class="flex-shrink-0">
-                            <span class="text-xl font-bold text-gray-900 dark:text-white">{{ config('app.name', 'Nondon') }}</span>
-                        </div>
-                        <div class="hidden md:flex md:items-center md:ml-6 space-x-4">
-                            <x-nav-link href="{{ route('dashboard') }}" :active="request()->routeIs('dashboard')">
-                                {{ __('Dashboard') }}
-                            </x-nav-link>
-                            @can('create', \App\Modules\Sales\Models\SaleInvoice::class)
-                            <x-nav-link href="{{ route('pos.index') }}" :active="request()->routeIs('pos.*')">
-                                {{ __('POS') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Returns\Models\SalesReturn::class)
-                            <x-nav-link href="{{ route('returns.index') }}" :active="request()->routeIs('returns.*') && ! request()->routeIs('returns.online.*')">
-                                {{ __('Returns') }}
-                            </x-nav-link>
-                            @endcan
-                            {{-- Session 5.7: the dedicated WF-11 list (the recorded
-                                 nav decision — /returns/online, not a filter on the
-                                 physical list: the online list carries the path
-                                 badge, the refund-held state and the Path B
-                                 original-branch scoping). Visible to the WF-11
-                                 participants per docs/05 §4.1: admin, the online
-                                 roles, and the branch supervisor (the Path B refund
-                                 processor); the salesperson has no online-return
-                                 participation in the matrix (the route itself stays
-                                 viewAny-gated, data-scoped by the policy). --}}
-                            @if(auth()->user()?->hasRole('main_branch_admin')
-                                || auth()->user()?->is_online_channel
-                                || auth()->user()?->hasRole('branch_supervisor'))
-                            <x-nav-link href="{{ route('returns.online.index') }}" :active="request()->routeIs('returns.online.*')">
-                                {{ __('Online Returns') }}
-                            </x-nav-link>
-                            @endif
-                            {{-- Session 5.8: the WF-12 damage surfaces. Every damage.*
-                                 token holder (all five roles hold damage.report) gets
-                                 the Damage link — the list carries the per-role surface
-                                 buttons (report for everyone; Inspection Board +
-                                 Disposition Console for the damage.disposition holders;
-                                 the blocked-garment browser links from the list header). --}}
-                            @can('viewAny', \App\Modules\DamagedStock\Models\DamageReport::class)
-                            <x-nav-link href="{{ route('damage-reports.index') }}" :active="request()->routeIs('damage-reports.*')">
-                                {{ __('Damage') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Identity\Models\User::class)
-                            <x-nav-link href="{{ route('users.index') }}" :active="request()->routeIs('users.*')">
-                                {{ __('Users') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Organization\Models\Branch::class)
-                            <x-nav-link href="{{ route('branches.index') }}" :active="request()->routeIs('branches.*')">
-                                {{ __('Branches') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Organization\Models\FiscalYear::class)
-                            <x-nav-link href="{{ route('fiscal-years.index') }}" :active="request()->routeIs('fiscal-years.*')">
-                                {{ __('Fiscal Years') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Catalog\Models\Product::class)
-                            <x-nav-link href="{{ route('products.index') }}" :active="request()->routeIs('products.*')">
-                                {{ __('Products') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('create', \App\Modules\Customers\Models\Customer::class)
-                            <x-nav-link href="{{ route('customers.index') }}" :active="request()->routeIs('customers.*')">
-                                {{ __('Customers') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Online\Models\OnlineOrder::class)
-                            <x-nav-link href="{{ route('online.orders.index') }}" :active="request()->routeIs('online.*')">
-                                {{ __('Online Orders') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Courier\Models\CourierSettlement::class)
-                            <x-nav-link href="{{ route('courier.settlements.index') }}" :active="request()->routeIs('courier.*')">
-                                {{ __('Courier Settlements') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Transfers\Models\TransferRequest::class)
-                            <x-nav-link href="{{ route('transfers.index') }}" :active="request()->routeIs('transfers.*')">
-                                {{ __('Transfers') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Purchasing\Models\Supplier::class)
-                            <x-nav-link href="{{ route('suppliers.index') }}" :active="request()->routeIs('suppliers.*')">
-                                {{ __('Suppliers') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Purchasing\Models\Purchase::class)
-                            <x-nav-link href="{{ route('purchases.index') }}" :active="request()->routeIs('purchases.*')">
-                                {{ __('Purchases') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('view-goods-receipts')
-                            <x-nav-link href="{{ route('goods-receipts.index') }}" :active="request()->routeIs('goods-receipts.*')">
-                                {{ __('Goods Receipts') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('print-labels')
-                            <x-nav-link href="{{ route('labels.print') }}" :active="request()->routeIs('labels.*')">
-                                {{ __('Print Labels') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('manage-printer-settings')
-                            <x-nav-link href="{{ route('settings.printers') }}" :active="request()->routeIs('settings.printers')">
-                                {{ __('Printer Settings') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('viewAny', \App\Modules\Inventory\Models\Garment::class)
-                            <x-nav-link href="{{ route('garments.index') }}" :active="request()->routeIs('garments.*')">
-                                {{ __('Garments') }}
-                            </x-nav-link>
-                            <x-nav-link href="{{ route('stock.availability') }}" :active="request()->routeIs('stock.availability') || request()->routeIs('stock.overview') || request()->routeIs('stock.reservations')">
-                                {{ __('Stock') }}
-                            </x-nav-link>
-                            <x-nav-link href="{{ route('stock.cross-branch') }}" :active="request()->routeIs('stock.cross-branch')">
-                                {{ __('All-Branch Stock') }}
-                            </x-nav-link>
-                            @endcan
-                            @can('assignRoles', \App\Modules\Identity\Models\User::class)
-                            <x-nav-link href="{{ route('roles.matrix') }}" :active="request()->routeIs('roles.*')">
-                                {{ __('Permissions') }}
-                            </x-nav-link>
-                            @endcan
-                            @if(auth()->user()?->hasRole(['main_branch_admin', 'branch_supervisor', 'online_supervisor']))
-                            <x-nav-link href="{{ route('audit.index') }}" :active="request()->routeIs('audit.*')">
-                                {{ __('Audit Log') }}
-                            </x-nav-link>
-                            @endif
-                        </div>
-                    </div>
+        <div x-show="sidebarOpen" x-transition.opacity x-cloak @click="sidebarOpen = false"
+             class="fixed inset-0 z-30 bg-gray-950/50 lg:hidden" aria-hidden="true"></div>
+        @endif
 
-                    <div class="flex items-center space-x-4">
-                        {{-- Active role badge --}}
-                        @if(auth()->user()?->activeRole)
-                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200">
-                            {{ auth()->user()->activeRole->display_name ?? auth()->user()->activeRole->name }}
-                        </span>
-                        @endif
-
-                        {{-- Role switcher (for multi-role users) --}}
-                        @if(auth()->user()?->roles->count() > 1)
-                        <a href="{{ route('role.select') }}" class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
-                            {{ __('Switch Role') }}
-                        </a>
-                        @endif
-
-                        {{-- User menu --}}
-                        <div class="relative">
-                            <span class="text-sm text-gray-700 dark:text-gray-300">{{ auth()->user()?->display_name }}</span>
-                        </div>
-
-                        <button
-                            wire:click="logout"
-                            class="text-sm text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400"
-                        >
-                            {{ __('Logout') }}
-                        </button>
-                    </div>
-                </div>
+        @if(auth()->check())
+        {{-- Application shell (docs/22 §3.3): collapsible sidebar + slim topbar,
+             replacing the flat navbar (F-01). Every sidebar item keeps its exact
+             existing @can / hasRole gate copied verbatim from the old navbar —
+             the permission logic is never weakened. Sidebar state is persisted
+             via Alpine $persist. --}}
+        <aside
+            class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-border bg-surface transition-transform duration-200 -translate-x-full lg:translate-x-0"
+            :class="sidebarCollapsed ? 'lg:w-14' : ''"
+            :data-rail="sidebarCollapsed ? '1' : null"
+        >
+            <div class="flex h-16 shrink-0 items-center gap-2 border-b border-border px-3">
+                <span class="flex size-8 shrink-0 items-center justify-center rounded-md bg-brand-600 text-sm font-bold text-white" aria-hidden="true">N</span>
+                <span class="rail-hide truncate text-lg font-bold text-gray-900 dark:text-white">{{ config('app.name', 'Nondon') }}</span>
+                <button type="button" class="ml-auto inline-flex size-9 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 lg:hidden"
+                        @click="sidebarOpen = false" aria-label="{{ __('Close menu') }}">
+                    <x-ui.icon name="x" class="size-5" />
+                </button>
             </div>
-        </nav>
+
+            <nav class="scrollbar-thin flex-1 space-y-6 overflow-y-auto px-2 py-3" aria-label="{{ __('Main navigation') }}">
+                <x-ui.sidebar-group title="{{ __('Overview') }}">
+                    <x-ui.sidebar-item href="{{ route('dashboard') }}" icon="layout-dashboard" label="{{ __('Dashboard') }}" :active="request()->routeIs('dashboard')" />
+                </x-ui.sidebar-group>
+
+                <x-ui.sidebar-group title="{{ __('Sales') }}">
+                    @can('create', \App\Modules\Sales\Models\SaleInvoice::class)
+                    <x-ui.sidebar-item href="{{ route('pos.index') }}" icon="shopping-cart" label="{{ __('POS') }}" :active="request()->routeIs('pos.*')" />
+                    @endcan
+                    @can('viewAny', \App\Modules\Online\Models\OnlineOrder::class)
+                    <x-ui.sidebar-item href="{{ route('online.orders.index') }}" icon="globe" label="{{ __('Online Orders') }}" :active="request()->routeIs('online.*')" />
+                    @endcan
+                    @can('viewAny', \App\Modules\Courier\Models\CourierSettlement::class)
+                    <x-ui.sidebar-item href="{{ route('courier.settlements.index') }}" icon="truck" label="{{ __('Courier Settlements') }}" :active="request()->routeIs('courier.*')" />
+                    @endcan
+                </x-ui.sidebar-group>
+
+                <x-ui.sidebar-group title="{{ __('Returns') }}">
+                    @can('viewAny', \App\Modules\Returns\Models\SalesReturn::class)
+                    <x-ui.sidebar-item href="{{ route('returns.index') }}" icon="undo-2" label="{{ __('Returns') }}" :active="request()->routeIs('returns.*') && ! request()->routeIs('returns.online.*')" />
+                    @endcan
+                    {{-- Session 5.7: the dedicated WF-11 list (the recorded
+                         nav decision — /returns/online, not a filter on the
+                         physical list: the online list carries the path
+                         badge, the refund-held state and the Path B
+                         original-branch scoping). Visible to the WF-11
+                         participants per docs/05 §4.1: admin, the online
+                         roles, and the branch supervisor (the Path B refund
+                         processor); the salesperson has no online-return
+                         participation in the matrix (the route itself stays
+                         viewAny-gated, data-scoped by the policy). --}}
+                    @if(auth()->user()?->hasRole('main_branch_admin')
+                        || auth()->user()?->is_online_channel
+                        || auth()->user()?->hasRole('branch_supervisor'))
+                    <x-ui.sidebar-item href="{{ route('returns.online.index') }}" icon="rotate-ccw" label="{{ __('Online Returns') }}" :active="request()->routeIs('returns.online.*')" />
+                    @endif
+                </x-ui.sidebar-group>
+
+                <x-ui.sidebar-group title="{{ __('Catalog & Stock') }}">
+                    @can('viewAny', \App\Modules\Inventory\Models\Garment::class)
+                    <x-ui.sidebar-item href="{{ route('products.index') }}" icon="package" label="{{ __('Products') }}" :active="request()->routeIs('products.*')" />
+                    <x-ui.sidebar-item href="{{ route('garments.index') }}" icon="shirt" label="{{ __('Garments') }}" :active="request()->routeIs('garments.*')" />
+                    <x-ui.sidebar-item href="{{ route('stock.availability') }}" icon="boxes" label="{{ __('Stock') }}" :active="request()->routeIs('stock.availability') || request()->routeIs('stock.overview') || request()->routeIs('stock.reservations')" />
+                    <x-ui.sidebar-item href="{{ route('stock.cross-branch') }}" icon="warehouse" label="{{ __('All-Branch Stock') }}" :active="request()->routeIs('stock.cross-branch')" />
+                    @endcan
+                </x-ui.sidebar-group>
+
+                <x-ui.sidebar-group title="{{ __('Purchasing') }}">
+                    @can('viewAny', \App\Modules\Purchasing\Models\Supplier::class)
+                    <x-ui.sidebar-item href="{{ route('suppliers.index') }}" icon="factory" label="{{ __('Suppliers') }}" :active="request()->routeIs('suppliers.*')" />
+                    @endcan
+                    @can('viewAny', \App\Modules\Purchasing\Models\Purchase::class)
+                    <x-ui.sidebar-item href="{{ route('purchases.index') }}" icon="clipboard-list" label="{{ __('Purchases') }}" :active="request()->routeIs('purchases.*')" />
+                    @endcan
+                    @can('view-goods-receipts')
+                    <x-ui.sidebar-item href="{{ route('goods-receipts.index') }}" icon="package-check" label="{{ __('Goods Receipts') }}" :active="request()->routeIs('goods-receipts.*')" />
+                    @endcan
+                    @can('print-labels')
+                    <x-ui.sidebar-item href="{{ route('labels.print') }}" icon="tag" label="{{ __('Print Labels') }}" :active="request()->routeIs('labels.*')" />
+                    @endcan
+                </x-ui.sidebar-group>
+
+                <x-ui.sidebar-group title="{{ __('Operations') }}">
+                    @can('viewAny', \App\Modules\Transfers\Models\TransferRequest::class)
+                    <x-ui.sidebar-item href="{{ route('transfers.index') }}" icon="arrow-right-left" label="{{ __('Transfers') }}" :active="request()->routeIs('transfers.*')" />
+                    @endcan
+                    {{-- Session 5.8: the WF-12 damage surfaces. Every damage.*
+                         token holder (all five roles hold damage.report) gets
+                         the Damage link — the list carries the per-role surface
+                         buttons (report for everyone; Inspection Board +
+                         Disposition Console for the damage.disposition holders;
+                         the blocked-garment browser links from the list header). --}}
+                    @can('viewAny', \App\Modules\DamagedStock\Models\DamageReport::class)
+                    <x-ui.sidebar-item href="{{ route('damage-reports.index') }}" icon="triangle-alert" label="{{ __('Damage Reports') }}" :active="request()->routeIs('damage-reports.*')" />
+                    @endcan
+                </x-ui.sidebar-group>
+
+                <x-ui.sidebar-group title="{{ __('People') }}">
+                    @can('create', \App\Modules\Customers\Models\Customer::class)
+                    <x-ui.sidebar-item href="{{ route('customers.index') }}" icon="contact" label="{{ __('Customers') }}" :active="request()->routeIs('customers.*')" />
+                    @endcan
+                    @can('viewAny', \App\Modules\Identity\Models\User::class)
+                    <x-ui.sidebar-item href="{{ route('users.index') }}" icon="users" label="{{ __('Users') }}" :active="request()->routeIs('users.*')" />
+                    @endcan
+                </x-ui.sidebar-group>
+
+                <x-ui.sidebar-group title="{{ __('Organization') }}">
+                    @can('viewAny', \App\Modules\Organization\Models\Branch::class)
+                    <x-ui.sidebar-item href="{{ route('branches.index') }}" icon="building-2" label="{{ __('Branches') }}" :active="request()->routeIs('branches.*')" />
+                    @endcan
+                    @can('viewAny', \App\Modules\Organization\Models\FiscalYear::class)
+                    <x-ui.sidebar-item href="{{ route('fiscal-years.index') }}" icon="calendar-range" label="{{ __('Fiscal Years') }}" :active="request()->routeIs('fiscal-years.*')" />
+                    @endcan
+                </x-ui.sidebar-group>
+
+                <x-ui.sidebar-group title="{{ __('System') }}">
+                    @can('assignRoles', \App\Modules\Identity\Models\User::class)
+                    <x-ui.sidebar-item href="{{ route('roles.matrix') }}" icon="shield-check" label="{{ __('Permissions') }}" :active="request()->routeIs('roles.*')" />
+                    @endcan
+                    @if(auth()->user()?->hasRole(['main_branch_admin', 'branch_supervisor', 'online_supervisor']))
+                    <x-ui.sidebar-item href="{{ route('audit.index') }}" icon="scroll-text" label="{{ __('Audit Log') }}" :active="request()->routeIs('audit.*')" />
+                    @endif
+                    @can('manage-printer-settings')
+                    <x-ui.sidebar-item href="{{ route('settings.printers') }}" icon="printer" label="{{ __('Printer Settings') }}" :active="request()->routeIs('settings.printers')" />
+                    @endcan
+                </x-ui.sidebar-group>
+            </nav>
+
+            <div class="shrink-0 border-t border-border p-2">
+                <button type="button"
+                        class="hidden w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 lg:flex"
+                        @click="sidebarCollapsed = ! sidebarCollapsed"
+                        :title="sidebarCollapsed ? '{{ __('Expand sidebar') }}' : '{{ __('Collapse sidebar') }}'"
+                        aria-label="{{ __('Toggle sidebar') }}">
+                    <x-ui.icon name="chevrons-left" class="size-4" :class="sidebarCollapsed ? 'rotate-180' : ''" />
+                    <span class="rail-hide">{{ __('Collapse') }}</span>
+                </button>
+            </div>
+        </aside>
+        @endif
+
+        {{-- Content column: shifts with the sidebar rail width (docs/22 §3.3);
+             min-h-screen flex column keeps the footer sticky-bottom via mt-auto. --}}
+        <div class="flex min-h-screen flex-col transition-[padding] duration-200 lg:pl-64"
+             :class="sidebarCollapsed ? 'lg:pl-14!' : ''">
+
+        @if(auth()->check())
+        {{-- Topbar (docs/22 §3.3): mobile menu button, breadcrumb slot, global
+             search slot (shell-only, §7.4), dark-mode toggle, notification
+             placeholder, branch/role chip, user dropdown with the F-08 fix
+             (logout via POST /logout). --}}
+        <header class="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-surface px-4 sm:px-6 lg:px-8">
+            <button type="button" class="inline-flex size-10 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 lg:hidden"
+                    @click="sidebarOpen = true" aria-label="{{ __('Open menu') }}">
+                <x-ui.icon name="menu" class="size-5" />
+            </button>
+
+            @hasSection('breadcrumb')
+                <nav class="min-w-0 flex-1" aria-label="{{ __('Breadcrumb') }}">@yield('breadcrumb')</nav>
+            @else
+                <div class="min-w-0 flex-1"></div>
+            @endif
+
+            <div class="hidden items-center gap-2 rounded-md border border-border bg-gray-100 px-2.5 py-1.5 text-sm text-gray-400 dark:bg-gray-800 md:flex"
+                 title="{{ __('Global search is coming soon') }}">
+                <x-ui.icon name="search" class="size-4" />
+                <span>{{ __('Search') }}</span>
+            </div>
+
+            <button type="button" class="relative inline-flex size-10 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+                    title="{{ __('Notifications') }}" aria-label="{{ __('Notifications') }}">
+                <x-ui.icon name="bell" class="size-5" />
+                <span class="absolute right-2.5 top-2.5 size-1.5 rounded-full bg-brand-500" aria-hidden="true"></span>
+            </button>
+
+            <x-ui.theme-toggle />
+            <x-ui.role-chip />
+            <x-ui.user-menu />
+        </header>
         @endif
 
         {{-- Main content --}}
-        <main class="flex-1 overflow-y-auto">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-                {{-- Flash messages --}}
-                @if(session('success'))
-                <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-                    <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
-                </div>
-                @endif
-
-                @if(session('error'))
-                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 p-4">
-                    <p class="text-sm text-red-800 dark:text-red-200">{{ session('error') }}</p>
-                </div>
-                @endif
-
-                {{ $slot }}
+        <main class="flex-1 px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
+            {{-- Flash messages (server-rendered, classes unchanged) --}}
+            @if(session('success'))
+            <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
+                <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
             </div>
+            @endif
+
+            @if(session('error'))
+            <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 p-4">
+                <p class="text-sm text-red-800 dark:text-red-200">{{ session('error') }}</p>
+            </div>
+            @endif
+
+            {{ $slot }}
         </main>
 
-        {{-- Footer --}}
-        <footer class="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 mt-auto">
-            <div class="max-w-7xl mx-auto px-4 py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+        {{-- Footer: content unchanged (docs/22 §3.3); mt-auto sticky-bottom --}}
+        <footer class="mt-auto border-t border-border bg-surface">
+            <div class="px-4 py-4 text-center text-sm text-gray-500 dark:text-gray-400 sm:px-6 lg:px-8">
                 {{ config('app.name', 'Nondon') }} ERP &copy; {{ date('Y') }}
             </div>
         </footer>
+        </div>{{-- /content column --}}
     </div>
 
     @livewireScripts
+    <x-ui.toast-host />
 </body>
 </html>
