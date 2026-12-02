@@ -1,26 +1,175 @@
+/* ---------------------------------------------------------------------------
+   Nondon ERP — application stylesheet (Tailwind CSS v4)
+
+   Structure per docs/22 §2.2 (migration mechanics) and §3.1 (design tokens):
+
+   1. Fonts            — Inter Variable, self-hosted via Fontsource (§2.4)
+   2. Tailwind import  — v4 reads its configuration from THIS file
+   3. @source          — explicit class-detection roots (§2.2.3)
+   4. @custom-variant  — class-mode dark (html.dark), toggle ships in Phase 1
+   5. @theme           — design tokens (§3.1): brand ramp, status colors, type
+   6. Compat layer     — §2.2.4: keeps the ~76 un-migrated views pixel-stable
+                         under v4 until their phase swaps to the component kit
+   --------------------------------------------------------------------------- */
+
+/* 1 — Fonts. @import statements must precede all other rules. */
+@import "@fontsource-variable/inter";
+
+/* 2 — Tailwind v4 */
 @import "tailwindcss";
 
-/* Custom scrollbar styling for long lists.
-   Tailwind v4: the `utilities` cascade layer is declared by the
-   tailwindcss import above, so appending to it here is valid.
-   (v3 `@tailwind` directives are no longer supported in v4.) */
-@layer utilities {
-    .scrollbar-thin {
-        scrollbar-width: thin;
-        scrollbar-color: rgb(203 213 225) rgb(241 245 249);
+/* 3 — Explicit detection roots. Blade views live under resources/views;
+       markup-class strings also appear in PHP (module heredocs, Livewire
+       components), which v4's default scan is not guaranteed to cover. */
+@source "../views";
+@source "../../app";
+
+/* 4 — Class-mode dark variant: `dark:` responds to `.dark` on <html>
+       instead of the OS media query. The theme bootstrap script in the
+       layouts sets the class (localStorage → prefers-color-scheme). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* 5 — Design tokens (docs/22 §3.1) ---------------------------------------- */
+@theme {
+    --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system,
+        "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif,
+        "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+
+    /* Brand ramp = the current Nondon palette; brand-600 is pinned to
+       #16a34a (§3.1) for primary buttons, links and focus rings. */
+    --color-brand-50:  #f0fdf4;
+    --color-brand-100: #dcfce7;
+    --color-brand-200: #bbf7d0;
+    --color-brand-300: #86efac;
+    --color-brand-400: #4ade80;
+    --color-brand-500: #22c55e;
+    --color-brand-600: #16a34a;
+    --color-brand-700: #15803d;
+    --color-brand-800: #166534;
+    --color-brand-900: #14532d;
+    --color-brand-950: #052e16;
+
+    /* Status colors (§3.1): success emerald, warning amber, danger red,
+       info gray — deliberately no indigo/blue anywhere in the system. */
+    --color-success:       #059669; /* emerald-600 */
+    --color-success-soft:  #ecfdf5; /* emerald-50  */
+    --color-warning:       #d97706; /* amber-600   */
+    --color-warning-soft:  #fffbeb; /* amber-50    */
+    --color-danger:        #dc2626; /* red-600     */
+    --color-danger-soft:   #fef2f2; /* red-50      */
+    --color-info:          #4b5563; /* gray-600    */
+    --color-info-soft:     #f9fafb; /* gray-50     */
+
+    /* Type scale (§3.1): 12/13/14/16/18/20/24/30. 12→text-xs, 14→text-sm,
+       16→text-base, 18→text-lg, 20→text-xl, 24→text-2xl, 30→text-3xl all
+       match the v4 default scale; 13px is the only custom step. */
+    --text-13: 0.8125rem;
+    --text-13--line-height: 1.25rem;
+}
+
+/* Semantic aliases (§3.1): surface + border flip with the dark class.
+   `inline` keeps the utilities pointing at the runtime variables. */
+@theme inline {
+    --color-surface: var(--surface);
+    --color-border:  var(--edge);
+}
+
+:root {
+    --surface: var(--color-white);      /* cards, tables  */
+    --edge:    var(--color-gray-200);   /* all borders    */
+}
+
+.dark {
+    --surface: var(--color-gray-900);
+    --edge:    var(--color-gray-700);
+}
+
+/* 6 — Compatibility layer (docs/22 §2.2.4) --------------------------------
+       The ~76 legacy Livewire views were authored against Tailwind v3
+       defaults plus @tailwindcss/forms. Three v4 changes would visibly
+       regress them; the rules below restore the v3 behavior without
+       touching any view file, and they yield to any explicit utility
+       (the :where() zero-specificity selectors). */
+
+@layer base {
+    /* (a) v3 default border color. v4 changed it to currentColor; every
+       legacy `border` call site expects gray-200 / gray-700 dark. */
+    *,
+    ::before,
+    ::after {
+        border-color: var(--edge);
     }
-    .scrollbar-thin::-webkit-scrollbar {
+
+    /* (b) @tailwindcss/forms focus behavior. Legacy inputs style their
+       ring color only (`focus:ring-emerald-500`) and relied on the plugin
+       for the 2px ring width. Restore a 2px focus ring that reads the
+       utility-set ring color, falling back to brand. Utilities that set
+       their own box-shadow (e.g. `focus:ring-2`) override this rule. */
+    :where(input, select, textarea):focus {
+        outline: none;
+        box-shadow: 0 0 0 2px var(--tw-ring-color, var(--color-brand-500));
+    }
+}
+
+/* (c) v3 `shadow-sm` value. v4 renamed this step to `shadow-xs` and made
+       `shadow-sm` one step heavier; legacy call sites keep the v3 weight.
+       Declared after the import, so this definition wins in the layer. */
+@layer utilities {
+    .shadow-sm {
+        box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+    }
+}
+
+/* (d) scrollbar utility, migrated from the pre-v4 stylesheet (§2.2.3). */
+@utility scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(203 213 225) rgb(241 245 249);
+
+    &::-webkit-scrollbar {
         width: 8px;
         height: 8px;
     }
-    .scrollbar-thin::-webkit-scrollbar-track {
+    &::-webkit-scrollbar-track {
         background: rgb(241 245 249);
     }
-    .scrollbar-thin::-webkit-scrollbar-thumb {
+    &::-webkit-scrollbar-thumb {
         background: rgb(203 213 225);
         border-radius: 4px;
     }
-    .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    &::-webkit-scrollbar-thumb:hover {
         background: rgb(148 163 184);
+    }
+}
+
+/* (e) .input / .btn shims (§2.2.4): component classes that replicate
+       today's hand-rolled form/button styles, so pages swap to the kit
+       without a visual jump. Legacy exact values (emerald focus ring,
+       gray borders) — brand-token primitives arrive with the kit. */
+@layer components {
+    .input {
+        @apply block w-full px-3 py-2 border border-gray-300 dark:border-gray-600
+            rounded-md shadow-sm text-sm bg-white dark:bg-gray-700 dark:text-white
+            focus:ring-emerald-500 focus:border-emerald-500;
+    }
+
+    .btn {
+        @apply inline-flex items-center justify-center px-4 py-2 text-sm
+            font-medium rounded-md shadow-sm disabled:opacity-50
+            focus:outline-none focus:ring-2 focus:ring-offset-2;
+    }
+
+    .btn-primary {
+        @apply bg-emerald-600 hover:bg-emerald-700 text-white
+            focus:ring-emerald-500;
+    }
+
+    .btn-secondary {
+        @apply bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300
+            border border-gray-300 dark:border-gray-600
+            hover:bg-gray-50 dark:hover:bg-gray-700;
+    }
+
+    .btn-danger {
+        @apply bg-red-600 hover:bg-red-700 text-white focus:ring-red-500;
     }
 }
