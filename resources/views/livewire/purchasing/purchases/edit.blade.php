@@ -19,7 +19,7 @@
 
     <form wire:submit="update" class="space-y-6">
         {{-- Header section --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+        <x-ui.card>
             <div class="flex items-center justify-between mb-4">
                 <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Purchase Details') }}</h3>
                 <div>
@@ -32,53 +32,41 @@
                 </div>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Supplier') }} <span class="text-red-500">*</span></label>
-                    <select wire:model="supplier_id" @disabled(!$purchase->isDraft())
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
+                <x-ui.field label="{{ __('Supplier') }} *" name="supplier_id">
+                    <x-ui.select wire:model="supplier_id" @disabled(!$purchase->isDraft())>
                         <option value="">{{ __('Select supplier...') }}</option>
                         @foreach($suppliers as $supplier)
                         <option value="{{ $supplier->id }}">{{ $supplier->name }}</option>
                         @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Fiscal Year') }}</label>
-                    <select wire:model="fiscal_year_id" disabled
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm dark:bg-gray-700 dark:text-white opacity-60 cursor-not-allowed">
+                    </x-ui.select>
+                </x-ui.field>
+                <x-ui.field label="{{ __('Fiscal Year') }}" name="fiscal_year_id">
+                    <x-ui.select wire:model="fiscal_year_id" disabled class="opacity-60 cursor-not-allowed">
                         @foreach($fiscalYears as $fy)
                         <option value="{{ $fy->id }}">{{ $fy->name }}</option>
                         @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Purchase Date') }} <span class="text-red-500">*</span></label>
-                    <input wire:model="purchase_date" type="date"
-                           class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-                    @error('purchase_date') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Expected Delivery') }}</label>
-                    <input wire:model="expected_delivery_date" type="date"
-                           class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-                </div>
+                    </x-ui.select>
+                </x-ui.field>
+                <x-ui.field label="{{ __('Purchase Date') }} *" name="purchase_date">
+                    <x-ui.input wire:model="purchase_date" type="date" />
+                </x-ui.field>
+                <x-ui.field label="{{ __('Expected Delivery') }}" name="expected_delivery_date">
+                    <x-ui.input wire:model="expected_delivery_date" type="date" />
+                </x-ui.field>
                 <div class="md:col-span-2">
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Notes') }}</label>
-                    <textarea wire:model="notes" rows="2" maxlength="2000"
-                              class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm"></textarea>
+                    <x-ui.field label="{{ __('Notes') }}" name="notes">
+                        <x-ui.textarea wire:model="notes" rows="2" maxlength="2000"></x-ui.textarea>
+                    </x-ui.field>
                 </div>
             </div>
-        </div>
+        </x-ui.card>
 
         @if($purchase->isDraft())
         {{-- Line items section (editable for draft) --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+        <x-ui.card>
             <div class="flex items-center justify-between mb-4">
                 <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Line Items') }}</h3>
-                <button type="button" wire:click="addItem"
-                        class="px-3 py-1.5 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-md hover:bg-gray-300 dark:hover:bg-gray-600">
-                    + {{ __('Add Item') }}
-                </button>
+                <x-ui.button variant="secondary" size="sm" type="button" wire:click="addItem">+ {{ __('Add Item') }}</x-ui.button>
             </div>
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
@@ -142,10 +130,10 @@
                 {{ __('Grand Total') }}: <span class="ml-2 text-lg text-gray-900 dark:text-white">{{ $this->grandTotal }}</span>
             </div>
             @endif
-        </div>
+        </x-ui.card>
         @else
         {{-- Read-only line items for non-draft --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+        <x-ui.card>
             <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">{{ __('Line Items') }}</h3>
             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead>
@@ -173,7 +161,7 @@
                     @endforeach
                 </tbody>
             </table>
-        </div>
+        </x-ui.card>
         @endif
 
         {{-- Action buttons --}}
@@ -200,11 +188,10 @@
                     {{ __('Back') }}
                 </a>
                 @can('update', $purchase)
-                <button type="submit" wire:loading.attr="disabled" wire:target="update"
-                        class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                <x-ui.button type="submit" wire:loading.attr="disabled" wire:target="update">
                     <span wire:loading.remove wire:target="update">{{ __('Save Changes') }}</span>
                     <span wire:loading wire:target="update">{{ __('Saving...') }}</span>
-                </button>
+                </x-ui.button>
                 @endcan
             </div>
         </div>

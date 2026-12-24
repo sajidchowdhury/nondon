@@ -6,19 +6,17 @@
         </p>
     </div>
 
-    <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 space-y-6">
+    <x-ui.card class="space-y-6">
         {{-- Selection mode --}}
         <div>
-            <span class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Select Garments') }}</span>
+            <x-ui.label>{{ __('Select Garments') }}</x-ui.label>
             <div class="mt-2 flex items-center space-x-6">
                 <label class="inline-flex items-center cursor-pointer">
-                    <input type="radio" wire:model="selectionMode" value="receipt"
-                           class="h-4 w-4 text-emerald-600 focus:ring-emerald-500 border-gray-300 dark:border-gray-600">
+                    <x-ui.radio wire:model="selectionMode" value="receipt" />
                     <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">{{ __('By Goods Receipt') }}</span>
                 </label>
                 <label class="inline-flex items-center cursor-pointer">
-                    <input type="radio" wire:model="selectionMode" value="range"
-                           class="h-4 w-4 text-emerald-600 focus:ring-emerald-500 border-gray-300 dark:border-gray-600">
+                    <x-ui.radio wire:model="selectionMode" value="range" />
                     <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">{{ __('By Garment ID Range') }}</span>
                 </label>
             </div>
@@ -26,58 +24,40 @@
 
         @if($selectionMode === 'receipt')
             {{-- Receipt selector --}}
-            <div>
-                <label for="receipt" class="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {{ __('Goods Receipt') }}
-                </label>
-                <select id="receipt" wire:model="receiptId"
-                        class="mt-1 block w-full max-w-2xl px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
+            <x-ui.field label="{{ __('Goods Receipt') }}" name="receiptId">
+                <x-ui.select id="receipt" wire:model="receiptId" class="mt-1 max-w-2xl!">
                     <option value="">— {{ __('Select a receipt') }} —</option>
                     @foreach($receipts as $receipt)
                         <option value="{{ $receipt->id }}">
                             {{ $receipt->receipt_number }} — {{ $receipt->purchase?->purchase_number }} ({{ $receipt->garments_count }} {{ __('garments') }})
                         </option>
                     @endforeach
-                </select>
-                @error('receiptId') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-            </div>
+                </x-ui.select>
+            </x-ui.field>
         @else
             {{-- Garment ID range --}}
             <div class="flex items-end space-x-4">
-                <div>
-                    <label for="fromGarmentId" class="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                        {{ __('First Garment ID') }}
-                    </label>
-                    <input id="fromGarmentId" type="number" min="1" wire:model.number="fromGarmentId"
-                           class="mt-1 block w-40 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-                </div>
-                <div>
-                    <label for="toGarmentId" class="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                        {{ __('Last Garment ID') }}
-                    </label>
-                    <input id="toGarmentId" type="number" min="1" wire:model.number="toGarmentId"
-                           class="mt-1 block w-40 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-                </div>
+                <x-ui.field label="{{ __('First Garment ID') }}" name="fromGarmentId">
+                    <x-ui.input id="fromGarmentId" type="number" min="1" wire:model.number="fromGarmentId" class="mt-1 w-40!" />
+                </x-ui.field>
+                <x-ui.field label="{{ __('Last Garment ID') }}" name="toGarmentId">
+                    <x-ui.input id="toGarmentId" type="number" min="1" wire:model.number="toGarmentId" class="mt-1 w-40!" />
+                </x-ui.field>
             </div>
         @endif
 
         {{-- Format + price visibility --}}
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-                <label for="format" class="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {{ __('Label Format') }}
-                </label>
-                <select id="format" wire:model="format"
-                        class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
+            <x-ui.field label="{{ __('Label Format') }}" name="format">
+                <x-ui.select id="format" wire:model="format" class="mt-1">
                     @foreach($formats as $formatOption)
                         <option value="{{ $formatOption['key'] }}">{{ $formatOption['name'] }}</option>
                     @endforeach
-                </select>
-            </div>
+                </x-ui.select>
+            </x-ui.field>
             <div class="flex items-end pb-2">
                 <label class="inline-flex items-center cursor-pointer">
-                    <input type="checkbox" wire:model="showPrice"
-                           class="h-4 w-4 text-emerald-600 focus:ring-emerald-500 border-gray-300 dark:border-gray-600 rounded">
+                    <x-ui.checkbox wire:model="showPrice" />
                     <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">{{ __('Show price on label') }}</span>
                 </label>
             </div>
@@ -85,10 +65,7 @@
 
         {{-- Actions --}}
         <div class="flex flex-wrap items-center gap-3">
-            <button type="button" wire:click="loadPreview"
-                    class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                {{ __('Preview') }}
-            </button>
+            <x-ui.button type="button" wire:click="loadPreview">{{ __('Preview') }}</x-ui.button>
             <a href="{{ $this->printSheetUrl() }}" target="_blank" rel="noopener"
                class="px-4 py-2 bg-gray-800 hover:bg-gray-700 dark:bg-gray-600 dark:hover:bg-gray-500 text-white text-sm font-medium rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-gray-500">
                 {{ __('Print') }}
@@ -97,12 +74,12 @@
                 {{ __('Print opens a new tab with correctly sized label pages and the browser print dialog.') }}
             </span>
         </div>
-        @error('preview') <p class="text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-    </div>
+        @error('preview') <x-ui.error :message="$message" /> @enderror
+    </x-ui.card>
 
     {{-- Inline preview --}}
     @if($previewLabels !== null)
-        <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
+        <x-ui.card>
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ __('Label Preview') }}</h2>
 
             @if($previewNote)
@@ -131,6 +108,6 @@
                     @endforeach
                 </div>
             @endif
-        </div>
+        </x-ui.card>
     @endif
 </div>
