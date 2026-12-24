@@ -13,10 +13,10 @@
 |---|---|
 | **Goal** | Complete UI/UX modernization (scope A–H) as a standalone milestone BEFORE resuming main ERP development phases |
 | **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main |
-| **Branch** | `uiux/phase-1-shell-reland` — **deleted after merge; all work now lives on `main`** |
-| **Latest commit** | `0d92a39` (dashboard rebuild — scope B) |
-| **PR** | **#7 — opened and MERGED into main on 2026-12-02** (merge commit `d16af59`) |
-| **All work committed & pushed?** | Yes — merged to main via PR #7 (2026-12-02) |
+| **Branch** | `uiux/scope-c-forms` — **PR #8 MERGED into main (`e784ad1`); branch auto-deleted post-merge, then re-created by the tracker-docs push; docs follow-up PR pending** |
+| **Latest commit** | `e784ad1` on main (PR #8 merge — scope C code, 29 form views); docs commit `a55fb88` on the branch, pending a follow-up docs PR |
+| **PR** | **#8 — opened and MERGED into main on 2026-12-24** (merge commit `e784ad1`; scope C code, 29 form views). #7 — opened and MERGED into main on 2026-12-02 (`d16af59`, scopes A–B) |
+| **All work committed & pushed?** | Scope C code: YES — merged to main via PR #8 (2026-12-24). Tracker docs: pushed to `uiux/scope-c-forms` (`a55fb88`), follow-up docs-only PR pending merge |
 | **Build state** | Green at merge: CSS 64.59 kB, npm ci verified, compile grep passed |
 | **PR #7** | **MERGED 2026-12-02.** The 2026-12-02 note below ("NEVER created") was written minutes before the PR was opened and merged — stale, corrected 2026-12-24 |
 
@@ -58,6 +58,11 @@
 ---
 
 ## Session log
+
+### 2026-12-24 — PR #8 merged (owner); tracker docs re-landing
+- Owner opened & merged **PR #8 "Uiux/scope c forms"** (head `b046087` — all 29 scope C view adoptions) into main; merge commit `e784ad1`. Branch auto-deleted post-merge.
+- The tracker-docs commit (`a55fb88`) was pushed seconds after the merge; because the branch had been auto-deleted, the push re-created `uiux/scope-c-forms` from the new main tip — so `a55fb88` sits on top of `e784ad1` and is NOT yet in main. It rides a follow-up docs-only PR into main.
+- Verification status on main: structural checks + vite build green re-confirmed on the merged tree; Pest suite, Pint, `route:list`, visual passes remain pending — this sandbox has no PHP/Composer (iron rule 8, recorded honestly).
 
 ### 2026-12-24 — Scope C: form kit adoption (29 form views)
 - **Scope C executed in one tracked session** on branch `uiux/scope-c-forms` (PR opened after the last push — merge-risk protocol).
