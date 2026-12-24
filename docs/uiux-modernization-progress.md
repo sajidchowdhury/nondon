@@ -3,22 +3,31 @@
 > **Purpose**: Single source of truth for resuming after any session interruption.
 > Update this file after every milestone (commit, push, PR, merge).
 > Companion document: `docs/uiux-modernization-audit.md` (per-screen audit).
+> **2026-12-24:** session-boot status moved to `docs/CURRENT-STATUS.md`; this file remains the milestone's session log.
 
 ---
 
-## Snapshot (last updated: 2026-12-02)
+## Snapshot (last updated: 2026-12-24 — corrected)
 
 | Field | Value |
 |---|---|
 | **Goal** | Complete UI/UX modernization (scope A–H) as a standalone milestone BEFORE resuming main ERP development phases |
 | **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main |
-| **Branch** | `uiux/phase-1-shell-reland` |
+| **Branch** | `uiux/phase-1-shell-reland` — **deleted after merge; all work now lives on `main`** |
 | **Latest commit** | `0d92a39` (dashboard rebuild — scope B) |
-| **PR** | Not yet opened — will be opened ONLY after all work is pushed (see merge-risk note) |
-| **PR title (fixed)** | `UI/UX Modernization – Complete Phase 1` |
-| **All work committed & pushed?** | Yes — branch tip `0d92a39` on origin |
-| **Build state** | Green at tip: CSS 64.59 kB, npm ci verified, compile grep passed |
-| **PR #7** | Confirmed NEVER created (API 404 + no refs/pull/7/head) — verified 2026-12-02 |
+| **PR** | **#7 — opened and MERGED into main on 2026-12-02** (merge commit `d16af59`) |
+| **All work committed & pushed?** | Yes — merged to main via PR #7 (2026-12-02) |
+| **Build state** | Green at merge: CSS 64.59 kB, npm ci verified, compile grep passed |
+| **PR #7** | **MERGED 2026-12-02.** The 2026-12-02 note below ("NEVER created") was written minutes before the PR was opened and merged — stale, corrected 2026-12-24 |
+
+---
+
+## 2026-12-24 status correction (docs-only)
+
+- PR #7 ("Uiux/phase 1 shell reland") was opened and merged into main on 2026-12-02 — merge commit `d16af59` delivers `cd230bb` (shell), `08e413e` (auth layout + kit v1 primitives), `6bdbbe4` (table/overlay kits), `674551e` (login on kit), `0d92a39` (dashboard rebuild), `d5c1fbb` (lockfile sync), `68529c9` + `683b2c8` (audit + this doc), `bf1d91af` (checkpoint).
+- The merge-risk protocol worked this time: the PR was opened only after the last commit was pushed, so the merge captured 100% of the work.
+- **Scope A–B: DONE and merged.** Steps 2–4 below are marked accordingly; their "NOT in main" notes are historical.
+- Remaining milestone work: **scopes C–H** (see What REMAINS).
 
 ---
 
@@ -30,7 +39,7 @@
 - `@utility scrollbar-thin`, `.input` / `.btn*` shims
 - Verified in main: `git branch -r --contains cf150e1` → origin/main
 
-### Step 2 — `cd230bb` — ✅ on origin branch, ❌ NOT in main
+### Step 2 — `cd230bb` — ✅ MERGED into main (via PR #7, 2026-12-02)
 - `layouts/app.blade.php` full rewrite: F-01 pre-paint theme bootstrap (no dark flash), collapsible sidebar with `$persist`, rail mode (`:data-rail` + `lg:w-14!`), sticky topbar, F-08 real POST logout form
 - **Verbatim permission gates**: 9 groups / 23 items `@can`/`hasRole` copied exactly from old navbar — nothing added or removed
 - `components/ui/icon.blade.php` (34 inline Lucide SVG paths — self-contained; Flux/Lucide NOT installed via composer, verified in composer.lock)
@@ -39,16 +48,20 @@
 - app.css: `[x-cloak]` CSS + rail-hide media query
 - Content wrapper rail linkage: `:class="sidebarCollapsed ? 'lg:pl-14!' : ''"`
 
-### Step 3 — `08e413e` — ✅ on origin branch, ❌ NOT in main
+### Step 3 — `08e413e` — ✅ MERGED into main (via PR #7, 2026-12-02)
 - Auth layout redesign (same token system, zero logic changes)
 - Component kit v1: button / input / card / badge / field / error / label primitives
 
-### Step 4 — `6bdbbe4` — ✅ on origin branch, ❌ NOT in main
+### Step 4 — `6bdbbe4` — ✅ MERGED into main (via PR #7, 2026-12-02)
 - Table kit (wrapper/th/td/empty/pagination/row-actions), filter bar, KPI card, chart shell, confirm modal, slide-over, tooltip, skeleton-rows, toggle/select/textarea/radio
 
 ---
 
 ## Session log
+
+### 2026-12-24 — status correction (docs-only, external audit)
+- Snapshot corrected: PR #7 merged 2026-12-02 (`d16af59`); branch deleted post-merge; steps 2–4 re-marked as merged; stale "PR #7 NEVER created" note superseded.
+- `CLAUDE.md` added at repo root; `docs/CURRENT-STATUS.md` created as the session-boot source of truth.
 
 ### 2026-12-02 — recovery + docs + first screens
 - Recovery report delivered (7 items): main still `0112592` w/ only step 1; steps 2–4 unmerged; PR #7 confirmed 404 (never created); zero conflict risk (merge-base = `cf150e1` in main)
@@ -58,7 +71,7 @@
 - `674551e` — **login form on kit**: brand focus rings replace indigo; x-ui.field/input/button; logic untouched (audit #1 → Adopted)
 - `0d92a39` — **dashboard rebuild (scope B)**: kit cards, 3 session cards, verbatim-gated quick actions grid (conditions copied exactly from sidebar), honest empty state for zero-action roles, stale Phase-0 text removed, NO fabricated metrics — only existing component data (audit #2 → Adopted)
 
-## What REMAINS (scope B–H + docs + PR + merge)
+## What REMAINS (scopes C–H + audit doc)
 
 - [x] Scope B — dashboard done `0d92a39` (session cards + gated quick actions + empty state; loading states n/a — no async data on this screen)
 - [ ] Scope C — form components standardization on real screens (keep validation/messages intact)
@@ -68,10 +81,10 @@
 - [ ] Scope G — responsive: 1440 / 1280 / 768 / 390 / 360 px, no horizontal overflow
 - [ ] Scope H — dark mode completeness (bg/cards/tables/inputs/modals/dropdowns/alerts/contrast/borders/icons/focus)
 - [ ] `docs/uiux-modernization-audit.md` — full per-screen audit table
-- [ ] Verification: vite build green, grep compiled output; PHP/artisan/tests UNAVAILABLE in sandbox — recorded as such, never claimed passing
-- [ ] Open PR (fixed title above) only when ALL work is pushed
-- [ ] After merge: verify main contains ALL commits (`git log main --oneline`) — lessons from PR #4 and PR #6 early merges
-- [ ] Final update of this progress doc
+- [ ] Verification per scope: vite build green, grep compiled output; PHP/artisan/tests unavailable in sandbox — recorded as such, never claimed passing
+- [x] Open PR only when ALL work is pushed — DONE: PR #7 opened and merged 2026-12-02 (`d16af59`)
+- [x] After merge: verify main contains ALL commits — verified 2026-12-24: merge commit `d16af59` contains `bf1d91af`, `0d92a39`, `674551e`, `d5c1fbb`, `68529c9`, `683b2c8`
+- [x] Final update of this progress doc — this correction (2026-12-24)
 
 ---
 
@@ -84,14 +97,14 @@
 ---
 
 ## Recovery protocol (for a new session)
-1. Read this file.
-2. Verify against GitHub reality: `git fetch origin && git log origin/main --oneline -10 && git log origin/uiux/phase-1-shell-reland --oneline` + PR list (`refs/pull/*/head` or API).
+1. Read `docs/CURRENT-STATUS.md` first, then this file if working on the UI/UX milestone.
+2. Verify against GitHub reality: `git fetch origin && git log origin/main --oneline -10` + PR list (`refs/pull/*/head` or API).
 3. Check which commits are in main: `git branch -r --contains <sha>`.
-4. Cross-check code in the branch before re-doing anything.
+4. Cross-check code on main before re-doing anything.
 5. Resume from the last verified point above — never assume, always verify.
 6. **NEVER**: force-push, reset/rewrite shared history, delete unmerged work, redundant commits, overwrite others' changes, merge to main without review.
 
 ---
 
 ## Merge-risk note (why PR opens late)
-PR #4 and PR #6 were both merged before their branches finished being pushed, which stranded commits out of main (PR #6 brought only `cf150e1`; steps 2–4 were pushed afterward). To prevent a repeat, the PR for this milestone is opened **only after the last commit is pushed**, so any merge captures 100% of the work.
+PR #4 and PR #6 were both merged before their branches finished being pushed, which stranded commits out of main (PR #6 brought only `cf150e1`; steps 2–4 were pushed afterward). To prevent a repeat, the PR for a milestone is opened **only after the last commit is pushed**, so any merge captures 100% of the work. PR #7 followed this protocol successfully (2026-12-02).
