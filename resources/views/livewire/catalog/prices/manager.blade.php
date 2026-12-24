@@ -5,7 +5,7 @@
         @if($currentPrices->isNotEmpty())
         <div class="space-y-2">
             @foreach($currentPrices as $price)
-            <div class="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-md">
+            <div class="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded-md">
                 <div class="flex items-center space-x-4">
                     <div>
                         <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ $price->type_label }}</span>
@@ -30,71 +30,68 @@
 
     {{-- Set new price form --}}
     @can('create', \App\Modules\Catalog\Models\ProductPrice::class)
-    <div class="border-t border-gray-200 dark:border-gray-700 pt-4">
+    <div class="border-t border-border pt-4">
         <h4 class="text-sm font-medium text-gray-900 dark:text-white mb-3">{{ __('Set New Price') }}</h4>
         <form wire:submit="setPrice" class="space-y-4">
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Applies To') }}</label>
-                <select wire:model="product_size_id" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
+            <x-ui.field label="{{ __('Applies To') }}">
+                <x-ui.select wire:model="product_size_id">
                     <option value="">{{ __('All Sizes') }}</option>
                     @foreach($sizes as $size)
                     <option value="{{ $size->id }}">{{ __('Size :label', ['label' => $size->size_label]) }}</option>
                     @endforeach
-                </select>
-            </div>
+                </x-ui.select>
+            </x-ui.field>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Standard Price') }} <span class="text-red-500">*</span></label>
-                    <input wire:model="standard_price" type="number" step="0.01" min="0" placeholder="0.00" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-                    @error('standard_price') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Minimum Price') }} <span class="text-red-500">*</span></label>
-                    <input wire:model="minimum_price" type="number" step="0.01" min="0" placeholder="0.00" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-                    @error('minimum_price') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-                </div>
+                <x-ui.field label="{{ __('Standard Price') }} *">
+                    <x-ui.input wire:model="standard_price" type="number" step="0.01" min="0" placeholder="0.00" />
+                    @error('standard_price') <x-ui.error :message="$message" /> @enderror
+                </x-ui.field>
+                <x-ui.field label="{{ __('Minimum Price') }} *">
+                    <x-ui.input wire:model="minimum_price" type="number" step="0.01" min="0" placeholder="0.00" />
+                    @error('minimum_price') <x-ui.error :message="$message" /> @enderror
+                </x-ui.field>
             </div>
-            <div class="bg-blue-50 dark:bg-blue-900 rounded-md p-3">
-                <p class="text-xs text-blue-700 dark:text-blue-300">{{ __('Setting a new price will close the previous price period. Historical invoices retain the price at sale time.') }}</p>
+            <div class="bg-gray-50 dark:bg-gray-800 rounded-md p-3">
+                <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Setting a new price will close the previous price period. Historical invoices retain the price at sale time.') }}</p>
             </div>
-            <button type="submit" wire:loading.attr="disabled" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            <x-ui.button type="submit" wire:loading.attr="disabled">
                 <span wire:loading.remove>{{ __('Set Price') }}</span>
                 <span wire:loading>{{ __('Setting...') }}</span>
-            </button>
+            </x-ui.button>
         </form>
     </div>
     @endcan
 
     {{-- Price history --}}
     @if($priceHistory->isNotEmpty())
-    <div class="border-t border-gray-200 dark:border-gray-700 pt-4 mt-6">
+    <div class="border-t border-border pt-4 mt-6">
         <h4 class="text-sm font-medium text-gray-900 dark:text-white mb-3">{{ __('Price History') }}</h4>
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700 text-sm">
+        <x-ui.table.wrapper>
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Applies To') }}</th>
-                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Standard') }}</th>
-                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Minimum') }}</th>
-                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('From') }}</th>
-                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('To') }}</th>
-                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Set By') }}</th>
+                        <x-ui.table.th label="{{ __('Applies To') }}" />
+                        <x-ui.table.th label="{{ __('Standard') }}" numeric />
+                        <x-ui.table.th label="{{ __('Minimum') }}" numeric />
+                        <x-ui.table.th label="{{ __('From') }}" />
+                        <x-ui.table.th label="{{ __('To') }}" />
+                        <x-ui.table.th label="{{ __('Set By') }}" />
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($priceHistory as $price)
-                    <tr>
-                        <td class="px-3 py-2 text-gray-900 dark:text-white">{{ $price->type_label }}</td>
-                        <td class="px-3 py-2 text-gray-900 dark:text-white">{{ number_format((float)$price->standard_price, 2) }}</td>
-                        <td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ number_format((float)$price->minimum_price, 2) }}</td>
-                        <td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ $price->effective_from->format('M d, Y') }}</td>
-                        <td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ $price->effective_to?->format('M d, Y') ?? __('Active') }}</td>
-                        <td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ $price->setByUser?->display_name ?? __('System') }}</td>
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $price->type_label }}</x-ui.table.td>
+                        <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float)$price->standard_price, 2) }}</x-ui.table.td>
+                        <x-ui.table.td numeric>{{ number_format((float)$price->minimum_price, 2) }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $price->effective_from->format('M d, Y') }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $price->effective_to?->format('M d, Y') ?? __('Active') }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $price->setByUser?->display_name ?? __('System') }}</x-ui.table.td>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
-        </div>
+            </x-ui.table.table>
+        </x-ui.table.wrapper>
     </div>
     @endif
 </div>
