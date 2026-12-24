@@ -29,21 +29,17 @@
     @endif
 
     {{-- Customer --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">{{ __('Customer') }}</h2>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-            <div>
-                <label for="oc-phone" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Phone') }} <span class="text-red-500">*</span></label>
+            <x-ui.field label="{{ __('Phone') }} *" name="phone">
                 <div class="flex gap-2">
-                    <input id="oc-phone" type="text" wire:model="phone" placeholder="{{ __('e.g. 01712 345678') }}"
-                        class="flex-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
-                    <button type="button" wire:click="lookupCustomer" wire:loading.attr="disabled"
-                        class="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+                    <x-ui.input id="oc-phone" type="text" wire:model="phone" placeholder="{{ __('e.g. 01712 345678') }}" />
+                    <x-ui.button variant="secondary" type="button" wire:click="lookupCustomer" wire:loading.attr="disabled">
                         {{ __('Look up') }}
-                    </button>
+                    </x-ui.button>
                 </div>
-                @error('phone') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
-            </div>
+            </x-ui.field>
         </div>
 
         @if($customerResolved)
@@ -58,28 +54,22 @@
         </div>
         @else
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-            <div>
-                <label for="oc-name" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Name') }}</label>
-                <input id="oc-name" type="text" wire:model="customerName"
-                    class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
-                <p class="mt-1 text-xs text-gray-400 dark:text-gray-500">{{ __('Recorded for a new customer; an existing customer is linked by phone.') }}</p>
-            </div>
-            <div>
-                <label for="oc-address" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Delivery address') }}</label>
-                <input id="oc-address" type="text" wire:model="customerAddress"
-                    class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
-            </div>
+            <x-ui.field label="{{ __('Name') }}" name="customerName"
+                        hint="{{ __('Recorded for a new customer; an existing customer is linked by phone.') }}">
+                <x-ui.input id="oc-name" type="text" wire:model="customerName" />
+            </x-ui.field>
+            <x-ui.field label="{{ __('Delivery address') }}" name="customerAddress">
+                <x-ui.input id="oc-address" type="text" wire:model="customerAddress" />
+            </x-ui.field>
         </div>
         @endif
-    </div>
+    </x-ui.card>
 
     {{-- Items --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <div class="flex items-center justify-between mb-4">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ __('Items') }}</h2>
-            <button type="button" wire:click="addRow" class="px-3 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
-                {{ __('Add item') }}
-            </button>
+            <x-ui.button variant="secondary" size="sm" type="button" wire:click="addRow">{{ __('Add item') }}</x-ui.button>
         </div>
         <p class="text-xs text-gray-400 dark:text-gray-500 mb-4">{{ __('One row per ordered unit. Availability and the source-branch recommendation refresh when you pick a product/size; you may override the branch.') }}</p>
 
@@ -87,38 +77,31 @@
             @foreach($itemDrafts as $index => $row)
             <div class="rounded-md border border-gray-200 dark:border-gray-700 p-4">
                 <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">{{ __('Product') }} <span class="text-red-500">*</span></label>
-                        <select wire:model.live="itemDrafts.{{ $index }}.product_id" wire:change="refreshRow({{ $index }})"
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                    <x-ui.field label="{{ __('Product') }} *" name="itemDrafts.{{ $index }}.product_id">
+                        <x-ui.select wire:model.live="itemDrafts.{{ $index }}.product_id" wire:change="refreshRow({{ $index }})">
                             <option value="">{{ __('Select product') }}</option>
                             @foreach($products as $product)
                             <option value="{{ $product->id }}">{{ $product->code }} — {{ $product->name }}</option>
                             @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">{{ __('Size') }}</label>
-                        <select wire:model.live="itemDrafts.{{ $index }}.product_size_id" wire:change="refreshRow({{ $index }})"
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                        </x-ui.select>
+                    </x-ui.field>
+                    <x-ui.field label="{{ __('Size') }}" name="itemDrafts.{{ $index }}.product_size_id">
+                        <x-ui.select wire:model.live="itemDrafts.{{ $index }}.product_size_id" wire:change="refreshRow({{ $index }})">
                             <option value="">{{ __('Any size') }}</option>
                             @if(filled($row['product_id']))
                             @foreach(collect($products)->firstWhere('id', (int) $row['product_id'])?->sizes ?? collect() as $size)
                             <option value="{{ $size->id }}">{{ $size->size_label }}</option>
                             @endforeach
                             @endif
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">{{ __('Final price') }} <span class="text-red-500">*</span></label>
-                        <input type="number" step="0.01" min="0" wire:model="itemDrafts.{{ $index }}.final_price"
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">{{ __('Source branch') }}</label>
-                        <select wire:model="itemDrafts.{{ $index }}.source_branch"
+                        </x-ui.select>
+                    </x-ui.field>
+                    <x-ui.field label="{{ __('Final price') }} *" name="itemDrafts.{{ $index }}.final_price">
+                        <x-ui.input type="number" step="0.01" min="0" wire:model="itemDrafts.{{ $index }}.final_price" />
+                    </x-ui.field>
+                    <x-ui.field label="{{ __('Source branch') }}" name="itemDrafts.{{ $index }}.source_branch">
+                        <x-ui.select wire:model="itemDrafts.{{ $index }}.source_branch"
                             @if(empty($row['availability'])) disabled title="{{ __('Availability refreshes after a product/size is picked') }}" @endif
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white {{ empty($row['availability']) ? 'opacity-60' : '' }}">
+                            class="{{ empty($row['availability']) ? 'opacity-60' : '' }}">
                             @if(empty($row['availability']))
                             <option value="">{{ __('Pick a product first') }}</option>
                             @elseif(collect($row['availability'])->sum() === 0)
@@ -130,8 +113,8 @@
                             @endif
                             @endforeach
                             @endif
-                        </select>
-                    </div>
+                        </x-ui.select>
+                    </x-ui.field>
                 </div>
                 @if(!empty($row['availability']))
                 <div class="mt-2 flex flex-wrap gap-2 text-xs">
@@ -150,39 +133,35 @@
             </div>
             @endforeach
         </div>
-    </div>
+    </x-ui.card>
 
     {{-- Payment --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">{{ __('Payment') }}</h2>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Method') }}</label>
-                <select wire:model.live="paymentMethod"
-                    class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+            <x-ui.field label="{{ __('Method') }}" name="paymentMethod">
+                <x-ui.select wire:model.live="paymentMethod">
                     <option value="{{ \App\Modules\Online\Models\OnlineOrder::PAYMENT_METHOD_COD }}">{{ __('Cash on delivery (COD)') }}</option>
                     <option value="{{ \App\Modules\Online\Models\OnlineOrder::PAYMENT_METHOD_ADVANCE }}">{{ __('Full advance') }}</option>
-                </select>
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Advance amount') }}</label>
-                <input type="text" value="{{ $itemsTotal > 0 ? number_format($itemsTotal, 2) : '—' }}" disabled
-                    class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm bg-gray-50 dark:bg-gray-700 text-gray-500 dark:text-gray-400 opacity-60 cursor-not-allowed" />
-                <p class="mt-1 text-xs text-gray-400 dark:text-gray-500">{{ __('Online orders accept full advance only (docs/01 rule 22) — the advance equals the order total and is recorded at payment capture (Session 4.7).') }}</p>
-            </div>
+                </x-ui.select>
+            </x-ui.field>
+            <x-ui.field label="{{ __('Advance amount') }}" name="advanceAmount"
+                        hint="{{ __('Online orders accept full advance only (docs/01 rule 22) — the advance equals the order total and is recorded at payment capture (Session 4.7).') }}">
+                <x-ui.input type="text" value="{{ $itemsTotal > 0 ? number_format($itemsTotal, 2) : '—' }}" disabled
+                    class="bg-gray-50 text-gray-500 dark:text-gray-400 opacity-60 cursor-not-allowed" />
+            </x-ui.field>
         </div>
         <dl class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 flex justify-between text-sm">
             <dt class="font-medium text-gray-700 dark:text-gray-300">{{ __('Order total') }}</dt>
             <dd class="font-bold text-gray-900 dark:text-white">{{ number_format($itemsTotal, 2) }}</dd>
         </dl>
-    </div>
+    </x-ui.card>
 
     {{-- Submit --}}
     <div class="flex justify-end gap-3">
-        <button type="button" wire:click="submit" wire:loading.attr="disabled"
-            class="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+        <x-ui.button type="button" wire:click="submit" wire:loading.attr="disabled">
             <span wire:loading.remove>{{ __('Create order') }}</span>
             <span wire:loading>{{ __('Creating...') }}</span>
-        </button>
+        </x-ui.button>
     </div>
 </div>

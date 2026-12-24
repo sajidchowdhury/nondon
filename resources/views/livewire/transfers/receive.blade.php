@@ -16,33 +16,33 @@
     @endif
 
     {{-- Mode toggle --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-6">
+    <x-ui.card class="mb-6">
         <div class="flex space-x-4">
             <label class="inline-flex items-center text-sm text-gray-700 dark:text-gray-300">
-                <input type="radio" wire:model.live="mode" value="scan" class="text-emerald-600 focus:ring-emerald-500 mr-2">
+                <x-ui.radio wire:model.live="mode" value="scan" class="mr-2" />
                 {{ __('Scan mode') }}
             </label>
             <label class="inline-flex items-center text-sm text-gray-700 dark:text-gray-300">
-                <input type="radio" wire:model.live="mode" value="quantity" class="text-emerald-600 focus:ring-emerald-500 mr-2">
+                <x-ui.radio wire:model.live="mode" value="quantity" class="mr-2" />
                 {{ __('Quantity mode') }}
             </label>
         </div>
-    </div>
+    </x-ui.card>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {{-- Left: scan input or quantity entry --}}
         <div class="space-y-4">
             @if($mode === 'scan')
-            <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4">
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Scan garment barcode') }}</label>
-                <div class="flex space-x-2">
-                    <input wire:keydown.enter="scanBarcode" wire:model="scanInput" type="text" autofocus placeholder="NND-25-00001"
-                           class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
-                    <button wire:click="scanBarcode" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md">+</button>
-                </div>
-            </div>
+            <x-ui.card>
+                <x-ui.field label="{{ __('Scan garment barcode') }}" name="scanInput">
+                    <div class="flex space-x-2">
+                        <x-ui.input wire:keydown.enter="scanBarcode" wire:model="scanInput" type="text" autofocus placeholder="NND-25-00001" class="flex-1" />
+                        <x-ui.button wire:click="scanBarcode">+</x-ui.button>
+                    </div>
+                </x-ui.field>
+            </x-ui.card>
             @else
-            <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4">
+            <x-ui.card>
                 <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ __('Enter received quantities') }}</h3>
                 @php
                     $groups = $expectedItems->groupBy(function ($item) {
@@ -52,17 +52,16 @@
                 @foreach($groups as $key => $items)
                 <div class="mb-3">
                     <label class="block text-xs text-gray-600 dark:text-gray-400 mb-1">{{ $key }} ({{ __('dispatched') }}: {{ $items->count() }})</label>
-                    <input wire:model="quantityInputs.{{ $key }}" type="number" min="0" max="{{ $items->count() }}" placeholder="0"
-                           class="block w-full px-3 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                    <x-ui.input wire:model="quantityInputs.{{ $key }}" type="number" min="0" max="{{ $items->count() }}" placeholder="0" />
                 </div>
                 @endforeach
                 <button wire:click="applyQuantities" class="mt-2 text-sm text-emerald-600 hover:text-emerald-800">{{ __('Apply quantities') }}</button>
-            </div>
+            </x-ui.card>
             @endif
         </div>
 
         {{-- Right: received / missing summary --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4">
+        <x-ui.card>
             <h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-3">{{ __('Receiving summary') }}</h3>
             <div class="space-y-2 text-sm">
                 <div class="flex justify-between">
@@ -89,8 +88,9 @@
 
             @if($hasDiscrepancy)
             <div class="mt-4 border-t border-gray-200 dark:border-gray-700 pt-3">
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Discrepancy reason') }} <span class="text-red-500">*</span></label>
-                <textarea wire:model="discrepancyReason" rows="2" class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
+                <x-ui.field label="{{ __('Discrepancy reason') }} *" name="discrepancyReason">
+                    <x-ui.textarea wire:model="discrepancyReason" rows="2"></x-ui.textarea>
+                </x-ui.field>
                 <p class="mt-1 text-xs text-gray-500">{{ __('Required when there are missing or excess garments.') }}</p>
             </div>
             @endif
@@ -106,11 +106,11 @@
                 </ul>
             </div>
             @endif
-        </div>
+        </x-ui.card>
     </div>
 
     {{-- Dispatched items table --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden mt-6">
+    <x-ui.card class="overflow-hidden mt-6" padding="{{ false }}">
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead class="bg-gray-50 dark:bg-gray-900">
@@ -140,14 +140,13 @@
                 </tbody>
             </table>
         </div>
-    </div>
+    </x-ui.card>
 
     {{-- Confirm button --}}
     <div class="flex justify-end mt-6">
-        <button wire:click="confirmReceipt" wire:loading.attr="disabled"
-                class="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+        <x-ui.button wire:click="confirmReceipt" wire:loading.attr="disabled">
             <span wire:loading.remove>{{ __('Confirm Receipt') }}</span>
             <span wire:loading>{{ __('Processing...') }}</span>
-        </button>
+        </x-ui.button>
     </div>
 </div>

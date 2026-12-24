@@ -17,28 +17,26 @@
     @endif
 
     {{-- Lookup --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-6">
-        <label for="ri-lookup" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Original sale (invoice number, phone, or barcode)') }}</label>
-        <div class="flex flex-col sm:flex-row gap-3">
-            <input id="ri-lookup" type="text" wire:model="lookup" wire:keydown.enter="findSale"
-                placeholder="{{ __('e.g. INV-25-00123 / 01712... / NND-25-00045') }}"
-                class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
-            <button type="button" wire:click="findSale" wire:loading.attr="disabled"
-                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
-                <span wire:loading.remove wire:target="findSale">{{ __('Find Sale') }}</span>
-                <span wire:loading wire:target="findSale">{{ __('Searching...') }}</span>
-            </button>
-        </div>
-        @error('lookup') <p class="mt-2 text-sm text-red-600">{{ $message }}</p> @enderror
+    <x-ui.card class="mb-6">
+        <x-ui.field label="{{ __('Original sale (invoice number, phone, or barcode)') }}" name="lookup">
+            <div class="flex flex-col sm:flex-row gap-3">
+                <x-ui.input id="ri-lookup" type="text" wire:model="lookup" wire:keydown.enter="findSale"
+                    placeholder="{{ __('e.g. INV-25-00123 / 01712... / NND-25-00045') }}" />
+                <x-ui.button type="button" wire:click="findSale" wire:loading.attr="disabled">
+                    <span wire:loading.remove wire:target="findSale">{{ __('Find Sale') }}</span>
+                    <span wire:loading wire:target="findSale">{{ __('Searching...') }}</span>
+                </x-ui.button>
+            </div>
+        </x-ui.field>
+        @error('lookup') <x-ui.error :message="$message" /> @enderror
         @if($lookupError)
         <p class="mt-2 text-sm text-red-600">{{ $lookupError }}</p>
         @endif
-    </div>
+    </x-ui.card>
 
     {{-- Ambiguous candidates --}}
     @if(count($candidates) > 0)
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-6">
-        <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ __('Matching completed sales') }}</h3>
+    <x-ui.card title="{{ __('Matching completed sales') }}" class="mb-6">
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead class="bg-gray-50 dark:bg-gray-900">
@@ -65,12 +63,12 @@
                 </tbody>
             </table>
         </div>
-    </div>
+    </x-ui.card>
     @endif
 
     {{-- Found sale + item selection --}}
     @if($sale)
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4">
             <div>
                 <h3 class="text-lg font-semibold text-gray-900 dark:text-white">{{ __('Original Sale') }}: <span class="font-mono">{{ $sale->invoice_number }}</span></h3>
@@ -106,8 +104,7 @@
                             @if($alreadyReturned)
                             <span title="{{ __('Already returned') }}">—</span>
                             @else
-                            <input type="checkbox" wire:model.live="selected.{{ $item->garment_id }}" aria-label="{{ __('Return this item') }}"
-                                class="h-4 w-4 text-emerald-600 focus:ring-emerald-500 border-gray-300 rounded" />
+                            <x-ui.checkbox wire:model.live="selected.{{ $item->garment_id }}" aria-label="{{ __('Return this item') }}" />
                             @endif
                         </td>
                         <td class="px-4 py-2 text-sm text-gray-900 dark:text-white">{{ $item->product?->name ?? '(unknown product)' }}</td>
@@ -117,8 +114,7 @@
                         <td class="px-4 py-2">
                             @if(!$alreadyReturned && ($selected[$item->garment_id] ?? false))
                             <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                                <input type="checkbox" wire:model.live="defective.{{ $item->garment_id }}" aria-label="{{ __('Mark defective') }}"
-                                    class="h-4 w-4 text-red-600 focus:ring-red-500 border-gray-300 rounded" />
+                                <x-ui.checkbox wire:model.live="defective.{{ $item->garment_id }}" aria-label="{{ __('Mark defective') }}" />
                                 {{ __('Defective') }}
                             </label>
                             @else
@@ -144,9 +140,9 @@
 
         {{-- Reason + submit --}}
         <div class="mt-4">
-            <label for="ri-reason" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Return reason (required)') }}</label>
-            <textarea id="ri-reason" wire:model="reason" rows="2" placeholder="{{ __('Why is the customer returning these items?') }}"
-                class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
+            <x-ui.field label="{{ __('Return reason (required)') }}" name="reason">
+                <x-ui.textarea id="ri-reason" wire:model="reason" rows="2" placeholder="{{ __('Why is the customer returning these items?') }}"></x-ui.textarea>
+            </x-ui.field>
         </div>
 
         @foreach($initiateErrors as $field => $messages)
@@ -156,12 +152,11 @@
         @endforeach
 
         <div class="mt-4 flex justify-end">
-            <button type="button" wire:click="initiate" wire:loading.attr="disabled"
-                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            <x-ui.button type="button" wire:click="initiate" wire:loading.attr="disabled">
                 <span wire:loading.remove wire:target="initiate">{{ __('Initiate Return') }}</span>
                 <span wire:loading wire:target="initiate">{{ __('Initiating...') }}</span>
-            </button>
+            </x-ui.button>
         </div>
-    </div>
+    </x-ui.card>
     @endif
 </div>
