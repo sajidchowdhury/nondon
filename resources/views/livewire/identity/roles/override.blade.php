@@ -71,16 +71,15 @@
         <div class="space-y-3">
             <div class="flex items-center space-x-4">
                 <label class="flex items-center">
-                    <input type="radio" wire:model="action" value="grant" class="text-emerald-600 focus:ring-emerald-500">
+                    <x-ui.radio wire:model="action" value="grant" />
                     <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">{{ __('Grant') }}</span>
                 </label>
                 <label class="flex items-center">
-                    <input type="radio" wire:model="action" value="revoke" class="text-red-600 focus:ring-red-500">
+                    <x-ui.radio wire:model="action" value="revoke" />
                     <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">{{ __('Revoke') }}</span>
                 </label>
             </div>
-            <select wire:model="selectedPermissionId"
-                    class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
+            <x-ui.select wire:model="selectedPermissionId">
                 <option value="">{{ __('Select a permission') }}</option>
                 @foreach($availablePermissions as $permission)
                 @php
@@ -93,16 +92,15 @@
                     @endif
                 </option>
                 @endforeach
-            </select>
-            <input wire:model="reason" type="text" placeholder="{{ __('Optional reason') }}"
-                   class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-            <button wire:click="applyOverride" wire:loading.attr="disabled"
-                    class="px-4 py-2 {{ $action === 'grant' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700' }} text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            </x-ui.select>
+            <x-ui.input wire:model="reason" type="text" placeholder="{{ __('Optional reason') }}" />
+            <x-ui.button wire:click="applyOverride" wire:loading.attr="disabled"
+                         variant="{{ $action === 'grant' ? 'primary' : 'danger' }}">
                 <span wire:loading.remove>{{ $action === 'grant' ? __('Grant Permission') : __('Revoke Permission') }}</span>
                 <span wire:loading>{{ __('Processing...') }}</span>
-            </button>
+            </x-ui.button>
         </div>
-        @error('selectedPermissionId') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
+        @error('selectedPermissionId') <x-ui.error :message="$message" /> @enderror
     </div>
     @else
     <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">

@@ -11,9 +11,7 @@
                         {{ $role->display_name ?? ucfirst(str_replace('_', ' ', $role->name)) }}
                     </span>
                     @if($this->user->active_role_id === $role->id)
-                    <span class="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">
-                        {{ __('Active') }}
-                    </span>
+                    <x-ui.badge variant="emerald">{{ __('Active') }}</x-ui.badge>
                     @endif
                 </div>
             </div>
@@ -39,21 +37,19 @@
     <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
         <h4 class="text-sm font-medium text-gray-900 dark:text-white mb-3">{{ __('Add Role') }}</h4>
         <div class="flex items-center space-x-3">
-            <select wire:model="selectedRoleId"
-                    class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
+            <x-ui.select wire:model="selectedRoleId" class="flex-1">
                 <option value="">{{ __('Select a role to assign') }}</option>
                 @foreach($availableRoles as $role)
                 <option value="{{ $role->id }}">{{ $role->display_name ?? ucfirst(str_replace('_', ' ', $role->name)) }}</option>
                 @endforeach
-            </select>
-            <button wire:click="assignRole" wire:loading.attr="disabled"
-                    class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            </x-ui.select>
+            <x-ui.button wire:click="assignRole" wire:loading.attr="disabled">
                 <span wire:loading.remove>{{ __('Assign') }}</span>
                 <span wire:loading>{{ __('Assigning...') }}</span>
-            </button>
+            </x-ui.button>
         </div>
-        @error('selectedRoleId') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-        @error('roles') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
+        @error('selectedRoleId') <x-ui.error :message="$message" /> @enderror
+        @error('roles') <x-ui.error :message="$message" /> @enderror
     </div>
     @else
     <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
