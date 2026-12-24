@@ -7,17 +7,17 @@
 
 ---
 
-## Snapshot (last updated: 2026-12-24 — corrected)
+## Snapshot (last updated: 2026-12-24 — trackers landed)
 
 | Field | Value |
 |---|---|
 | **Goal** | Complete UI/UX modernization (scope A–H) as a standalone milestone BEFORE resuming main ERP development phases |
 | **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main |
-| **Branch** | `uiux/scope-c-forms` — **PR #8 MERGED into main (`e784ad1`); branch auto-deleted post-merge, then re-created by the tracker-docs push; docs follow-up PR pending** |
-| **Latest commit** | `e784ad1` on main (PR #8 merge — scope C code, 29 form views); docs commit `a55fb88` on the branch, pending a follow-up docs PR |
-| **PR** | **#8 — opened and MERGED into main on 2026-12-24** (merge commit `e784ad1`; scope C code, 29 form views). #7 — opened and MERGED into main on 2026-12-02 (`d16af59`, scopes A–B) |
-| **All work committed & pushed?** | Scope C code: YES — merged to main via PR #8 (2026-12-24). Tracker docs: pushed to `uiux/scope-c-forms` (`a55fb88`), follow-up docs-only PR pending merge |
-| **Build state** | Green at merge: CSS 64.59 kB, npm ci verified, compile grep passed |
+| **Branch** | `uiux/scope-c-forms` — **fully merged via PR #9 (2026-12-24); branch shell still on origin, deletion pending owner-side one-click; all work lives on `main`** |
+| **Latest commit** | tracker docs `a55fb88` + `ebbfc58` landed on main via PR #9 (merge commit `347c65c`); final docs touch-up pushed directly to main |
+| **PR** | **#9 — docs-only tracker landing, opened and MERGED into main on 2026-12-24** (`347c65c`). #8 — opened and MERGED into main on 2026-12-24 (`e784ad1`; scope C code, 29 form views). #7 — opened and MERGED into main on 2026-12-02 (`d16af59`, scopes A–B) |
+| **All work committed & pushed?** | **YES — everything is on `main`**: scope C code via PR #8 (`e784ad1`); tracker docs via PR #9 (`347c65c`); final touch-up pushed directly to main. Nothing unpushed |
+| **Build state** | Green (scope C, re-confirmed on merged tree): CSS 64.27 kB, npm ci verified, compile grep passed |
 | **PR #7** | **MERGED 2026-12-02.** The 2026-12-02 note below ("NEVER created") was written minutes before the PR was opened and merged — stale, corrected 2026-12-24 |
 
 ---
@@ -27,7 +27,7 @@
 - PR #7 ("Uiux/phase 1 shell reland") was opened and merged into main on 2026-12-02 — merge commit `d16af59` delivers `cd230bb` (shell), `08e413e` (auth layout + kit v1 primitives), `6bdbbe4` (table/overlay kits), `674551e` (login on kit), `0d92a39` (dashboard rebuild), `d5c1fbb` (lockfile sync), `68529c9` + `683b2c8` (audit + this doc), `bf1d91af` (checkpoint).
 - The merge-risk protocol worked this time: the PR was opened only after the last commit was pushed, so the merge captured 100% of the work.
 - **Scope A–B: DONE and merged.** Steps 2–4 below are marked accordingly; their "NOT in main" notes are historical.
-- Remaining milestone work: **scopes C–H** (see What REMAINS).
+- Remaining milestone work: **scopes D–H** (see What REMAINS).
 
 ---
 
@@ -58,6 +58,12 @@
 ---
 
 ## Session log
+
+### 2026-12-24 — PR #9 merged; tracker docs fully landed on main
+- **PR #9 "docs(uiux): scope C trackers — audit IS/V columns, CURRENT-STATUS, session log"** (docs-only, head `ebbfc58` = `a55fb88` + `ebbfc58`, 3 files) merged into main; merge commit `347c65c`. All scope C tracker documentation is now on main.
+- Final docs touch-up pushed directly to main: this snapshot/session-log update; CURRENT-STATUS "Last verified" bumped to `347c65c`; stale "scopes C–H remain" wording corrected to D–H (here + CLAUDE.md pointer table); branch-debt line corrected — `fix/sync-lockfiles`, `fix/tw4-build-green`, `uiux/phase-1-shell` confirmed absent from origin via `git ls-remote`; `uiux/scope-c-forms` fully merged (nothing not in main) but not auto-deleted — deletion pending (sandbox git push auth unavailable).
+- Remote branches: `main`, `feature/session-3.2-sales-atomic-service`, `uiux/scope-c-forms` (fully merged, deletable).
+- Still pending on a real environment (iron rule 8): Pest suite on fresh PostgreSQL, Pint, `route:list`, visual passes over the adopted forms.
 
 ### 2026-12-24 — PR #8 merged (owner); tracker docs re-landing
 - Owner opened & merged **PR #8 "Uiux/scope c forms"** (head `b046087` — all 29 scope C view adoptions) into main; merge commit `e784ad1`. Branch auto-deleted post-merge.
@@ -92,7 +98,7 @@
 - `674551e` — **login form on kit**: brand focus rings replace indigo; x-ui.field/input/button; logic untouched (audit #1 → Adopted)
 - `0d92a39` — **dashboard rebuild (scope B)**: kit cards, 3 session cards, verbatim-gated quick actions grid (conditions copied exactly from sidebar), honest empty state for zero-action roles, stale Phase-0 text removed, NO fabricated metrics — only existing component data (audit #2 → Adopted)
 
-## What REMAINS (scopes C–H + audit doc)
+## What REMAINS (scopes D–H + audit doc)
 
 - [x] Scope B — dashboard done `0d92a39` (session cards + gated quick actions + empty state; loading states n/a — no async data on this screen)
 - [x] Scope C — form components standardization on real screens — **DONE 2026-12-24, 29 form views adopted** (validation/messages intact; scope boundaries documented; runtime PHP verification pending outside sandbox, recorded honestly)

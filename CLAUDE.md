@@ -50,7 +50,7 @@ App: http://localhost:8080 · PostgreSQL: localhost:5433 (db `nondon`, user `non
 | ADRs | `docs/10-architecture-decisions.md` | 69 KB — cite ADR numbers, don't load whole |
 | Phase session breakdowns | `docs/12` – `docs/19` | 57–145 KB each — **read only the current session section** |
 | Roadmap + phase exit criteria | `docs/11-development-roadmap.md` | 66 KB |
-| UI/UX plan / audit / progress | `docs/22-uiux-audit-and-modernization-plan.md`, `docs/uiux-modernization-*.md` | scopes A–B merged, C–H remain |
+| UI/UX plan / audit / progress | `docs/22-uiux-audit-and-modernization-plan.md`, `docs/uiux-modernization-*.md` | scopes A–C merged, D–H remain |
 
 ## Model & cost policy (GLM Coding Plan Max)
 
@@ -76,5 +76,5 @@ App: http://localhost:8080 · PostgreSQL: localhost:5433 (db `nondon`, user `non
 
 - `composer.lock` has no `livewire/flux` / `mallardduck/blade-lucide-icons`; `ui/icon` embeds inline SVGs. Lockfile regen + `<x-lucide-*>` migration is deferred (documented, not blocking).
 - docs/03 index plan for Phase 5 tables (7 indexes + 2 partial unique backstops) was binding on Session 5.1 — verify applied before touching those tables.
-- Stale branches awaiting deletion: `fix/sync-lockfiles`, `fix/tw4-build-green`, `uiux/phase-1-shell`.
+- Stale branches `fix/sync-lockfiles`, `fix/tw4-build-green`, `uiux/phase-1-shell` deleted from origin (verified via `git ls-remote`, 2026-12-24).
 - Open owner decisions: §7.2 sidebar default collapsed state; §7.4 topbar search backend.
