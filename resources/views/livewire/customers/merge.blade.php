@@ -41,7 +41,7 @@
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {{-- Primary picker --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4">
+        <x-ui.card>
             <h3 class="text-sm font-medium text-gray-900 dark:text-white mb-2">{{ __('1. Primary customer') }} <span class="text-xs text-gray-500">{{ __('(keeps the record)') }}</span></h3>
             @if($primary)
             <div class="rounded-md border border-emerald-300 dark:border-emerald-700 p-3 mb-3">
@@ -50,8 +50,7 @@
                 <button wire:click="clearPrimary" class="mt-1 text-xs text-gray-500 hover:text-gray-700">{{ __('Change') }}</button>
             </div>
             @else
-            <input wire:model.live.debounce.300ms="searchPrimary" type="text" placeholder="{{ __('Search by phone or name') }}"
-                   class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm dark:bg-gray-700 dark:text-white text-sm mb-2">
+            <x-ui.input wire:model.live.debounce.300ms="searchPrimary" type="text" placeholder="{{ __('Search by phone or name') }}" class="mb-2" />
             @if($searchPrimary !== '')
             <div class="max-h-48 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700 rounded-md border border-gray-200 dark:border-gray-600">
                 @forelse($primaryResults as $c)
@@ -65,10 +64,10 @@
             </div>
             @endif
             @endif
-        </div>
+        </x-ui.card>
 
         {{-- Duplicate picker --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4">
+        <x-ui.card>
             <h3 class="text-sm font-medium text-gray-900 dark:text-white mb-2">{{ __('2. Duplicate customer') }} <span class="text-xs text-gray-500">{{ __('(merged away)') }}</span></h3>
             @if($duplicate)
             <div class="rounded-md border border-yellow-300 dark:border-yellow-700 p-3 mb-3">
@@ -77,8 +76,7 @@
                 <button wire:click="clearDuplicate" class="mt-1 text-xs text-gray-500 hover:text-gray-700">{{ __('Change') }}</button>
             </div>
             @else
-            <input wire:model.live.debounce.300ms="searchDuplicate" type="text" placeholder="{{ __('Search by phone or name') }}"
-                   class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm dark:bg-gray-700 dark:text-white text-sm mb-2">
+            <x-ui.input wire:model.live.debounce.300ms="searchDuplicate" type="text" placeholder="{{ __('Search by phone or name') }}" class="mb-2" />
             @if($searchDuplicate !== '')
             <div class="max-h-48 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700 rounded-md border border-gray-200 dark:border-gray-600">
                 @forelse($duplicateResults as $c)
@@ -92,11 +90,11 @@
             </div>
             @endif
             @endif
-        </div>
+        </x-ui.card>
     </div>
 
     {{-- Confirm --}}
-    <div class="mt-6 bg-white dark:bg-gray-800 rounded-lg shadow p-4">
+    <x-ui.card class="mt-6">
         @if($primary && $duplicate)
         <p class="text-sm text-gray-700 dark:text-gray-300 mb-3">
             {{ __('Merge :duplicate into :primary. The duplicate will become inactive and its sales will appear under the primary.', ['duplicate' => $duplicate->display_name, 'primary' => $primary->display_name]) }}
@@ -117,5 +115,5 @@
         @else
         <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Select both a primary and a duplicate customer to enable the merge.') }}</p>
         @endif
-    </div>
+    </x-ui.card>
 </div>

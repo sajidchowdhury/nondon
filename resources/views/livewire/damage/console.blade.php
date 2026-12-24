@@ -29,10 +29,7 @@
     @endif
 
     {{-- The decision queue --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden mb-6">
-        <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Reports awaiting a disposition decision') }} ({{ $reports->count() }})</h3>
-        </div>
+    <x-ui.card title="{{ __('Reports awaiting a disposition decision') }} ({{ $reports->count() }})" class="mb-6" padding="{{ false }}">
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead class="bg-gray-50 dark:bg-gray-900">
@@ -72,15 +69,13 @@
                             </span>
                         </td>
                         <td class="px-6 py-4 text-right text-sm font-medium whitespace-nowrap">
-                            <button wire:click="openDecision({{ $report->id }})"
-                                    class="inline-flex items-center px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-md shadow-sm">
+                            <x-ui.button size="sm" wire:click="openDecision({{ $report->id }})">
                                 {{ __('Decide') }}
-                            </button>
+                            </x-ui.button>
                             @if($report->disposition === \App\Modules\DamagedStock\Models\DamageReport::DISPOSITION_RETURN_TO_SUPPLIER)
-                            <button wire:click="openRejection({{ $report->id }})"
-                                    class="ml-2 inline-flex items-center px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-medium rounded-md shadow-sm">
+                            <x-ui.button variant="danger" size="sm" class="ml-2" wire:click="openRejection({{ $report->id }})">
                                 {{ __('Record Supplier Rejection') }}
-                            </button>
+                            </x-ui.button>
                             @endif
                         </td>
                     </tr>
@@ -90,7 +85,7 @@
                 </tbody>
             </table>
         </div>
-    </div>
+    </x-ui.card>
 
     {{-- Decision modal (the five outcomes — preview-truth) --}}
     @if($showDecisionModal && $modalReport)
@@ -106,14 +101,14 @@
                 </p>
 
                 <div class="mb-4">
-                    <label for="decision-outcome" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Outcome') }}</label>
-                    <select id="decision-outcome" wire:model.live="decisionOutcome"
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
-                        <option value="">{{ __('Choose an outcome…') }}</option>
-                        @foreach($previews as $outcome => $preview)
-                        <option value="{{ $outcome }}" @if($preview['blocked']) disabled @endif>{{ $preview['label'] }}@if($preview['blocked']) — {{ __('blocked') }}@endif</option>
-                        @endforeach
-                    </select>
+                    <x-ui.field label="{{ __('Outcome') }}" name="decisionOutcome">
+                        <x-ui.select id="decision-outcome" wire:model.live="decisionOutcome">
+                            <option value="">{{ __('Choose an outcome…') }}</option>
+                            @foreach($previews as $outcome => $preview)
+                            <option value="{{ $outcome }}" @if($preview['blocked']) disabled @endif>{{ $preview['label'] }}@if($preview['blocked']) — {{ __('blocked') }}@endif</option>
+                            @endforeach
+                        </x-ui.select>
+                    </x-ui.field>
                 </div>
 
                 {{-- THE MOVEMENT PREVIEW (the truth the service will record) --}}
@@ -144,22 +139,16 @@
                 @endif
 
                 <div class="mb-4">
-                    <label for="decision-notes" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                        {{ __('Notes') }}
-                        @if(in_array($decisionOutcome, [\App\Modules\DamagedStock\Models\DamageReport::DISPOSITION_RETURN_TO_SUPPLIER, \App\Modules\DamagedStock\Models\DamageReport::DISPOSITION_KEEP_DAMAGED, \App\Modules\DamagedStock\Models\DamageReport::DISPOSITION_DISPOSE], true))
-                        <span class="text-red-500">*</span>
-                        @endif
-                    </label>
-                    <textarea id="decision-notes" wire:model="decisionNotes" rows="3"
-                              placeholder="{{ __('Supplier + reference (return_to_supplier) — findings / holding location / disposal justification') }}"
-                              class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
+                    <x-ui.field name="decisionNotes" label="{{ __('Notes') }}{{ in_array($decisionOutcome, [\App\Modules\DamagedStock\Models\DamageReport::DISPOSITION_RETURN_TO_SUPPLIER, \App\Modules\DamagedStock\Models\DamageReport::DISPOSITION_KEEP_DAMAGED, \App\Modules\DamagedStock\Models\DamageReport::DISPOSITION_DISPOSE], true) ? ' *' : '' }}">
+                        <x-ui.textarea id="decision-notes" wire:model="decisionNotes" rows="3"
+                                  placeholder="{{ __('Supplier + reference (return_to_supplier) — findings / holding location / disposal justification') }}"></x-ui.textarea>
+                    </x-ui.field>
                 </div>
 
                 <div class="flex justify-end gap-3">
-                    <button wire:click="closeDecision" class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-md hover:bg-gray-50 dark:hover:bg-gray-700">{{ __('Back') }}</button>
-                    <button wire:click="decide" wire:loading.attr="disabled" wire:target="decide"
-                            @if(!$decisionOutcome) disabled @endif
-                            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">{{ __('Confirm Decision') }}</button>
+                    <x-ui.button variant="secondary" wire:click="closeDecision">{{ __('Back') }}</x-ui.button>
+                    <x-ui.button wire:click="decide" wire:loading.attr="disabled" wire:target="decide"
+                            @if(!$decisionOutcome) disabled @endif>{{ __('Confirm Decision') }}</x-ui.button>
                 </div>
             </div>
         </div>
@@ -183,14 +172,12 @@
                     @endforeach
                 </div>
                 @endif
-                <textarea wire:model="rejectionReason" rows="3"
+                <x-ui.textarea wire:model="rejectionReason" rows="3"
                           aria-label="{{ __('Rejection reason') }}"
-                          placeholder="{{ __('Why did the supplier reject the garment? (required)') }}"
-                          class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white mb-4"></textarea>
+                          placeholder="{{ __('Why did the supplier reject the garment? (required)') }}" class="mb-4" />
                 <div class="flex justify-end gap-3">
-                    <button wire:click="closeRejection" class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-md hover:bg-gray-50 dark:hover:bg-gray-700">{{ __('Back') }}</button>
-                    <button wire:click="reject" wire:loading.attr="disabled" wire:target="reject"
-                            class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">{{ __('Record Rejection') }}</button>
+                    <x-ui.button variant="secondary" wire:click="closeRejection">{{ __('Back') }}</x-ui.button>
+                    <x-ui.button variant="danger" wire:click="reject" wire:loading.attr="disabled" wire:target="reject">{{ __('Record Rejection') }}</x-ui.button>
                 </div>
             </div>
         </div>

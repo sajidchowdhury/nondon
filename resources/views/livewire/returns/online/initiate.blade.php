@@ -11,18 +11,17 @@
     </div>
 
     {{-- Lookup --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
-        <label for="ol-lookup" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Find the order') }}</label>
-        <div class="flex flex-col sm:flex-row gap-3">
-            <input id="ol-lookup" type="text" wire:model="lookup" wire:keydown.enter="findOrder"
-                placeholder="{{ __('Order number, customer phone, or courier tracking reference') }}"
-                class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
-            <button type="button" wire:click="findOrder" wire:loading.attr="disabled"
-                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
-                <span wire:loading.remove wire:target="findOrder">{{ __('Find order') }}</span>
-                <span wire:loading wire:target="findOrder">{{ __('Searching...') }}</span>
-            </button>
-        </div>
+    <x-ui.card class="mb-6">
+        <x-ui.field label="{{ __('Find the order') }}" name="lookup">
+            <div class="flex flex-col sm:flex-row gap-3">
+                <x-ui.input id="ol-lookup" type="text" wire:model="lookup" wire:keydown.enter="findOrder"
+                    placeholder="{{ __('Order number, customer phone, or courier tracking reference') }}" />
+                <x-ui.button type="button" wire:click="findOrder" wire:loading.attr="disabled">
+                    <span wire:loading.remove wire:target="findOrder">{{ __('Find order') }}</span>
+                    <span wire:loading wire:target="findOrder">{{ __('Searching...') }}</span>
+                </x-ui.button>
+            </div>
+        </x-ui.field>
         <p class="mt-2 text-xs text-gray-400 dark:text-gray-500">{{ __('Order number and tracking references match exactly; phones resolve to the customer\'s orders. A single-order lookup is any date (ADR-018).') }}</p>
 
         @if($lookupError)
@@ -30,14 +29,11 @@
             <p class="text-sm text-amber-800 dark:text-amber-200">{{ $lookupError }}</p>
         </div>
         @endif
-    </div>
+    </x-ui.card>
 
     {{-- Ambiguous candidates --}}
     @if(count($candidates) > 0)
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden mb-6">
-        <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Matching orders — select the order') }}</h3>
-        </div>
+    <x-ui.card title="{{ __('Matching orders — select the order') }}" class="mb-6" padding="{{ false }}">
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead class="bg-gray-50 dark:bg-gray-900">
@@ -66,7 +62,7 @@
                 </tbody>
             </table>
         </div>
-    </div>
+    </x-ui.card>
     @endif
 
     @if($order)
@@ -82,7 +78,7 @@
         @endif
 
         {{-- Order header --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+        <x-ui.card class="mb-6">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                     <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Order') }}</p>
@@ -96,13 +92,10 @@
                     </p>
                 </div>
             </div>
-        </div>
+        </x-ui.card>
 
         {{-- Items --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden mb-6">
-            <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-                <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Returnable items — mark defective garments, select what came back') }}</h3>
-            </div>
+        <x-ui.card title="{{ __('Returnable items — mark defective garments, select what came back') }}" class="mb-6" padding="{{ false }}">
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                     <thead class="bg-gray-50 dark:bg-gray-900">
@@ -138,17 +131,15 @@
                             </td>
                             <td class="px-6 py-4 text-center">
                                 @if($isReturnable)
-                                <input type="checkbox" wire:model="selected.{{ $item->id }}" aria-label="{{ __('Return this item') }}"
-                                    class="h-4 w-4 text-emerald-600 focus:ring-emerald-500 border-gray-300 rounded" />
+                                <x-ui.checkbox wire:model="selected.{{ $item->id }}" aria-label="{{ __('Return this item') }}" />
                                 @else
                                 <span class="text-gray-400 dark:text-gray-500">—</span>
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-center">
                                 @if($isReturnable)
-                                <input type="checkbox" wire:model="defective.{{ $item->id }}" aria-label="{{ __('Mark this item defective') }}"
-                                    title="{{ __('A defective garment composes the damage flow at completion (WF-12) — it routes to Main Branch custody, never the transfer pipeline.') }}"
-                                    class="h-4 w-4 text-red-600 focus:ring-red-500 border-gray-300 rounded" />
+                                <x-ui.checkbox wire:model="defective.{{ $item->id }}" aria-label="{{ __('Mark this item defective') }}"
+                                    title="{{ __('A defective garment composes the damage flow at completion (WF-12) — it routes to Main Branch custody, never the transfer pipeline.') }}" />
                                 @else
                                 <span class="text-gray-400 dark:text-gray-500">—</span>
                                 @endif
@@ -158,10 +149,10 @@
                     </tbody>
                 </table>
             </div>
-        </div>
+        </x-ui.card>
 
         {{-- Reason + initiation --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+        <x-ui.card class="mb-6">
             <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ __('Receive the return') }}</h3>
 
             @foreach($initiateErrors as $field => $messages)
@@ -173,21 +164,20 @@
             @endforeach
 
             <div class="mb-4">
-                <label for="ol-reason" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Return reason') }}</label>
-                <textarea id="ol-reason" wire:model="reason" rows="2" placeholder="{{ __('Why is the customer returning this order?') }}"
-                    class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
+                <x-ui.field label="{{ __('Return reason') }}" name="reason">
+                    <x-ui.textarea id="ol-reason" wire:model="reason" rows="2" placeholder="{{ __('Why is the customer returning this order?') }}"></x-ui.textarea>
+                </x-ui.field>
             </div>
 
             <p class="text-xs text-gray-400 dark:text-gray-500 mb-4">
                 {{ __('The receive step writes only the pending return document — no garment movement, no refund, no cash (the pending-touches-nothing rule). The refund decision follows approval.') }}
             </p>
 
-            <button type="button" wire:click="initiate" wire:loading.attr="disabled"
-                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            <x-ui.button type="button" wire:click="initiate" wire:loading.attr="disabled">
                 <span wire:loading.remove wire:target="initiate">{{ __('Receive return') }}</span>
                 <span wire:loading wire:target="initiate">{{ __('Receiving...') }}</span>
-            </button>
-        </div>
+            </x-ui.button>
+        </x-ui.card>
     </div>
     @endif
 </div>

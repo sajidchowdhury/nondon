@@ -17,27 +17,26 @@
     @endif
 
     {{-- Scan --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <h2 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ __('Scan the garment') }}</h2>
         <div class="flex flex-col sm:flex-row gap-3">
-            <input type="text" wire:model="scanInput" wire:keydown.enter="findGarment"
+            <x-ui.input type="text" wire:model="scanInput" wire:keydown.enter="findGarment"
                    aria-label="{{ __('Barcode or fiscal-year serial') }}"
                    placeholder="{{ __('Barcode (NND-...) or serial (YY-NNNNN)') }}"
-                   class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white font-mono" />
-            <button wire:click="findGarment" wire:loading.attr="disabled"
-                    class="inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50 whitespace-nowrap">
+                   class="font-mono" />
+            <x-ui.button wire:click="findGarment" wire:loading.attr="disabled" class="whitespace-nowrap">
                 {{ __('Find Garment') }}
                 <span wire:loading.remove wire:target="findGarment" class="hidden"></span>
-            </button>
+            </x-ui.button>
         </div>
         @if($scanError)
         <p class="mt-3 text-sm text-red-600 dark:text-red-400">{{ $scanError }}</p>
         @endif
-    </div>
+    </x-ui.card>
 
     {{-- Resolved garment state (the live state guard) --}}
     @if($garment)
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <h2 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">{{ __('Garment state (live)') }}</h2>
         <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
@@ -102,27 +101,22 @@
             </div>
             @endif
             <div class="space-y-4">
-                <div>
-                    <label for="damage-description" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Damage description') }} <span class="text-red-500">*</span></label>
-                    <textarea id="damage-description" wire:model="description" rows="3"
-                              placeholder="{{ __('What is damaged? (required — this is the report of record)') }}"
-                              class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
-                </div>
-                <div>
-                    <label for="evidence-path" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Evidence photo path (optional)') }}</label>
-                    <input id="evidence-path" type="text" wire:model="evidencePath"
-                           placeholder="{{ __('Optional reference to the evidence photo') }}"
-                           class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
-                </div>
+                <x-ui.field label="{{ __('Damage description') }} *" name="description">
+                    <x-ui.textarea id="damage-description" wire:model="description" rows="3"
+                              placeholder="{{ __('What is damaged? (required — this is the report of record)') }}"></x-ui.textarea>
+                </x-ui.field>
+                <x-ui.field label="{{ __('Evidence photo path (optional)') }}" name="evidencePath">
+                    <x-ui.input id="evidence-path" type="text" wire:model="evidencePath"
+                           placeholder="{{ __('Optional reference to the evidence photo') }}" />
+                </x-ui.field>
                 <div class="flex items-center gap-3">
-                    <button wire:click="submit" wire:loading.attr="disabled"
-                            class="inline-flex items-center px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                    <x-ui.button variant="danger" wire:click="submit" wire:loading.attr="disabled">
                         {{ __('Report Damaged') }}
-                    </button>
+                    </x-ui.button>
                     <p class="text-xs text-gray-400 dark:text-gray-500">{{ __('Reporting is a stock event: the garment becomes damaged and un-sellable in the same transaction.') }}</p>
                 </div>
             </div>
         </div>
-    </div>
+    </x-ui.card>
     @endif
 </div>

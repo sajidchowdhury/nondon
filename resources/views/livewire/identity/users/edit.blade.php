@@ -13,7 +13,7 @@
     </div>
 
     {{-- Account status panel --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-6">
+    <x-ui.card class="mb-6">
         <div class="flex items-center justify-between flex-wrap gap-4">
             <div>
                 <h3 class="text-sm font-medium text-gray-900 dark:text-white">{{ __('Account Status') }}</h3>
@@ -47,116 +47,95 @@
                 @endif
             </div>
         </div>
-    </div>
+    </x-ui.card>
 
     {{-- Edit form --}}
-    <form wire:submit="update" class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 space-y-6">
-        {{-- Username --}}
-        <div>
-            <label for="username" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Username') }} <span class="text-red-500">*</span></label>
-            <input id="username" wire:model="username" type="text"
-                   class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-            @error('username') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-        </div>
+    <x-ui.card>
+        <form wire:submit="update" class="space-y-6">
+            {{-- Username --}}
+            <x-ui.field label="{{ __('Username') }} *" name="username">
+                <x-ui.input id="username" wire:model="username" type="text" class="mt-1" />
+            </x-ui.field>
 
-        {{-- Full Name --}}
-        <div>
-            <label for="full_name" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Full Name') }} <span class="text-red-500">*</span></label>
-            <input id="full_name" wire:model="full_name" type="text"
-                   class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-            @error('full_name') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-        </div>
+            {{-- Full Name --}}
+            <x-ui.field label="{{ __('Full Name') }} *" name="full_name">
+                <x-ui.input id="full_name" wire:model="full_name" type="text" class="mt-1" />
+            </x-ui.field>
 
-        {{-- Email --}}
-        <div>
-            <label for="email" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Email') }}</label>
-            <input id="email" wire:model="email" type="email"
-                   class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-            @error('email') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-        </div>
+            {{-- Email --}}
+            <x-ui.field label="{{ __('Email') }}" name="email">
+                <x-ui.input id="email" wire:model="email" type="email" class="mt-1" />
+            </x-ui.field>
 
-        {{-- Branch assignment --}}
-        @unless($is_online_channel)
-        <div>
-            <label for="assigned_branch_id" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Assigned Branch') }} <span class="text-red-500">*</span></label>
-            <select id="assigned_branch_id" wire:model="assigned_branch_id"
-                    class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-                <option value="">{{ __('Select a branch') }}</option>
-                @foreach($branches as $branch)
-                <option value="{{ $branch->id }}">{{ $branch->code }} — {{ $branch->name }}</option>
-                @endforeach
-            </select>
-            @error('assigned_branch_id') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-        </div>
-        @endunless
+            {{-- Branch assignment --}}
+            @unless($is_online_channel)
+            <x-ui.field label="{{ __('Assigned Branch') }} *" name="assigned_branch_id">
+                <x-ui.select id="assigned_branch_id" wire:model="assigned_branch_id" class="mt-1">
+                    <option value="">{{ __('Select a branch') }}</option>
+                    @foreach($branches as $branch)
+                    <option value="{{ $branch->id }}">{{ $branch->code }} — {{ $branch->name }}</option>
+                    @endforeach
+                </x-ui.select>
+            </x-ui.field>
+            @endunless
 
-        {{-- Submit --}}
-        <div class="flex justify-end space-x-3 pt-4 border-t border-gray-200 dark:border-gray-700">
-            <a href="{{ route('users.show', $user) }}" wire:navigate
-               class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">
-                {{ __('Cancel') }}
-            </a>
-            <button type="submit" wire:loading.attr="disabled"
-                    class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
-                <span wire:loading.remove>{{ __('Save Changes') }}</span>
-                <span wire:loading>{{ __('Saving...') }}</span>
-            </button>
-        </div>
-    </form>
+            {{-- Submit --}}
+            <div class="flex justify-end space-x-3 pt-4 border-t border-gray-200 dark:border-gray-700">
+                <a href="{{ route('users.show', $user) }}" wire:navigate
+                   class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">
+                    {{ __('Cancel') }}
+                </a>
+                <x-ui.button type="submit" wire:loading.attr="disabled">
+                    <span wire:loading.remove>{{ __('Save Changes') }}</span>
+                    <span wire:loading>{{ __('Saving...') }}</span>
+                </x-ui.button>
+            </div>
+        </form>
+    </x-ui.card>
 
     {{-- Password reset section --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mt-6">
+    <x-ui.card class="mt-6">
         <div class="flex items-center justify-between mb-4">
             <div>
                 <h3 class="text-sm font-medium text-gray-900 dark:text-white">{{ __('Password Reset') }}</h3>
                 <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Admin can reset the user password. User will be forced to change it on next login.') }}</p>
             </div>
-            <button wire:click="$toggle('show_password_reset')"
-                    class="px-3 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+            <x-ui.button variant="secondary" size="sm" wire:click="$toggle('show_password_reset')">
                 {{ $show_password_reset ? __('Cancel') : __('Reset Password') }}
-            </button>
+            </x-ui.button>
         </div>
 
         @if($show_password_reset)
         <form wire:submit="resetPassword" class="space-y-4">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                    <label for="new_password" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('New Password') }} <span class="text-red-500">*</span></label>
-                    <input id="new_password" wire:model="new_password" type="password"
-                           class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-                    @error('new_password') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label for="new_password_confirmation" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Confirm Password') }} <span class="text-red-500">*</span></label>
-                    <input id="new_password_confirmation" wire:model="new_password_confirmation" type="password"
-                           class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm">
-                    @error('new_password_confirmation') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-                </div>
+                <x-ui.field label="{{ __('New Password') }} *" name="new_password">
+                    <x-ui.input id="new_password" wire:model="new_password" type="password" class="mt-1" />
+                </x-ui.field>
+                <x-ui.field label="{{ __('Confirm Password') }} *" name="new_password_confirmation">
+                    <x-ui.input id="new_password_confirmation" wire:model="new_password_confirmation" type="password" class="mt-1" />
+                </x-ui.field>
             </div>
             <div class="flex justify-end">
-                <button type="submit" wire:loading.attr="disabled"
-                        class="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                <x-ui.button type="submit" wire:loading.attr="disabled">
                     <span wire:loading.remove>{{ __('Reset Password') }}</span>
                     <span wire:loading>{{ __('Resetting...') }}</span>
-                </button>
+                </x-ui.button>
             </div>
         </form>
         @endif
-    </div>
+    </x-ui.card>
 
     {{-- Role Assignment (Session 1.2) --}}
     @can('assignRoles', $user)
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mt-6">
-        <h3 class="text-sm font-medium text-gray-900 dark:text-white mb-4">{{ __('Role Assignment') }}</h3>
+    <x-ui.card title="{{ __('Role Assignment') }}" class="mt-6">
         <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">{{ __('All roles can sell. Supervision/admin is an additional permission layer. Assign or remove roles, and set the active role for this user\'s session.') }}</p>
         <livewire:identity.roles.role-assignment :user="$user" :key="'roles-' . $user->id" />
-    </div>
+    </x-ui.card>
 
     {{-- Permission Overrides (Session 1.2) --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mt-6">
-        <h3 class="text-sm font-medium text-gray-900 dark:text-white mb-4">{{ __('Permission Overrides') }}</h3>
+    <x-ui.card title="{{ __('Permission Overrides') }}" class="mt-6">
         <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">{{ __('Grant or revoke specific permissions for this user, in addition to or overriding their role permissions. Admin-only permissions cannot be granted to non-admin users.') }}</p>
         <livewire:identity.roles.permission-override :user="$user" :key="'perms-' . $user->id" />
-    </div>
+    </x-ui.card>
     @endcan
 </div>

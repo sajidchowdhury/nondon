@@ -15,35 +15,27 @@
     {{-- Form --}}
     <form wire:submit="change" class="space-y-6">
         {{-- New password --}}
-        <div>
-            <label for="password" class="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                {{ __('New Password') }} <span class="text-red-500">*</span>
-            </label>
-            <input
+        <x-ui.field label="{{ __('New Password') }} *" name="password">
+            <x-ui.input
                 id="password"
                 wire:model="password"
                 type="password"
                 autocomplete="new-password"
                 autofocus
-                class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm"
-            >
-            @error('password') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-        </div>
+                class="mt-1"
+            />
+        </x-ui.field>
 
         {{-- Confirm password --}}
-        <div>
-            <label for="password_confirmation" class="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                {{ __('Confirm Password') }} <span class="text-red-500">*</span>
-            </label>
-            <input
+        <x-ui.field label="{{ __('Confirm Password') }} *" name="password_confirmation">
+            <x-ui.input
                 id="password_confirmation"
                 wire:model="password_confirmation"
                 type="password"
                 autocomplete="new-password"
-                class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm"
-            >
-            @error('password_confirmation') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-        </div>
+                class="mt-1"
+            />
+        </x-ui.field>
 
         {{-- Password requirements --}}
         <div class="bg-blue-50 dark:bg-blue-900 rounded-md p-4">
@@ -58,11 +50,10 @@
 
         {{-- Submit --}}
         <div>
-            <button type="submit" wire:loading.attr="disabled"
-                    class="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 disabled:opacity-50">
+            <x-ui.button type="submit" wire:loading.attr="disabled" class="w-full">
                 <span wire:loading.remove>{{ __('Change Password and Continue') }}</span>
                 <span wire:loading>{{ __('Changing...') }}</span>
-            </button>
+            </x-ui.button>
         </div>
 
         {{-- Logout option --}}

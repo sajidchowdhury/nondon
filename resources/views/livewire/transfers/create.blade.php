@@ -18,35 +18,32 @@
 
     <form wire:submit="submit" class="space-y-6">
         {{-- Branches --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+        <x-ui.card>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Source branch') }} <span class="text-red-500">*</span></label>
-                    <select wire:model.live="fromBranchId" class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                <x-ui.field label="{{ __('Source branch') }} *" name="fromBranchId">
+                    <x-ui.select wire:model.live="fromBranchId">
                         <option value="0">{{ __('Select...') }}</option>
                         @foreach($branches as $branch)
                         <option value="{{ $branch->id }}">{{ $branch->code }} — {{ $branch->name }}</option>
                         @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Destination branch') }} <span class="text-red-500">*</span></label>
-                    <select wire:model.live="toBranchId" class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                    </x-ui.select>
+                </x-ui.field>
+                <x-ui.field label="{{ __('Destination branch') }} *" name="toBranchId">
+                    <x-ui.select wire:model.live="toBranchId">
                         <option value="0">{{ __('Select...') }}</option>
                         @foreach($branches as $branch)
                         <option value="{{ $branch->id }}">{{ $branch->code }} — {{ $branch->name }}</option>
                         @endforeach
-                    </select>
-                </div>
+                    </x-ui.select>
+                </x-ui.field>
             </div>
-        </div>
+        </x-ui.card>
 
         {{-- Stock picker --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+        <x-ui.card>
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-3">{{ __('Select garments') }}</h2>
             <div class="flex space-x-2 mb-3">
-                <input wire:model.live.debounce.300ms="productSearch" wire:input.debounce.300ms="searchStock" type="text" placeholder="{{ __('Search product name, code, or barcode...') }}"
-                       class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                <x-ui.input wire:model.live.debounce.300ms="productSearch" wire:input.debounce.300ms="searchStock" type="text" placeholder="{{ __('Search product name, code, or barcode...') }}" class="flex-1" />
             </div>
 
             @if(! empty($searchResults))
@@ -80,22 +77,23 @@
                 </ul>
             </div>
             @endif
-        </div>
+        </x-ui.card>
 
         {{-- Notes --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Notes') }}</label>
-            <textarea wire:model="notes" rows="2" class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
-        </div>
+        <x-ui.card>
+            <x-ui.field label="{{ __('Notes') }}" name="notes">
+                <x-ui.textarea wire:model="notes" rows="2"></x-ui.textarea>
+            </x-ui.field>
+        </x-ui.card>
 
         <div class="flex justify-end space-x-3">
             <a href="{{ route('transfers.index') }}" wire:navigate class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
                 {{ __('Cancel') }}
             </a>
-            <button type="submit" wire:loading.attr="disabled" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            <x-ui.button type="submit" wire:loading.attr="disabled">
                 <span wire:loading.remove>{{ __('Create Transfer') }}</span>
                 <span wire:loading>{{ __('Saving...') }}</span>
-            </button>
+            </x-ui.button>
         </div>
     </form>
 </div>

@@ -22,7 +22,7 @@
 
     <form wire:submit="receive">
         {{-- Purchase summary --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+        <x-ui.card class="mb-6">
             <dl class="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
                     <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Purchase Number') }}</dt>
@@ -47,13 +47,10 @@
                     </dd>
                 </div>
             </dl>
-        </div>
+        </x-ui.card>
 
         {{-- Line items receiving table --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden mb-6">
-            <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-                <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Line Items — Enter Received Quantities') }}</h3>
-            </div>
+        <x-ui.card title="{{ __('Line Items — Enter Received Quantities') }}" class="mb-6" padding="{{ false }}">
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                     <thead class="bg-gray-50 dark:bg-gray-900">
@@ -93,15 +90,15 @@
                     </tbody>
                 </table>
             </div>
-        </div>
+        </x-ui.card>
 
         {{-- Notes --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{{ __('Receiving Notes') }}</label>
-            <textarea wire:model="notes" rows="2" maxlength="2000"
-                      class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white text-sm"
-                      placeholder="{{ __('Optional notes about this receipt...') }}"></textarea>
-        </div>
+        <x-ui.card class="mb-6">
+            <x-ui.field label="{{ __('Receiving Notes') }}" name="notes">
+                <x-ui.textarea wire:model="notes" rows="2" maxlength="2000"
+                               placeholder="{{ __('Optional notes about this receipt...') }}"></x-ui.textarea>
+            </x-ui.field>
+        </x-ui.card>
 
         @error('quantities')
         <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 p-4">
@@ -115,13 +112,12 @@
                class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">
                 {{ __('Cancel') }}
             </a>
-            <button type="submit"
+            <x-ui.button type="submit"
                     wire:loading.attr="disabled"
-                    @disabled(!$purchase->canBeReceived())
-                    class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                    @disabled(!$purchase->canBeReceived())>
                 <span wire:loading.remove>{{ __('Receive & Generate Identities') }}</span>
                 <span wire:loading>{{ __('Receiving...') }}</span>
-            </button>
+            </x-ui.button>
         </div>
     </form>
 </div>

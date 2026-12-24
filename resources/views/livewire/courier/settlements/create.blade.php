@@ -16,56 +16,42 @@
     @endif
 
     {{-- Header --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">{{ __('Statement header') }}</h2>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Settlement date') }}</label>
-                <input type="date" wire:model="settlementDate"
-                       class="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {{ __('Net amount received (from the statement)') }}
-                </label>
-                <input type="number" step="0.01" min="0" wire:model="netAmountReceived"
-                       class="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
-                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    {{ __('Must reconcile with the sum of the line nets — a mismatch is rejected before anything is written.') }}
-                </p>
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Notes') }}</label>
-                <input type="text" wire:model="notes"
-                       class="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
-            </div>
+            <x-ui.field label="{{ __('Settlement date') }}" name="settlementDate">
+                <x-ui.input type="date" wire:model="settlementDate" class="mt-1" />
+            </x-ui.field>
+            <x-ui.field label="{{ __('Net amount received (from the statement)') }}" name="netAmountReceived"
+                        hint="{{ __('Must reconcile with the sum of the line nets — a mismatch is rejected before anything is written.') }}">
+                <x-ui.input type="number" step="0.01" min="0" wire:model="netAmountReceived" class="mt-1" />
+            </x-ui.field>
+            <x-ui.field label="{{ __('Notes') }}" name="notes">
+                <x-ui.input type="text" wire:model="notes" class="mt-1" />
+            </x-ui.field>
         </div>
-    </div>
+    </x-ui.card>
 
     {{-- Bulk paste --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('Paste statement lines') }}</h2>
         <p class="text-sm text-gray-500 dark:text-gray-400 mb-3">
             {{ __('One line per order — reference, collected, charge, fee, net (comma or tab separated; charge/fee optional, net defaults to collected). Replaces the rows below.') }}
         </p>
-        <textarea wire:model="pasteBox" rows="4"
-                  class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white font-mono text-sm"
-                  placeholder="TRK-889001, 1500, 30, 15, 1455"></textarea>
-        @error('pasteBox') <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
-        <button wire:click="parsePaste"
-                class="mt-3 inline-flex items-center px-4 py-2 bg-gray-800 dark:bg-gray-200 border border-transparent rounded-md font-semibold text-xs text-white dark:text-gray-800 uppercase tracking-widest hover:bg-gray-700 dark:hover:bg-white">
-            {{ __('Parse into rows') }}
-        </button>
-    </div>
+        <x-ui.textarea wire:model="pasteBox" rows="4"
+                  class="font-mono"
+                  placeholder="TRK-889001, 1500, 30, 15, 1455"></x-ui.textarea>
+        @error('pasteBox') <x-ui.error :message="$message" /> @enderror
+        <div class="mt-3">
+            <x-ui.button variant="secondary" wire:click="parsePaste">{{ __('Parse into rows') }}</x-ui.button>
+        </div>
+    </x-ui.card>
 
     {{-- Lines --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <div class="flex items-center justify-between mb-4">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ __('Statement lines') }}</h2>
-            <button wire:click="addLine"
-                    class="text-sm text-gray-600 dark:text-gray-300 hover:text-gray-800 dark:hover:text-white">
-                + {{ __('Add line') }}
-            </button>
+            <x-ui.button variant="ghost" size="sm" wire:click="addLine">+ {{ __('Add line') }}</x-ui.button>
         </div>
 
         <div class="overflow-x-auto">
@@ -113,15 +99,14 @@
             </table>
         </div>
 
-        <button wire:click="previewMatch"
-                class="mt-4 inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md font-semibold text-xs text-gray-700 dark:text-gray-200 uppercase tracking-widest hover:bg-gray-50 dark:hover:bg-gray-700">
-            {{ __('Preview matching') }}
-        </button>
-    </div>
+        <div class="mt-4">
+            <x-ui.button variant="secondary" wire:click="previewMatch">{{ __('Preview matching') }}</x-ui.button>
+        </div>
+    </x-ui.card>
 
     {{-- Live match-status preview --}}
     @if(!empty($preview))
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6" wire:key="preview-box">
+    <x-ui.card class="mb-6" wire:key="preview-box">
         <div class="flex items-center justify-between mb-4">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ __('Match preview') }}</h2>
             @if($preview['disputed'])
@@ -196,10 +181,9 @@
             {{ __('Totals are recomputed from the lines at confirm; the online channel cash account is credited the net amount; short and excess lines still settle with the discrepancy recorded on the line.') }}
         </p>
 
-        <button wire:click="confirmSettlement"
-                class="mt-4 inline-flex items-center px-4 py-2 bg-green-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500">
-            {{ __('Confirm settlement') }}
-        </button>
-    </div>
+        <div class="mt-4">
+            <x-ui.button wire:click="confirmSettlement">{{ __('Confirm settlement') }}</x-ui.button>
+        </div>
+    </x-ui.card>
     @endif
 </div>
