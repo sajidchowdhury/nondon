@@ -7,13 +7,13 @@
         <div class="mt-4 sm:mt-0 flex gap-2">
             @can('update', $purchase)
             <a href="{{ route('purchases.edit', $purchase) }}" wire:navigate
-               class="inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm">
+               class="inline-flex items-center px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
                 {{ __('Edit') }}
             </a>
             @endcan
             @can('receive', $purchase)
             <a href="{{ route('purchases.receive', $purchase) }}" wire:navigate
-               class="inline-flex items-center px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md shadow-sm">
+               class="inline-flex items-center px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
                 {{ __('Receive Goods') }}
             </a>
             @endcan
@@ -21,24 +21,24 @@
     </div>
 
     @if(session('success'))
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
+    <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
+        <p class="text-sm text-brand-800 dark:text-brand-300">{{ session('success') }}</p>
     </div>
     @endif
 
     {{-- Status badge --}}
     <div class="mb-6">
         @switch($purchase->status)
-            @case('draft') <span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Draft') }}</span> @break
-            @case('confirmed') <span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">{{ __('Confirmed') }}</span> @break
-            @case('partially_received') <span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">{{ __('Partially Received') }}</span> @break
-            @case('received') <span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Received') }}</span> @break
-            @case('cancelled') <span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">{{ __('Cancelled') }}</span> @break
+            @case('draft') <x-ui.badge variant="gray">{{ __('Draft') }}</x-ui.badge> @break
+            @case('confirmed') <x-ui.badge variant="amber">{{ __('Confirmed') }}</x-ui.badge> @break
+            @case('partially_received') <x-ui.badge variant="amber">{{ __('Partially Received') }}</x-ui.badge> @break
+            @case('received') <x-ui.badge variant="emerald">{{ __('Received') }}</x-ui.badge> @break
+            @case('cancelled') <x-ui.badge variant="red">{{ __('Cancelled') }}</x-ui.badge> @break
         @endswitch
     </div>
 
     {{-- Header info --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <dl class="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div>
                 <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Supplier') }}</dt>
@@ -79,95 +79,90 @@
             </div>
             @endif
         </dl>
-    </div>
+    </x-ui.card>
 
     {{-- Line items --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden">
-        <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Line Items') }}</h3>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <thead class="bg-gray-50 dark:bg-gray-900">
-                    <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Product') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Size') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Ordered') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Received') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Remaining') }}</th>
-                        @if(auth()->user()?->hasRole('main_branch_admin'))
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Unit Cost') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Line Total') }}</th>
-                        @endif
-                    </tr>
-                </thead>
-                <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
-                    @foreach($purchase->items as $item)
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ $item->product?->code }} — {{ $item->product?->name }}</td>
-                        <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{{ $item->productSize?->size_label ?? __('N/A') }}</td>
-                        <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ $item->ordered_quantity }}</td>
-                        <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ $item->received_quantity }}</td>
-                        <td class="px-6 py-4 text-sm text-right text-gray-500 dark:text-gray-400">{{ $item->remainingQuantity() }}</td>
-                        @if(auth()->user()?->hasRole('main_branch_admin'))
-                        <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $item->unit_cost, 2) }}</td>
-                        <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ $item->line_total }}</td>
-                        @endif
-                    </tr>
-                    @endforeach
-                </tbody>
-                @if(auth()->user()?->hasRole('main_branch_admin'))
-                <tfoot class="bg-gray-50 dark:bg-gray-900">
-                    <tr>
-                        <td colspan="6" class="px-6 py-3 text-right text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Grand Total') }}</td>
-                        <td class="px-6 py-3 text-sm font-bold text-right text-gray-900 dark:text-white">{{ number_format((float) $purchase->total_cost, 2) }}</td>
-                    </tr>
-                </tfoot>
-                @endif
-            </table>
-        </div>
-    </div>
+    <x-ui.table.wrapper title="{{ __('Line Items') }}" class="mb-6">
+        <x-ui.table.table>
+            <thead class="bg-gray-50 dark:bg-gray-900">
+                <tr>
+                    <x-ui.table.th label="{{ __('Product') }}" />
+                    <x-ui.table.th label="{{ __('Size') }}" />
+                    <x-ui.table.th label="{{ __('Ordered') }}" numeric />
+                    <x-ui.table.th label="{{ __('Received') }}" numeric />
+                    <x-ui.table.th label="{{ __('Remaining') }}" numeric />
+                    @if(auth()->user()?->hasRole('main_branch_admin'))
+                    <x-ui.table.th label="{{ __('Unit Cost') }}" numeric />
+                    <x-ui.table.th label="{{ __('Line Total') }}" numeric />
+                    @endif
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-border">
+                @foreach($purchase->items as $item)
+                <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                    <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $item->product?->code }} — {{ $item->product?->name }}</x-ui.table.td>
+                    <x-ui.table.td>{{ $item->productSize?->size_label ?? __('N/A') }}</x-ui.table.td>
+                    <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $item->ordered_quantity }}</x-ui.table.td>
+                    <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $item->received_quantity }}</x-ui.table.td>
+                    <x-ui.table.td numeric>{{ $item->remainingQuantity() }}</x-ui.table.td>
+                    @if(auth()->user()?->hasRole('main_branch_admin'))
+                    <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float) $item->unit_cost, 2) }}</x-ui.table.td>
+                    <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $item->line_total }}</x-ui.table.td>
+                    @endif
+                </tr>
+                @endforeach
+            </tbody>
+            @if(auth()->user()?->hasRole('main_branch_admin'))
+            <tfoot class="bg-gray-50 dark:bg-gray-900">
+                <tr>
+                    <td colspan="6" class="px-4 py-3 text-right text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Grand Total') }}</td>
+                    <td class="px-4 py-3 text-sm font-bold text-right tabular-nums text-gray-900 dark:text-white">{{ number_format((float) $purchase->total_cost, 2) }}</td>
+                </tr>
+            </tfoot>
+            @endif
+        </x-ui.table.table>
+    </x-ui.table.wrapper>
 
     {{-- Goods receipts --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden mt-6">
-        <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Goods Receipts') }}</h3>
+    <div class="mt-6 rounded-lg border border-border bg-surface shadow-xs">
+        <div class="border-b border-border px-5 py-3 flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ __('Goods Receipts') }}</h3>
             @if($purchase->goodsReceipts->isNotEmpty())
-            <a href="{{ route('goods-receipts.index') }}" wire:navigate class="text-sm text-emerald-600 hover:text-emerald-900">{{ __('View All') }}</a>
+            <a href="{{ route('goods-receipts.index') }}" wire:navigate class="text-sm text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ __('View All') }}</a>
             @endif
         </div>
-        @if($purchase->goodsReceipts->isNotEmpty())
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <div class="scrollbar-thin overflow-x-auto">
+            @if($purchase->goodsReceipts->isNotEmpty())
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Receipt Number') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Date') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Received By') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Qty') }}</th>
+                        <x-ui.table.th label="{{ __('Receipt Number') }}" />
+                        <x-ui.table.th label="{{ __('Date') }}" />
+                        <x-ui.table.th label="{{ __('Received By') }}" />
+                        <x-ui.table.th label="{{ __('Qty') }}" numeric />
                     </tr>
                 </thead>
-                <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($purchase->goodsReceipts as $receipt)
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
-                        <td class="px-6 py-4 text-sm font-medium text-emerald-600">
-                            <a href="{{ route('goods-receipts.show', $receipt) }}" wire:navigate>{{ $receipt->receipt_number }}</a>
-                        </td>
-                        <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{{ $receipt->received_date->format('M d, Y') }}</td>
-                        <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{{ $receipt->receiver?->display_name ?? __('N/A') }}</td>
-                        <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ $receipt->total_received_quantity }}</td>
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                        <x-ui.table.td>
+                            <a href="{{ route('goods-receipts.show', $receipt) }}" wire:navigate class="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ $receipt->receipt_number }}</a>
+                        </x-ui.table.td>
+                        <x-ui.table.td>{{ $receipt->received_date->format('M d, Y') }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $receipt->receiver?->display_name ?? __('N/A') }}</x-ui.table.td>
+                        <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $receipt->total_received_quantity }}</x-ui.table.td>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
+            </x-ui.table.table>
+            @else
+            <div class="px-6 py-12 text-center text-sm text-gray-500 dark:text-gray-400">
+                {{ __('No goods receipts yet.') }}
+                @can('receive', $purchase)
+                <br><a href="{{ route('purchases.receive', $purchase) }}" wire:navigate class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ __('Receive goods now') }}</a>
+                @endcan
+            </div>
+            @endif
         </div>
-        @else
-        <div class="px-6 py-12 text-center text-sm text-gray-500 dark:text-gray-400">
-            {{ __('No goods receipts yet.') }}
-            @can('receive', $purchase)
-            <br><a href="{{ route('purchases.receive', $purchase) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ __('Receive goods now') }}</a>
-            @endcan
-        </div>
-        @endif
     </div>
 </div>

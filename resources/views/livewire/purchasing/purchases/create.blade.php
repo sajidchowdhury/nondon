@@ -46,26 +46,28 @@
                 <x-ui.button variant="secondary" size="sm" type="button" wire:click="addItem">+ {{ __('Add Item') }}</x-ui.button>
             </div>
 
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                    <thead>
+            {{-- Compact editable line-item grid — table surface on kit tokens
+                 (docs/22 §2.3); cell controls stay compact per scope D boundary. --}}
+            <div class="scrollbar-thin overflow-x-auto">
+                <table class="w-full min-w-full divide-y divide-border text-left text-sm">
+                    <thead class="bg-gray-50 dark:bg-gray-900">
                         <tr>
-                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Product') }}</th>
-                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Size') }}</th>
-                            <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Qty') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Product') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Size') }}</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Qty') }}</th>
                             @if(auth()->user()?->hasRole('main_branch_admin'))
-                            <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Unit Cost') }}</th>
-                            <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Line Total') }}</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Unit Cost') }}</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Line Total') }}</th>
                             @endif
                             <th class="px-3 py-2"></th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                    <tbody class="divide-y divide-border">
                         @foreach($items as $index => $item)
                         <tr>
                             <td class="px-3 py-2">
                                 <select wire:model="items.{{ $index }}.product_id"
-                                        class="block w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                                        class="block w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white">
                                     <option value="">{{ __('Select...') }}</option>
                                     @foreach($products as $product)
                                     <option value="{{ $product->id }}">{{ $product->code }} — {{ $product->name }}</option>
@@ -75,7 +77,7 @@
                             </td>
                             <td class="px-3 py-2">
                                 <select wire:model="items.{{ $index }}.product_size_id"
-                                        class="block w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                                        class="block w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white">
                                     <option value="">{{ __('N/A') }}</option>
                                     @php
                                         $selectedProduct = collect($products)->firstWhere('id', (int) $item['product_id']);
@@ -89,16 +91,16 @@
                             </td>
                             <td class="px-3 py-2">
                                 <input wire:model="items.{{ $index }}.ordered_quantity" type="number" min="1" step="1" placeholder="0"
-                                       class="block w-20 px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-right focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                                       class="block w-20 px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-right focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white">
                                 @error("items.{$index}.ordered_quantity") <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                             </td>
                             @if(auth()->user()?->hasRole('main_branch_admin'))
                             <td class="px-3 py-2">
                                 <input wire:model="items.{{ $index }}.unit_cost" type="number" min="0" step="0.01" placeholder="0.00"
-                                       class="block w-24 px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-right focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                                       class="block w-24 px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-right focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white">
                                 @error("items.{$index}.unit_cost") <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                             </td>
-                            <td class="px-3 py-2 text-right text-sm text-gray-900 dark:text-white">
+                            <td class="px-3 py-2 text-right text-sm tabular-nums text-gray-900 dark:text-white">
                                 {{ number_format((float) ($item['ordered_quantity'] ?? 0) * (float) ($item['unit_cost'] ?? 0), 2) }}
                             </td>
                             @endif
