@@ -61,12 +61,12 @@
             @endif
             <x-ui.field label="{{ __('Reported from') }}" class="w-full sm:w-44">
                 <x-ui.input id="damage-date-from" type="date" wire:model.live="dateFrom" value="{{ $dateFrom }}"
-                    @if($dateFilterLocked) disabled title="{{ __('Damage-report activity history is limited to today (admin-only range).') }}" @endif
+                    :disabled="$dateFilterLocked ? 'disabled' : null" :title="$dateFilterLocked ? __('Damage-report activity history is limited to today (admin-only range).') : null"
                     class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
             </x-ui.field>
             <x-ui.field label="{{ __('Reported to') }}" class="w-full sm:w-44">
                 <x-ui.input id="damage-date-to" type="date" wire:model.live="dateTo" value="{{ $dateTo }}"
-                    @if($dateFilterLocked) disabled title="{{ __('Damage-report activity history is limited to today (admin-only range).') }}" @endif
+                    :disabled="$dateFilterLocked ? 'disabled' : null" :title="$dateFilterLocked ? __('Damage-report activity history is limited to today (admin-only range).') : null"
                     class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
             </x-ui.field>
         </x-ui.filter-bar>

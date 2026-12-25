@@ -114,7 +114,7 @@
             </a>
             <x-ui.button type="submit"
                     wire:loading.attr="disabled"
-                    @disabled(!$purchase->canBeReceived())>
+                    :disabled="$purchase->canBeReceived() ? null : 'disabled'">
                 <span wire:loading.remove>{{ __('Receive & Generate Identities') }}</span>
                 <span wire:loading>{{ __('Receiving...') }}</span>
             </x-ui.button>

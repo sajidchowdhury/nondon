@@ -32,10 +32,10 @@
                 </x-ui.select>
             </x-ui.field>
             <x-ui.field label="{{ __('From') }}" class="w-full sm:w-44">
-                <x-ui.input type="date" wire:model.live="dateFrom" @if($dateFilterLocked) disabled title="{{ __('Non-admins are pinned to today (ADR-018)') }}" @endif class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
+                <x-ui.input type="date" wire:model.live="dateFrom" :disabled="$dateFilterLocked ? 'disabled' : null" :title="$dateFilterLocked ? __('Non-admins are pinned to today (ADR-018)') : null" class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
             </x-ui.field>
             <x-ui.field label="{{ __('To') }}" class="w-full sm:w-44">
-                <x-ui.input type="date" wire:model.live="dateTo" @if($dateFilterLocked) disabled title="{{ __('Non-admins are pinned to today (ADR-018)') }}" @endif class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
+                <x-ui.input type="date" wire:model.live="dateTo" :disabled="$dateFilterLocked ? 'disabled' : null" :title="$dateFilterLocked ? __('Non-admins are pinned to today (ADR-018)') : null" class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
             </x-ui.field>
         </x-ui.filter-bar>
         <div class="flex justify-end mt-3">

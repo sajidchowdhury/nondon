@@ -48,12 +48,12 @@
             </x-ui.field>
             <x-ui.field label="{{ __('Created from') }}" class="w-full sm:w-44">
                 <x-ui.input id="orl-date-from" type="date" wire:model.live="dateFrom" value="{{ $dateFrom }}"
-                    @if($dateFilterLocked) disabled title="{{ __('Online return activity history is limited to today (admin-only range). Use the return-number lookup for older returns.') }}" @endif
+                    :disabled="$dateFilterLocked ? 'disabled' : null" :title="$dateFilterLocked ? __('Online return activity history is limited to today (admin-only range). Use the return-number lookup for older returns.') : null"
                     class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
             </x-ui.field>
             <x-ui.field label="{{ __('Created to') }}" class="w-full sm:w-44">
                 <x-ui.input id="orl-date-to" type="date" wire:model.live="dateTo" value="{{ $dateTo }}"
-                    @if($dateFilterLocked) disabled title="{{ __('Online return activity history is limited to today (admin-only range). Use the return-number lookup for older returns.') }}" @endif
+                    :disabled="$dateFilterLocked ? 'disabled' : null" :title="$dateFilterLocked ? __('Online return activity history is limited to today (admin-only range). Use the return-number lookup for older returns.') : null"
                     class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
             </x-ui.field>
         </x-ui.filter-bar>

@@ -36,12 +36,12 @@
             </x-ui.field>
             <x-ui.field label="{{ __('Created from') }}" class="w-full sm:w-44">
                 <x-ui.input id="ol-date-from" type="date" wire:model.live="dateFrom" value="{{ $dateFrom }}"
-                    @if($dateFilterLocked) disabled title="{{ __('Order activity history is limited to today (admin-only range).') }}" @endif
+                    :disabled="$dateFilterLocked ? 'disabled' : null" :title="$dateFilterLocked ? __('Order activity history is limited to today (admin-only range).') : null"
                     class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
             </x-ui.field>
             <x-ui.field label="{{ __('Created to') }}" class="w-full sm:w-44">
                 <x-ui.input id="ol-date-to" type="date" wire:model.live="dateTo" value="{{ $dateTo }}"
-                    @if($dateFilterLocked) disabled title="{{ __('Order activity history is limited to today (admin-only range).') }}" @endif
+                    :disabled="$dateFilterLocked ? 'disabled' : null" :title="$dateFilterLocked ? __('Order activity history is limited to today (admin-only range).') : null"
                     class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
             </x-ui.field>
         </x-ui.filter-bar>
