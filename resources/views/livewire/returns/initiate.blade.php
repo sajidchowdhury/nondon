@@ -11,8 +11,8 @@
     </div>
 
     @if(session('success'))
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
+    <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
+        <p class="text-sm text-brand-800 dark:text-brand-300">{{ session('success') }}</p>
     </div>
     @endif
 
@@ -37,31 +37,31 @@
     {{-- Ambiguous candidates --}}
     @if(count($candidates) > 0)
     <x-ui.card title="{{ __('Matching completed sales') }}" class="mb-6">
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <div class="scrollbar-thin overflow-x-auto">
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Invoice') }}</th>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Date') }}</th>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Customer') }}</th>
-                        <th class="px-4 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Total') }}</th>
-                        <th class="px-4 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Actions') }}</th>
+                        <x-ui.table.th label="{{ __('Invoice') }}" />
+                        <x-ui.table.th label="{{ __('Date') }}" />
+                        <x-ui.table.th label="{{ __('Customer') }}" />
+                        <x-ui.table.th label="{{ __('Total') }}" numeric />
+                        <x-ui.table.th label="{{ __('Actions') }}" numeric />
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($candidates as $candidate)
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
-                        <td class="px-4 py-2 text-sm font-mono text-gray-900 dark:text-white">{{ $candidate['invoice_number'] }}</td>
-                        <td class="px-4 py-2 text-sm text-gray-900 dark:text-white">{{ $candidate['completed_at'] }}</td>
-                        <td class="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">{{ $candidate['customer'] ?? __('N/A') }}</td>
-                        <td class="px-4 py-2 text-sm text-right text-gray-900 dark:text-white">{{ number_format($candidate['total_amount'], 2) }}</td>
-                        <td class="px-4 py-2 text-right text-sm">
-                            <button type="button" wire:click="chooseCandidate({{ $candidate['id'] }})" class="text-emerald-600 hover:text-emerald-900">{{ __('Select') }}</button>
-                        </td>
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                        <x-ui.table.td class="font-mono text-gray-900! dark:text-white!">{{ $candidate['invoice_number'] }}</x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $candidate['completed_at'] }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $candidate['customer'] ?? __('N/A') }}</x-ui.table.td>
+                        <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format($candidate['total_amount'], 2) }}</x-ui.table.td>
+                        <x-ui.table.row-actions>
+                            <button type="button" wire:click="chooseCandidate({{ $candidate['id'] }})" class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ __('Select') }}</button>
+                        </x-ui.table.row-actions>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
+            </x-ui.table.table>
         </div>
     </x-ui.card>
     @endif
@@ -83,35 +83,35 @@
             </div>
         </div>
 
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <div class="scrollbar-thin overflow-x-auto">
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-8">{{ __('Return') }}</th>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Product') }}</th>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Size') }}</th>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Barcode') }}</th>
-                        <th class="px-4 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Price') }}</th>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Defective') }}</th>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Status') }}</th>
+                        <x-ui.table.th label="{{ __('Return') }}" class="w-8" />
+                        <x-ui.table.th label="{{ __('Product') }}" />
+                        <x-ui.table.th label="{{ __('Size') }}" />
+                        <x-ui.table.th label="{{ __('Barcode') }}" />
+                        <x-ui.table.th label="{{ __('Price') }}" numeric />
+                        <x-ui.table.th label="{{ __('Defective') }}" />
+                        <x-ui.table.th label="{{ __('Status') }}" />
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($sale->items as $item)
                     @php $alreadyReturned = in_array($item->id, $returnedLineIds); @endphp
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
-                        <td class="px-4 py-2">
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                        <x-ui.table.td>
                             @if($alreadyReturned)
                             <span title="{{ __('Already returned') }}">—</span>
                             @else
                             <x-ui.checkbox wire:model.live="selected.{{ $item->garment_id }}" aria-label="{{ __('Return this item') }}" />
                             @endif
-                        </td>
-                        <td class="px-4 py-2 text-sm text-gray-900 dark:text-white">{{ $item->product?->name ?? '(unknown product)' }}</td>
-                        <td class="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">{{ $item->productSize?->size_label ?? __('—') }}</td>
-                        <td class="px-4 py-2 text-sm font-mono text-gray-900 dark:text-white">{{ $item->garment?->barcode }}</td>
-                        <td class="px-4 py-2 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $item->final_price, 2) }}</td>
-                        <td class="px-4 py-2">
+                        </x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $item->product?->name ?? '(unknown product)' }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $item->productSize?->size_label ?? __('—') }}</x-ui.table.td>
+                        <x-ui.table.td class="font-mono text-gray-900! dark:text-white!">{{ $item->garment?->barcode }}</x-ui.table.td>
+                        <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float) $item->final_price, 2) }}</x-ui.table.td>
+                        <x-ui.table.td>
                             @if(!$alreadyReturned && ($selected[$item->garment_id] ?? false))
                             <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
                                 <x-ui.checkbox wire:model.live="defective.{{ $item->garment_id }}" aria-label="{{ __('Mark defective') }}" />
@@ -120,18 +120,18 @@
                             @else
                             <span class="text-gray-400 dark:text-gray-500 text-sm">—</span>
                             @endif
-                        </td>
-                        <td class="px-4 py-2 text-sm">
+                        </x-ui.table.td>
+                        <x-ui.table.td>
                             @if($alreadyReturned)
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Returned') }}</span>
+                            <x-ui.badge variant="gray">{{ __('Returned') }}</x-ui.badge>
                             @else
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Returnable') }}</span>
+                            <x-ui.badge variant="emerald">{{ __('Returnable') }}</x-ui.badge>
                             @endif
-                        </td>
+                        </x-ui.table.td>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
+            </x-ui.table.table>
         </div>
 
         <p class="mt-3 text-xs text-gray-400 dark:text-gray-500">

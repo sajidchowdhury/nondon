@@ -3,41 +3,34 @@
         <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Online Order') }} {{ $order->order_number }}</h1>
             <div class="mt-2 flex flex-wrap items-center gap-2">
-                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
-                    @switch($order->status)
-                        @case('pending_confirmation') bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 @break
-                        @case('transfers_pending') bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 @break
-                        @case('transfers_dispatched') bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200 @break
-                        @case('transfers_received') bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200 @break
-                        @case('courier_dispatched') bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200 @break
-                        @case('delivered') bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 @break
-                        @case('cancelled') bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 @break
-                        @default bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200
-                    @endswitch">
-                    {{ $order->statusLabel() }}
-                </span>
-                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
-                    @switch($order->payment_status)
-                        @case('unpaid') bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 @break
-                        @case('advance_received') bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 @break
-                        @case('cod_pending') bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200 @break
-                        @case('cod_settled') bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 @break
-                        @case('refunded') bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 @break
-                        @default bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200
-                    @endswitch">
-                    {{ $order->paymentStatusLabel() }}
-                </span>
-                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200">
-                    {{ $order->payment_method === \App\Modules\Online\Models\OnlineOrder::PAYMENT_METHOD_ADVANCE ? __('Full advance') : __('Cash on delivery (COD)') }}
-                </span>
+                @php
+                    // docs/22 §3.1 single mapping: in-flight stages share amber
+                    // (stage detail stays in the label); delivered=emerald; cancelled=red.
+                    $orderVariant = match($order->status) {
+                        'pending_confirmation', 'transfers_pending', 'transfers_dispatched',
+                        'transfers_received', 'courier_dispatched' => 'amber',
+                        'delivered'  => 'emerald',
+                        'cancelled'  => 'red',
+                        default      => 'gray',
+                    };
+                    $paymentVariant = match($order->payment_status) {
+                        'unpaid', 'cod_pending' => 'amber',
+                        'advance_received', 'cod_settled' => 'emerald',
+                        'refunded' => 'red',
+                        default    => 'gray',
+                    };
+                @endphp
+                <x-ui.badge :variant="$orderVariant">{{ $order->statusLabel() }}</x-ui.badge>
+                <x-ui.badge :variant="$paymentVariant">{{ $order->paymentStatusLabel() }}</x-ui.badge>
+                <x-ui.badge variant="gray">{{ $order->payment_method === \App\Modules\Online\Models\OnlineOrder::PAYMENT_METHOD_ADVANCE ? __('Full advance') : __('Cash on delivery (COD)') }}</x-ui.badge>
             </div>
         </div>
         <a href="{{ route('online.orders.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 mt-4 sm:mt-0">{{ __('Back to list') }}</a>
     </div>
 
     @if($actionSuccess)
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ $actionSuccess }}</p>
+    <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
+        <p class="text-sm text-brand-800 dark:text-brand-300">{{ $actionSuccess }}</p>
     </div>
     @endif
 
@@ -51,8 +44,8 @@
          rendered ONLY when the order reached transfers_received, i.e. every
          item is received_at_online (the sync service's exact-gate rule). --}}
     @if($order->status === \App\Modules\Online\Models\OnlineOrder::STATUS_TRANSFERS_RECEIVED)
-    <div class="mb-4 rounded-md bg-teal-50 dark:bg-teal-900 border-l-4 border-teal-400 p-4" role="status">
-        <p class="text-sm font-medium text-teal-800 dark:text-teal-200">
+    <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 border-l-4 border-brand-500 p-4" role="status">
+        <p class="text-sm font-medium text-brand-800 dark:text-brand-300">
             {{ __('Ready for courier dispatch — every item has been received at the online channel.') }}
         </p>
     </div>
@@ -64,7 +57,7 @@
          supervisor requests a replacement transfer through the Transfers
          module. No automatic re-sourcing. --}}
     @if($missingItems->isNotEmpty())
-    <div class="mb-4 rounded-md bg-amber-50 dark:bg-amber-900 border-l-4 border-amber-400 p-4" role="alert">
+    <div class="mb-4 rounded-md bg-amber-50 dark:bg-amber-950/50 border-l-4 border-amber-500 p-4" role="alert">
         <h3 class="text-sm font-semibold text-amber-800 dark:text-amber-200">{{ __('Shortage at online receiving') }}</h3>
         <p class="mt-1 text-sm text-amber-800 dark:text-amber-200">
             {{ __('The following garments did not arrive with their transfer — the order cannot move to the courier stage while an item is missing:') }}
@@ -165,14 +158,14 @@
                 @if($order->payment_status === \App\Modules\Online\Models\OnlineOrder::PAYMENT_STATUS_COD_SETTLED)
                 {{-- Session 4.8 (WF-16): the hint becomes the actual settlement
                      record — the settlement(s) that claimed this order, linked. --}}
-                <dd class="text-sm text-green-700 dark:text-green-300 bg-green-50 dark:bg-green-900 rounded-md p-3">
+                <dd class="text-sm text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/50 rounded-md p-3">
                     {{ __('Cash on delivery — settled via courier settlement:') }}
                     @foreach($settlements as $settlement)
                     <a href="{{ route('courier.settlements.show', $settlement) }}" wire:navigate class="font-medium underline">{{ $settlement->settlement_number }}</a>@if(!$loop->last), @endif
                     @endforeach
                 </dd>
                 @else
-                <dd class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900 rounded-md p-3">
+                <dd class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 rounded-md p-3">
                     {{ __('Cash on delivery — the amount is collected at the door and settles via the courier settlement flow. Delivery does not change the payment status.') }}
                 </dd>
                 @endif
@@ -182,7 +175,7 @@
         @if($canRecordPayment)
         <div class="mt-4">
             <button type="button" wire:click="openRecordPayment" wire:loading.attr="disabled"
-                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                 {{ __('Record advance payment') }}
             </button>
             <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
@@ -198,7 +191,7 @@
         <ol class="space-y-3">
             @foreach($timeline as $stage)
             <li class="flex items-start gap-3">
-                <span class="mt-1 inline-block w-2.5 h-2.5 rounded-full {{ $stage['done'] ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600' }} {{ $stage['current'] ? 'ring-4 ring-emerald-100 dark:ring-emerald-900' : '' }}"></span>
+                <span class="mt-1 inline-block w-2.5 h-2.5 rounded-full {{ $stage['done'] ? 'bg-brand-500' : 'bg-gray-300 dark:bg-gray-600' }} {{ $stage['current'] ? 'ring-4 ring-brand-100 dark:ring-brand-900' : '' }}"></span>
                 <div>
                     <p class="text-sm font-medium {{ $stage['done'] ? 'text-gray-900 dark:text-white' : 'text-gray-400 dark:text-gray-500' }}">{{ $stage['label'] }}</p>
                     @if($stage['at'])
@@ -213,71 +206,71 @@
     {{-- Items --}}
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden mb-6">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white p-6 pb-2">{{ __('Items') }}</h2>
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <div class="scrollbar-thin overflow-x-auto">
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Product / size') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Garment') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Source branch') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Transfer') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Item status') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Price') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Actions') }}</th>
+                        <x-ui.table.th label="{{ __('Product / size') }}" />
+                        <x-ui.table.th label="{{ __('Garment') }}" />
+                        <x-ui.table.th label="{{ __('Source branch') }}" />
+                        <x-ui.table.th label="{{ __('Transfer') }}" />
+                        <x-ui.table.th label="{{ __('Item status') }}" />
+                        <x-ui.table.th label="{{ __('Price') }}" numeric />
+                        <x-ui.table.th label="{{ __('Actions') }}" numeric />
                     </tr>
                 </thead>
-                <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($order->items as $item)
                     @php
                         $reservedHours = $this->reservationAgeHours($item);
                     @endphp
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">
                             {{ $item->product?->code ?? ('#'.$item->product_id) }}
                             @if($item->productSize?->size_label) / {{ $item->productSize->size_label }}@endif
-                        </td>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">
+                        </x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">
                             {{ $item->garment?->barcode ?? __('— (picked at confirm)') }}
-                        </td>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ $item->sourceBranch?->code ?? '#' }}</td>
-                        <td class="px-6 py-4 text-sm">
+                        </x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $item->sourceBranch?->code ?? '#' }}</x-ui.table.td>
+                        <x-ui.table.td>
                             @if($item->transfer_request_id)
-                            <a href="{{ route('transfers.show', $item->transfer_request_id) }}" class="text-emerald-600 hover:text-emerald-900">{{ $item->transferRequest?->request_number ?? ('#'.$item->transfer_request_id) }}</a>
+                            <a href="{{ route('transfers.show', $item->transfer_request_id) }}" class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ $item->transferRequest?->request_number ?? ('#'.$item->transfer_request_id) }}</a>
                             @else
                             <span class="text-gray-400 dark:text-gray-500">{{ __('—') }}</span>
                             @endif
-                        </td>
-                        <td class="px-6 py-4 text-sm">
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200">{{ ucfirst(str_replace('_', ' ', $item->status)) }}</span>
+                        </x-ui.table.td>
+                        <x-ui.table.td>
+                            <x-ui.badge variant="gray">{{ ucfirst(str_replace('_', ' ', $item->status)) }}</x-ui.badge>
                             {{-- Session 4.5: the DERIVED missing-at-online display
                                  state (docs/17 §4.5 — derived, never stored). The
                                  item sits dispatched but its garment was flagged
                                  missing on a discrepancy receive. --}}
                             @if($missingItems->contains(fn ($missingItem) => $missingItem->id === $item->id))
-                            <span class="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200" title="{{ __('This garment did not arrive at the online channel — see the shortage notice above.') }}">
+                            <x-ui.badge variant="red" class="ml-1" title="{{ __('This garment did not arrive at the online channel — see the shortage notice above.') }}">
                                 {{ __('Missing at online') }}
-                            </span>
+                            </x-ui.badge>
                             @endif
                             @if($reservedHours !== null)
-                            <span class="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200" title="{{ __('ADR-008: reservations never expire automatically — release manually when stale.') }}">
+                            <x-ui.badge variant="amber" class="ml-1" title="{{ __('ADR-008: reservations never expire automatically — release manually when stale.') }}">
                                 {{ __('Reserved for :h h', ['h' => $reservedHours]) }}
-                            </span>
+                            </x-ui.badge>
                             @elseif($item->reservation_released_at !== null)
-                            <span class="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200" title="{{ __('Reservation manually released by staff.') }}">
+                            <x-ui.badge variant="gray" class="ml-1" title="{{ __('Reservation manually released by staff.') }}">
                                 {{ __('Reservation released') }}
-                            </span>
+                            </x-ui.badge>
                             @endif
-                        </td>
-                        <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $item->final_price, 2) }}</td>
-                        <td class="px-6 py-4 text-right text-sm">
+                        </x-ui.table.td>
+                        <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float) $item->final_price, 2) }}</x-ui.table.td>
+                        <x-ui.table.row-actions>
                             @if($canRelease && $reservedHours !== null)
-                            <button type="button" wire:click="openRelease({{ $item->id }})" class="text-orange-600 hover:text-orange-800">{{ __('Release reservation') }}</button>
+                            <button type="button" wire:click="openRelease({{ $item->id }})" class="text-amber-600 hover:text-amber-700">{{ __('Release reservation') }}</button>
                             @endif
-                        </td>
+                        </x-ui.table.row-actions>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
+            </x-ui.table.table>
         </div>
     </div>
 
@@ -288,65 +281,62 @@
     @if($orderReturns->isNotEmpty())
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden mb-6">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white p-6 pb-2">{{ __('Returns (WF-11)') }}</h2>
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <div class="scrollbar-thin overflow-x-auto">
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Return') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Refund state') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Path') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Refund') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Garment routing') }}</th>
+                        <x-ui.table.th label="{{ __('Return') }}" />
+                        <x-ui.table.th label="{{ __('Refund state') }}" />
+                        <x-ui.table.th label="{{ __('Path') }}" />
+                        <x-ui.table.th label="{{ __('Refund') }}" numeric />
+                        <x-ui.table.th label="{{ __('Garment routing') }}" />
                     </tr>
                 </thead>
-                <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($orderReturns as $entry)
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700" wire:key="order-return-{{ $entry['return']->id }}">
-                        <td class="px-6 py-4 text-sm font-medium text-gray-900 dark:text-white">
-                            <a href="{{ route('returns.online.show', ['returnId' => $entry['return']->id]) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ $entry['return']->return_number }}</a>
-                        </td>
-                        <td class="px-6 py-4 text-sm">
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60" wire:key="order-return-{{ $entry['return']->id }}">
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">
+                            <a href="{{ route('returns.online.show', ['returnId' => $entry['return']->id]) }}" wire:navigate class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ $entry['return']->return_number }}</a>
+                        </x-ui.table.td>
+                        <x-ui.table.td>
                             @if($entry['refund_held'])
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200"
-                                title="{{ __('Waiting for courier settlement — the money is with the courier until WF-16 lands.') }}">
+                            <x-ui.badge variant="amber" title="{{ __('Waiting for courier settlement — the money is with the courier until WF-16 lands.') }}">
                                 {{ __('Refund held (COD)') }}
-                            </span>
+                            </x-ui.badge>
                             @else
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
-                                @switch($entry['return']->refund_status)
-                                    @case('pending') bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 @break
-                                    @case('approved') bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200 @break
-                                    @case('rejected') bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 @break
-                                    @case('completed') bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 @break
-                                    @default bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200
-                                @endswitch">
-                                {{ ucfirst($entry['return']->refund_status) }}
-                            </span>
+                            @php
+                                $refundVariant = match($entry['return']->refund_status) {
+                                    'pending'   => 'amber',
+                                    'approved'  => 'emerald',
+                                    'rejected'  => 'red',
+                                    'completed' => 'emerald',
+                                    default     => 'gray',
+                                };
+                            @endphp
+                            <x-ui.badge :variant="$refundVariant">{{ ucfirst($entry['return']->refund_status) }}</x-ui.badge>
                             @endif
-                        </td>
-                        <td class="px-6 py-4 text-sm">
+                        </x-ui.table.td>
+                        <x-ui.table.td>
                             @if($entry['path'])
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200">
-                                {{ __('Path :path', ['path' => $entry['path']]) }}
-                            </span>
+                            <x-ui.badge variant="gray" dot>{{ __('Path :path', ['path' => $entry['path']]) }}</x-ui.badge>
                             @else
                             <span class="text-xs text-gray-400 dark:text-gray-500">—</span>
                             @endif
-                        </td>
-                        <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $entry['return']->total_refund_amount, 2) }}</td>
-                        <td class="px-6 py-4 text-sm">
+                        </x-ui.table.td>
+                        <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float) $entry['return']->total_refund_amount, 2) }}</x-ui.table.td>
+                        <x-ui.table.td>
                             @if($entry['transfers']->isNotEmpty())
                             @foreach($entry['transfers'] as $routeTransfer)
-                            <a href="{{ route('transfers.show', $routeTransfer) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ $routeTransfer->request_number }}</a> ({{ $routeTransfer->toBranch?->code ?? '#' }} · {{ ucfirst(str_replace('_', ' ', $routeTransfer->status)) }})@if(!$loop->last), @endif
+                            <a href="{{ route('transfers.show', $routeTransfer) }}" wire:navigate class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ $routeTransfer->request_number }}</a> ({{ $routeTransfer->toBranch?->code ?? '#' }} · {{ ucfirst(str_replace('_', ' ', $routeTransfer->status)) }})@if(!$loop->last), @endif
                             @endforeach
                             @else
                             <span class="text-xs text-gray-400 dark:text-gray-500">—</span>
                             @endif
-                        </td>
+                        </x-ui.table.td>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
+            </x-ui.table.table>
         </div>
     </div>
     @endif
@@ -355,14 +345,14 @@
     <div class="flex flex-wrap gap-3 mb-10">
         @if($canInitiateReturn)
         <a href="{{ route('returns.online.initiate', ['order' => $order->order_number]) }}" wire:navigate
-            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm">
+            class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
             {{ __('Receive online return (WF-11)') }}
         </a>
         @endif
 
         @if($canConfirm)
         <button type="button" wire:click="openConfirm" wire:loading.attr="disabled"
-            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
             {{ __('Confirm order') }}
         </button>
         @endif
@@ -379,14 +369,14 @@
              rule under the lock (presentation guard only). --}}
         @if($canDispatch)
         <button type="button" wire:click="openDispatch" wire:loading.attr="disabled"
-            class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
             {{ __('Dispatch to courier') }}
         </button>
         @endif
 
         @if($canDeliver)
         <button type="button" wire:click="markDelivered" wire:loading.attr="disabled"
-            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
             {{ __('Mark delivered') }}
         </button>
         @endif
@@ -417,12 +407,12 @@
             <div class="absolute inset-0 bg-gray-900/50" wire:click="closeConfirm"></div>
             <div class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full p-6">
                 <h3 id="confirm-modal-title" class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('Confirm order — final source branches') }}</h3>
-                <p class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900 rounded-md p-3 mb-4">
+                <p class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 rounded-md p-3 mb-4">
                     {{ __('Availability is re-verified at confirm — conflicts will name the item. The listed counts are live; a concurrent sale can still win the garment.') }}
                 </p>
 
                 @if($confirmErrors)
-                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 border-l-4 border-red-400 p-3">
+                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 border-l-4 border-red-500/40 p-3">
                     <ul class="list-disc list-inside text-sm text-red-700 dark:text-red-300 space-y-1">
                         @foreach($confirmErrors as $err)
                         <li>{{ $err }}</li>
@@ -441,7 +431,7 @@
                         <div>
                             <label class="sr-only" for="confirm-branch-{{ $item->id }}">{{ __('Source branch') }}</label>
                             <select id="confirm-branch-{{ $item->id }}" wire:model.live="confirmSelections.{{ $item->id }}"
-                                class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                                class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white">
                                 @isset($confirmOptions[$item->id])
                                 @if(collect($confirmOptions[$item->id])->filter()->isEmpty())
                                 <option value="{{ $item->source_branch_id }}">{{ __('No branch has stock — confirm will fail for this item') }}</option>
@@ -464,7 +454,7 @@
                         {{ __('Back') }}
                     </button>
                     <button type="button" wire:click="confirmOrder" wire:loading.attr="disabled"
-                        class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                        class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                         <span wire:loading.remove>{{ __('Confirm order') }}</span>
                         <span wire:loading>{{ __('Confirming...') }}</span>
                     </button>
@@ -488,7 +478,7 @@
                 <div class="mb-6">
                     <label class="sr-only" for="cancel-reason">{{ __('Cancellation reason') }}</label>
                     <textarea id="cancel-reason" wire:model="cancelReason" rows="3" placeholder="{{ __('Why is this order being cancelled?') }}"
-                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
+                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white"></textarea>
                 </div>
 
                 <div class="flex justify-end gap-3">
@@ -522,7 +512,7 @@
                 <div class="mb-6">
                     <label class="sr-only" for="release-reason">{{ __('Release reason') }}</label>
                     <textarea id="release-reason" wire:model="releaseReason" rows="3" placeholder="{{ __('Why is this reservation being released?') }}"
-                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
+                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white"></textarea>
                 </div>
 
                 <div class="flex justify-end gap-3">
@@ -530,7 +520,7 @@
                         {{ __('Back') }}
                     </button>
                     <button type="button" wire:click="releaseReservation" wire:loading.attr="disabled"
-                        class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                        class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                         <span wire:loading.remove>{{ __('Release reservation') }}</span>
                         <span wire:loading>{{ __('Releasing...') }}</span>
                     </button>
@@ -550,12 +540,12 @@
             <div class="absolute inset-0 bg-gray-900/50" wire:click="closeDispatch"></div>
             <div class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-lg w-full p-6">
                 <h3 id="dispatch-modal-title" class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('Dispatch to courier') }}</h3>
-                <p class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900 rounded-md p-3 mb-4">
+                <p class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 rounded-md p-3 mb-4">
                     {{ __('Dispatching marks every garment sold through the sanctioned sale path — delivery puts them in the customer\'s hands, and the online-return flow (Returns → Online) handles anything that comes back (WF-11). Availability is re-verified under the lock; conflicts will name the item.') }}
                 </p>
 
                 @if($dispatchErrors)
-                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 border-l-4 border-red-400 p-3">
+                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 border-l-4 border-red-500/40 p-3">
                     <ul class="list-disc list-inside text-sm text-red-700 dark:text-red-300 space-y-1">
                         @foreach($dispatchErrors as $err)
                         <li>{{ $err }}</li>
@@ -569,13 +559,13 @@
                         <label for="courier-name" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Courier name') }}</label>
                         <input id="courier-name" type="text" wire:model="courierName" maxlength="100"
                             placeholder="{{ __('e.g. Pathao, RedX, Sundarban (free-text)') }}"
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-orange-500 focus:border-orange-500 dark:bg-gray-700 dark:text-white" />
+                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-amber-500 focus:border-amber-500 dark:bg-gray-700 dark:text-white" />
                     </div>
                     <div>
                         <label for="courier-tracking" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Tracking number') }}</label>
                         <input id="courier-tracking" type="text" wire:model="courierTrackingNumber" maxlength="100"
                             placeholder="{{ __('Free-text tracking reference') }}"
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-orange-500 focus:border-orange-500 dark:bg-gray-700 dark:text-white" />
+                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-amber-500 focus:border-amber-500 dark:bg-gray-700 dark:text-white" />
                     </div>
                 </div>
 
@@ -584,7 +574,7 @@
                         {{ __('Back') }}
                     </button>
                     <button type="button" wire:click="dispatchOrder" wire:loading.attr="disabled"
-                        class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                        class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                         <span wire:loading.remove>{{ __('Dispatch to courier') }}</span>
                         <span wire:loading>{{ __('Dispatching...') }}</span>
                     </button>
@@ -612,7 +602,7 @@
                 <div class="mb-6">
                     <label class="sr-only" for="cancel-dispatched-reason">{{ __('Cancellation reason') }}</label>
                     <textarea id="cancel-dispatched-reason" wire:model="cancelDispatchedReason" rows="3" placeholder="{{ __('Why is this dispatched order being cancelled?') }}"
-                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
+                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white"></textarea>
                 </div>
 
                 <div class="flex justify-end gap-3">
@@ -640,12 +630,12 @@
             <div class="absolute inset-0 bg-gray-900/50" wire:click="closeRecordPayment"></div>
             <div class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-lg w-full p-6">
                 <h3 id="payment-modal-title" class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('Record advance payment') }}</h3>
-                <p class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900 rounded-md p-3 mb-4">
+                <p class="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 rounded-md p-3 mb-4">
                     {{ __('Recording the FULL advance (:amount Tk — the order total). The reference must identify the money movement (bKash/Nagad TrxID or bank slip number) and can be recorded only once, ever.', ['amount' => number_format((float) $order->total_amount, 2)]) }}
                 </p>
 
                 @if($paymentErrors)
-                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 border-l-4 border-red-400 p-3">
+                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 border-l-4 border-red-500/40 p-3">
                     <ul class="list-disc list-inside text-sm text-red-700 dark:text-red-300 space-y-1">
                         @foreach($paymentErrors as $err)
                         <li>{{ $err }}</li>
@@ -658,7 +648,7 @@
                     <div>
                         <label for="advance-method" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Payment method') }}</label>
                         <select id="advance-method" wire:model="advancePaymentMethod"
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white">
                             @foreach($advancePaymentMethods as $methodValue => $methodLabel)
                             <option value="{{ $methodValue }}">{{ $methodLabel }}</option>
                             @endforeach
@@ -668,7 +658,7 @@
                         <label for="advance-reference" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Payment reference') }}</label>
                         <input id="advance-reference" type="text" wire:model="advancePaymentReference" maxlength="100"
                             placeholder="{{ __('e.g. the bKash TrxID or bank slip number') }}"
-                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
+                            class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white" />
                     </div>
                 </div>
 
@@ -677,7 +667,7 @@
                         {{ __('Back') }}
                     </button>
                     <button type="button" wire:click="recordAdvancePayment" wire:loading.attr="disabled"
-                        class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                        class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                         <span wire:loading.remove>{{ __('Record advance payment') }}</span>
                         <span wire:loading>{{ __('Recording...') }}</span>
                     </button>

@@ -54,40 +54,41 @@
             <x-ui.button variant="ghost" size="sm" wire:click="addLine">+ {{ __('Add line') }}</x-ui.button>
         </div>
 
-        <div class="overflow-x-auto">
-            <table class="min-w-full">
-                <thead>
-                    <tr class="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        <th class="px-2 py-2">{{ __('Reference (tracking / order no.)') }}</th>
-                        <th class="px-2 py-2">{{ __('Collected') }}</th>
-                        <th class="px-2 py-2">{{ __('Charge') }}</th>
-                        <th class="px-2 py-2">{{ __('Fee') }}</th>
-                        <th class="px-2 py-2">{{ __('Net') }}</th>
+        {{-- Compact editable statement-line grid — kit tokens; cells stay compact (scope D boundary) --}}
+        <div class="scrollbar-thin overflow-x-auto">
+            <table class="w-full min-w-full divide-y divide-border text-left text-sm">
+                <thead class="bg-gray-50 dark:bg-gray-900">
+                    <tr>
+                        <th class="px-2 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Reference (tracking / order no.)') }}</th>
+                        <th class="px-2 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Collected') }}</th>
+                        <th class="px-2 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Charge') }}</th>
+                        <th class="px-2 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Fee') }}</th>
+                        <th class="px-2 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Net') }}</th>
                         <th class="px-2 py-2"></th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody class="divide-y divide-border">
                     @foreach($lines as $index => $line)
                     <tr>
                         <td class="px-2 py-1">
                             <input type="text" wire:model="lines.{{ $index }}.ref" maxlength="100"
-                                   class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm">
+                                   class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm focus:ring-brand-500 focus:border-brand-500">
                         </td>
                         <td class="px-2 py-1">
                             <input type="number" step="0.01" min="0" wire:model="lines.{{ $index }}.collected"
-                                   class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm">
+                                   class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm focus:ring-brand-500 focus:border-brand-500">
                         </td>
                         <td class="px-2 py-1">
                             <input type="number" step="0.01" min="0" wire:model="lines.{{ $index }}.charge"
-                                   class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm">
+                                   class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm focus:ring-brand-500 focus:border-brand-500">
                         </td>
                         <td class="px-2 py-1">
                             <input type="number" step="0.01" min="0" wire:model="lines.{{ $index }}.fee"
-                                   class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm">
+                                   class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm focus:ring-brand-500 focus:border-brand-500">
                         </td>
                         <td class="px-2 py-1">
                             <input type="number" step="0.01" min="0" wire:model="lines.{{ $index }}.net"
-                                   class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm">
+                                   class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm focus:ring-brand-500 focus:border-brand-500">
                         </td>
                         <td class="px-2 py-1 text-right">
                             <button wire:click="removeLine({{ $index }})"
@@ -110,49 +111,47 @@
         <div class="flex items-center justify-between mb-4">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ __('Match preview') }}</h2>
             @if($preview['disputed'])
-            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">
-                {{ __('Discrepancies present — review before confirming') }}
-            </span>
+            <x-ui.badge variant="red">{{ __('Discrepancies present — review before confirming') }}</x-ui.badge>
             @endif
         </div>
 
-        <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-            <thead class="bg-gray-50 dark:bg-gray-700">
+        <x-ui.table.table>
+            <thead class="bg-gray-50 dark:bg-gray-900">
                 <tr>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">{{ __('Reference') }}</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">{{ __('Order') }}</th>
-                    <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">{{ __('Collected') }}</th>
-                    <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">{{ __('Net') }}</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">{{ __('Status') }}</th>
-                    <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">{{ __('Short/Over') }}</th>
+                    <x-ui.table.th label="{{ __('Reference') }}" />
+                    <x-ui.table.th label="{{ __('Order') }}" />
+                    <x-ui.table.th label="{{ __('Collected') }}" numeric />
+                    <x-ui.table.th label="{{ __('Net') }}" numeric />
+                    <x-ui.table.th label="{{ __('Status') }}" />
+                    <x-ui.table.th label="{{ __('Short/Over') }}" numeric />
                 </tr>
             </thead>
-            <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody class="divide-y divide-border">
                 @foreach($preview['lines'] as $previewLine)
-                <tr>
-                    <td class="px-3 py-2 text-sm text-gray-900 dark:text-white">{{ $previewLine['ref'] ?: '—' }}</td>
-                    <td class="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">{{ $previewLine['order_number'] ?? '—' }}</td>
-                    <td class="px-3 py-2 text-sm text-right text-gray-900 dark:text-white">{{ $previewLine['collected'] }}</td>
-                    <td class="px-3 py-2 text-sm text-right text-gray-900 dark:text-white">{{ $previewLine['net'] }}</td>
-                    <td class="px-3 py-2 text-sm">
-                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
-                            @switch($previewLine['status'])
-                                @case('matched') bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 @break
-                                @case('short') bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200 @break
-                                @case('excess') bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200 @break
-                                @case('duplicate') bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200 @break
-                                @default bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200
-                            @endswitch">
-                            {{ $previewLine['status_label'] }}
-                        </span>
-                    </td>
-                    <td class="px-3 py-2 text-sm text-right {{ $previewLine['discrepancy'] ? 'text-amber-700 dark:text-amber-300 font-medium' : 'text-gray-400' }}">
+                <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                    <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $previewLine['ref'] ?: '—' }}</x-ui.table.td>
+                    <x-ui.table.td>{{ $previewLine['order_number'] ?? '—' }}</x-ui.table.td>
+                    <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $previewLine['collected'] }}</x-ui.table.td>
+                    <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $previewLine['net'] }}</x-ui.table.td>
+                    <x-ui.table.td>
+                        @php
+                            $matchVariant = match($previewLine['status']) {
+                                'matched'   => 'emerald',
+                                'short'     => 'amber',
+                                'excess'    => 'amber',
+                                'duplicate' => 'red',
+                                default     => 'red',
+                            };
+                        @endphp
+                        <x-ui.badge :variant="$matchVariant">{{ $previewLine['status_label'] }}</x-ui.badge>
+                    </x-ui.table.td>
+                    <x-ui.table.td numeric class="{{ $previewLine['discrepancy'] ? 'text-amber-700! dark:text-amber-300! font-medium' : 'text-gray-400!' }}">
                         {{ $previewLine['discrepancy'] ?? '—' }}
-                    </td>
+                    </x-ui.table.td>
                 </tr>
                 @endforeach
             </tbody>
-        </table>
+        </x-ui.table.table>
 
         <dl class="mt-4 grid grid-cols-2 md:grid-cols-5 gap-4 text-sm">
             <div>

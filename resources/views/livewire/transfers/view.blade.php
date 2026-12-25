@@ -10,14 +10,14 @@
     </div>
 
     @if($actionSuccess)
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ $actionSuccess }}</p>
+    <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
+        <p class="text-sm text-brand-800 dark:text-brand-300">{{ $actionSuccess }}</p>
     </div>
     @endif
 
     @if($actionError)
-    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 p-3">
-        <p class="text-sm text-red-800 dark:text-red-200">{{ $actionError }}</p>
+    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 p-3">
+        <p class="text-sm text-red-800 dark:text-red-300">{{ $actionError }}</p>
     </div>
     @endif
 
@@ -65,36 +65,36 @@
 
     {{-- Items --}}
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden mb-6">
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <div class="scrollbar-thin overflow-x-auto">
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Garment') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Product') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Dispatched') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Received') }}</th>
+                        <x-ui.table.th label="{{ __('Garment') }}" />
+                        <x-ui.table.th label="{{ __('Product') }}" />
+                        <x-ui.table.th label="{{ __('Dispatched') }}" />
+                        <x-ui.table.th label="{{ __('Received') }}" />
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($transfer->items as $item)
-                    <tr>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ $item->garment?->barcode ?? '#' . $item->garment_id }}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ $item->product?->name }}@if($item->productSize?->size_label) ({{ $item->productSize->size_label }})@endif</td>
-                        <td class="px-6 py-4 text-sm">{{ $item->dispatched ? __('Yes') : __('No') }}</td>
-                        <td class="px-6 py-4 text-sm">{{ $item->received ? __('Yes') : __('No') }}</td>
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                        <x-ui.table.td class="font-mono text-gray-900! dark:text-white!">{{ $item->garment?->barcode ?? '#' . $item->garment_id }}</x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $item->product?->name }}@if($item->productSize?->size_label) ({{ $item->productSize->size_label }})@endif</x-ui.table.td>
+                        <x-ui.table.td>{{ $item->dispatched ? __('Yes') : __('No') }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $item->received ? __('Yes') : __('No') }}</x-ui.table.td>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
+            </x-ui.table.table>
         </div>
     </div>
 
     {{-- Discrepancies --}}
     @if($transfer->discrepancies->isNotEmpty())
-    <div class="bg-orange-50 dark:bg-orange-900 border-l-4 border-orange-400 p-4 mb-6">
-        <h3 class="text-sm font-medium text-orange-800 dark:text-orange-200 mb-2">{{ __('Discrepancies') }}</h3>
+    <div class="bg-amber-50 dark:bg-amber-950/50 border-l-4 border-amber-500 p-4 mb-6">
+        <h3 class="text-sm font-medium text-amber-800 dark:text-amber-300 mb-2">{{ __('Discrepancies') }}</h3>
         @foreach($transfer->discrepancies as $d)
-        <p class="text-sm text-orange-700 dark:text-orange-300">
+        <p class="text-sm text-amber-700 dark:text-amber-300">
             {{ ucfirst($d->discrepancy_type) }} —
             @if($d->missing_garment_ids){{ count($d->missing_garment_ids) }} {{ __('missing') }}@endif
             @if($d->excess_garment_ids){{ count($d->excess_garment_ids) }} {{ __('excess') }}@endif
@@ -107,7 +107,7 @@
     {{-- Actions --}}
     <div class="flex flex-wrap gap-3">
         @if($canApprove && $transfer->isPending())
-        <button wire:click="approve" wire:loading.attr="disabled" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+        <button wire:click="approve" wire:loading.attr="disabled" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
             <span wire:loading.remove>{{ __('Approve') }}</span>
             <span wire:loading>{{ __('...') }}</span>
         </button>
@@ -125,7 +125,7 @@
         @endif
 
         @if($canDispatch && $transfer->isApproved())
-        <button wire:click="dispatchTransfer" wire:loading.attr="disabled" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+        <button wire:click="dispatchTransfer" wire:loading.attr="disabled" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
             <span wire:loading.remove>{{ __('Dispatch') }}</span>
             <span wire:loading>{{ __('...') }}</span>
         </button>
@@ -138,7 +138,7 @@
         @endif
 
         @if($canReceive && $transfer->isDispatched())
-        <a href="{{ route('transfers.receive', $transfer) }}" wire:navigate class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md shadow-sm">
+        <a href="{{ route('transfers.receive', $transfer) }}" wire:navigate class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
             {{ __('Receive') }}
         </a>
         @endif

@@ -10,8 +10,8 @@
     </div>
 
     @if($scanError)
-    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 p-3">
-        <p class="text-sm text-red-800 dark:text-red-200">{{ $scanError }}</p>
+    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 p-3">
+        <p class="text-sm text-red-800 dark:text-red-300">{{ $scanError }}</p>
     </div>
     @endif
 
@@ -55,7 +55,7 @@
                     <x-ui.input wire:model="quantityInputs.{{ $key }}" type="number" min="0" max="{{ $items->count() }}" placeholder="0" />
                 </div>
                 @endforeach
-                <button wire:click="applyQuantities" class="mt-2 text-sm text-emerald-600 hover:text-emerald-800">{{ __('Apply quantities') }}</button>
+                <button wire:click="applyQuantities" class="mt-2 text-sm text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ __('Apply quantities') }}</button>
             </x-ui.card>
             @endif
         </div>
@@ -68,12 +68,12 @@
                     <span class="text-gray-600 dark:text-gray-400">{{ __('Expected') }}</span>
                     <span class="font-medium text-gray-900 dark:text-white">{{ $expectedItems->count() }}</span>
                 </div>
-                <div class="flex justify-between text-green-600 dark:text-green-400">
+                <div class="flex justify-between text-brand-600 dark:text-brand-400">
                     <span>{{ __('Received') }}</span>
                     <span class="font-medium">{{ $receivedCount }}</span>
                 </div>
                 @if($missingCount > 0)
-                <div class="flex justify-between text-orange-600 dark:text-orange-400">
+                <div class="flex justify-between text-amber-600 dark:text-amber-400">
                     <span>{{ __('Missing') }}</span>
                     <span class="font-medium">{{ $missingCount }}</span>
                 </div>
@@ -111,34 +111,34 @@
 
     {{-- Dispatched items table --}}
     <x-ui.card class="overflow-hidden mt-6" padding="{{ false }}">
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <div class="scrollbar-thin overflow-x-auto">
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Garment') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Product') }}</th>
-                        <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Status') }}</th>
+                        <x-ui.table.th label="{{ __('Garment') }}" />
+                        <x-ui.table.th label="{{ __('Product') }}" />
+                        <x-ui.table.th label="{{ __('Status') }}" numeric />
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($expectedItems as $item)
                     @php
                         $isReceived = in_array($item->garment_id, $receivedGarmentIds);
                     @endphp
-                    <tr class="{{ $isReceived ? 'bg-green-50 dark:bg-green-900' : '' }}">
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ $item->garment?->barcode ?? '#' . $item->garment_id }}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ $item->product?->name }}@if($item->productSize?->size_label) ({{ $item->productSize->size_label }})@endif</td>
-                        <td class="px-6 py-4 text-sm text-center">
+                    <tr class="{{ $isReceived ? 'bg-brand-50 dark:bg-brand-950/50' : '' }}">
+                        <x-ui.table.td class="font-mono text-gray-900! dark:text-white!">{{ $item->garment?->barcode ?? '#' . $item->garment_id }}</x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $item->product?->name }}@if($item->productSize?->size_label) ({{ $item->productSize->size_label }})@endif</x-ui.table.td>
+                        <x-ui.table.td class="text-center">
                             @if($isReceived)
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Received') }}</span>
+                            <x-ui.badge variant="emerald">{{ __('Received') }}</x-ui.badge>
                             @else
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200">{{ __('Not received') }}</span>
+                            <x-ui.badge variant="amber">{{ __('Not received') }}</x-ui.badge>
                             @endif
-                        </td>
+                        </x-ui.table.td>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
+            </x-ui.table.table>
         </div>
     </x-ui.card>
 

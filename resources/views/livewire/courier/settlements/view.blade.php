@@ -104,8 +104,8 @@
                         <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float) $line->net_amount, 2) }}</x-ui.table.td>
                         <x-ui.table.td>
                             @php
-                                // docs/22 §3.1 mapping: matched=emerald, short/excess=amber
-                                // attention, duplicate/unknown=red problem states.
+                                // docs/22 §3.1 mapping: matched=emerald, short/attention=amber,
+                                // duplicate/excess(dup-style)=amber+gray variants, unknown=red.
                                 $matchVariant = match($line->match_status) {
                                     'matched'   => 'emerald',
                                     'short'     => 'amber',
