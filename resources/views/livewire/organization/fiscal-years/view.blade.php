@@ -8,15 +8,17 @@
         <div class="flex space-x-3 mt-4 sm:mt-0">
             @if(!$fiscalYear->is_closed && !$fiscalYear->is_active)
             <button wire:click="activate" wire:loading.attr="disabled"
-                    class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                    class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                 {{ __('Activate') }}
             </button>
             @endif
             @if(!$fiscalYear->is_closed)
-            <button wire:click="close" wire:loading.attr="disabled" wire:confirm="{{ __('Close this fiscal year? Unsold stock will carry forward.') }}"
-                    class="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+            <button type="button" wire:loading.attr="disabled"
+                    @click="$dispatch('confirm', { id: 'fy-close', title: @js(__('Close fiscal year')), message: @js(__('Close this fiscal year? Unsold stock will carry forward.')), confirmText: @js(__('Close Fiscal Year')) })"
+                    class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                 {{ __('Close Fiscal Year') }}
             </button>
+            <span x-data @confirm-yes.window="$event.detail.id === 'fy-close' && $wire.close()" class="hidden" aria-hidden="true"></span>
             @endif
         </div>
         @endcan
@@ -51,11 +53,11 @@
                     <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Status') }}</dt>
                     <dd class="text-sm">
                         @if($fiscalYear->is_closed)
-                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Closed') }}</span>
+                        <x-ui.badge variant="gray">{{ __('Closed') }}</x-ui.badge>
                         @elseif($fiscalYear->is_active)
-                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Active') }}</span>
+                        <x-ui.badge variant="emerald">{{ __('Active') }}</x-ui.badge>
                         @else
-                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">{{ __('Inactive') }}</span>
+                        <x-ui.badge variant="amber">{{ __('Inactive') }}</x-ui.badge>
                         @endif
                     </dd>
                 </div>
@@ -75,8 +77,8 @@
                     <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Next Serial Number') }}</dt>
                     <dd class="text-sm text-gray-900 dark:text-white font-mono text-lg">{{ $previewSerial }}</dd>
                 </div>
-                <div class="bg-blue-50 dark:bg-blue-900 rounded-md p-3 mt-4">
-                    <p class="text-xs text-blue-700 dark:text-blue-300">
+                <div class="bg-gray-50 dark:bg-gray-800 rounded-md p-3 mt-4">
+                    <p class="text-xs text-gray-600 dark:text-gray-300">
                         {{ __('Serial format: YY-NNNNN. The prefix (:prefix) is derived from the start year. Each garment receives the next sequential number.', ['prefix' => $fiscalYear->serial_prefix]) }}
                     </p>
                 </div>
@@ -90,4 +92,7 @@
             </dl>
         </div>
     </div>
+
+    {{-- Branded confirm modal (kit): opened via $dispatch('confirm', …) from the Close Fiscal Year button; the affirmative listener invokes the same Livewire action the native wire:confirm gated before. --}}
+    <x-ui.confirm />
 </div>
