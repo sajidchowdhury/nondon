@@ -9,12 +9,12 @@
             @if($product->is_active)
             <button wire:click="deactivate" wire:loading.attr="disabled" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">{{ __('Deactivate') }}</button>
             @else
-            <button wire:click="activate" wire:loading.attr="disabled" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">{{ __('Activate') }}</button>
+            <button wire:click="activate" wire:loading.attr="disabled" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">{{ __('Activate') }}</button>
             @endif
         </div>
         @endcan
     </div>
-    <div class="mb-4"><a href="{{ route('products.show', $product) }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700">&larr; {{ __('Back to Product') }}</a></div>
+    <div class="mb-4"><a href="{{ route('products.show', $product) }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">&larr; {{ __('Back to Product') }}</a></div>
 
     <x-ui.card class="max-w-2xl">
         <form wire:submit="update" class="space-y-6">
