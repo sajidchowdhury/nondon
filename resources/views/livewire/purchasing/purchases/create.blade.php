@@ -3,7 +3,7 @@
         <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Add Purchase') }}</h1>
         <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('Create a new draft purchase order.') }}</p>
     </div>
-    <div class="mb-4"><a href="{{ route('purchases.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700">&larr; {{ __('Back to Purchases') }}</a></div>
+    <div class="mb-4"><a href="{{ route('purchases.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">&larr; {{ __('Back to Purchases') }}</a></div>
 
     <form wire:submit="create" class="space-y-6">
         {{-- Header section --}}
