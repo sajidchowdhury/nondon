@@ -3,7 +3,7 @@
         <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Movement History') }}</h1>
         <p class="mt-1 text-sm text-gray-600 dark:text-gray-400 font-mono">{{ $garment->barcode }} ({{ $garment->fiscal_year_serial }})</p>
     </div>
-    <div class="mb-4"><a href="{{ route('garments.show', $garment) }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700">&larr; {{ __('Back to Garment') }}</a></div>
+    <div class="mb-4"><a href="{{ route('garments.show', $garment) }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">&larr; {{ __('Back to Garment') }}</a></div>
 
     {{-- Garment info --}}
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-6">
@@ -27,11 +27,11 @@
                 <div class="flex-shrink-0 mt-1">
                     <span class="inline-flex items-center justify-center w-8 h-8 rounded-full
                         @switch($entry['movement_type'])
-                            @case('goods_receipt') bg-green-100 text-green-600 dark:bg-green-900 dark:text-green-300 @break
+                            @case('goods_receipt') bg-emerald-100 text-emerald-600 dark:bg-emerald-900 dark:text-emerald-300 @break
                             @case('sale') @case('sale_offline') bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300 @break
                             @case('damage_report') @case('missing_report') bg-red-100 text-red-600 dark:bg-red-900 dark:text-red-300 @break
-                            @case('reservation') bg-yellow-100 text-yellow-600 dark:bg-yellow-900 dark:text-yellow-300 @break
-                            @case('recovery') @case('inspection_complete') bg-blue-100 text-blue-600 dark:bg-blue-900 dark:text-blue-300 @break
+                            @case('reservation') bg-amber-100 text-amber-600 dark:bg-amber-900 dark:text-amber-300 @break
+                            @case('recovery') @case('inspection_complete') bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300 @break
                             @default bg-emerald-100 text-emerald-600 dark:bg-emerald-900 dark:text-emerald-300
                         @endswitch
                     ">
