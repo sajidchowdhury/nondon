@@ -68,7 +68,7 @@
     {{-- Items --}}
     <x-ui.card class="mb-6">
         <div class="flex items-center justify-between mb-4">
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">{{ __('Items') }}</h2>
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ __('Items') }}</h2>
             <x-ui.button variant="secondary" size="sm" type="button" wire:click="addRow">{{ __('Add item') }}</x-ui.button>
         </div>
         <p class="text-xs text-gray-400 dark:text-gray-500 mb-4">{{ __('One row per ordered unit. Availability and the source-branch recommendation refresh when you pick a product/size; you may override the branch.') }}</p>
