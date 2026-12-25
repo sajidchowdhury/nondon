@@ -7,18 +7,18 @@
 
 ---
 
-## Snapshot (last updated: 2026-12-24 — trackers landed)
+## Snapshot (last updated: 2026-12-25 — scope D merged)
 
 | Field | Value |
 |---|---|
 | **Goal** | Complete UI/UX modernization (scope A–H) as a standalone milestone BEFORE resuming main ERP development phases |
 | **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main |
-| **Branch** | `uiux/scope-c-forms` — **fully merged via PR #9 (2026-12-24); branch shell still on origin, deletion pending owner-side one-click; all work lives on `main`** |
-| **Latest commit** | tracker docs `a55fb88` + `ebbfc58` landed on main via PR #9 (merge commit `347c65c`); final docs touch-up pushed directly to main |
-| **PR** | **#9 — docs-only tracker landing, opened and MERGED into main on 2026-12-24** (`347c65c`). #8 — opened and MERGED into main on 2026-12-24 (`e784ad1`; scope C code, 29 form views). #7 — opened and MERGED into main on 2026-12-02 (`d16af59`, scopes A–B) |
-| **All work committed & pushed?** | **YES — everything is on `main`**: scope C code via PR #8 (`e784ad1`); tracker docs via PR #9 (`347c65c`); final touch-up pushed directly to main. Nothing unpushed |
-| **Build state** | Green (scope C, re-confirmed on merged tree): CSS 64.27 kB, npm ci verified, compile grep passed |
-| **PR #7** | **MERGED 2026-12-02.** The 2026-12-02 note below ("NEVER created") was written minutes before the PR was opened and merged — stale, corrected 2026-12-24 |
+| **Branch** | `uiux/scope-d-tables` — **fully merged: PR #10 (owner-merged mid-push, `a3dd1c6`) + PR #11 (`3a3a39b`); all scope D work on `main`** |
+| **Latest commit** | `3a3a39b` (PR #11 merge) on main — contains branch tip `4e690d4`; `git diff origin/uiux/scope-d-tables -- resources/` empty (byte-identical) |
+| **PR** | **#11 — scope D part 2, opened and MERGED 2026-12-25** (`3a3a39b`). **#10 — scope D part 1, opened and MERGED 2026-12-25 by the owner mid-push** (`a3dd1c6`). #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
+| **All work committed & pushed?** | **YES — everything is on `main`**: scope D code (41 table-surface files) via PRs #10 + #11. Nothing unpushed |
+| **Build state** | Green (scope D, re-confirmed on merged tree `3a3a39b`): CSS 62.77 kB, structural checks vs baseline `1d66cd4` all passed, compiled-CSS grep passed |
+| **Scope status** | A–D **DONE and merged** · E–H remain (interactive, auth pages, responsive, dark mode) |
 
 ---
 
@@ -59,6 +59,19 @@
 
 ## Session log
 
+### 2026-12-25 — Scope D: table kit adoption (41 of 43 table surfaces) — PRs #10 + #11 merged
+- **Scope D executed in one tracked session** on branch `uiux/scope-d-tables`; the owner opened & merged **PR #10** (`a3dd1c6`) mid-push while the session was still landing commits; the remaining 6 commits landed via **PR #11** (opened only after the last push, merge `3a3a39b`) — merge-risk protocol held.
+- **41 of the 43 table surfaces adopted** (zero PHP/Livewire class changes; Blade + tracker docs only):
+  - Catalog/inventory: products list, prices manager (embedded), garments list, stock availability/overview/cross-branch-browser/reservation-board (7)
+  - Purchasing: suppliers list, purchases list/view/create/edit, receiving list/view/form (8)
+  - Customers/identity/organization: customers list+view, users list+view, branches list, fiscal-years list (6)
+  - Operations: audit list, online orders list+view, settlements list+view+create, returns list+view+initiate, online returns list+view+initiate, transfers list+view+receive, damage list+view+board+browser+console (20)
+- **Kit usage:** 39 files on `x-ui.table.table` (+ wrapper/th/td/row-actions/empty), 3 compact editable grids on the token boundary (purchases create/edit, settlements create — cell controls stay compact per the scope C/D documented boundary); `x-ui.badge` unified to the §3.1 single status mapping on every surface; `x-ui.skeleton-rows` on filtered list screens (additive `wire:loading.remove.delay` on the data tbody); pagination wrapped in token footers; filter cards on `x-ui.card`/`filter-bar`/`field`/`input`/`select`.
+- **Off-brand sweep:** all indigo/blue/purple/teal/orange/slate/green/yellow hand-rolled chips, action links, buttons and banners across the 41 files → brand/amber/emerald/red/gray tokens. `@switch` status blocks converted to `@php match` selecting badge variants (semantics identical; listed in the verification record).
+- **Boundaries (documented in audit rows):** permission-matrix NOT adopted (#30 kit-toggle blocker — D confirmed it stands); POS point-of-sale + checkout deferred to Phase 5 (#3/#37); garments lookup screen untouched (scan field, not a table); garments view/history + audit/view detail pages remain Phase 5; **no column-sort affordances** — sort needs Livewire component sort state (PHP), out of the Blade-only charter; dispatch/release buttons intentionally amber (attention semantics), not brand-green.
+- **Verification (scripted, re-run on merged tree `3a3a39b`):** structural checks over all 41 files vs baseline `1d66cd4` (wire/@error counts equal or additive skeleton directive; gates equal or verified `@switch`→`match`; tag balance; kit resolution; zero off-brand leftovers) + `npm ci`/`vite build` green (CSS 62.77 kB) + compiled-CSS grep for all newly relied-upon utilities. Pending per iron rule 8: Pest suite, Pint, `route:list`, visual passes.
+- Tracker docs: audit IS/V columns updated for all D rows + checklist D DONE + off-brand debt table + verification note; this snapshot/session log; CURRENT-STATUS; CLAUDE.md pointer.
+
 ### 2026-12-24 — PR #9 merged; tracker docs fully landed on main
 - **PR #9 "docs(uiux): scope C trackers — audit IS/V columns, CURRENT-STATUS, session log"** (docs-only, head `ebbfc58` = `a55fb88` + `ebbfc58`, 3 files) merged into main; merge commit `347c65c`. All scope C tracker documentation is now on main.
 - Final docs touch-up pushed directly to main: this snapshot/session-log update; CURRENT-STATUS "Last verified" bumped to `347c65c`; stale "scopes C–H remain" wording corrected to D–H (here + CLAUDE.md pointer table); branch-debt line corrected — `fix/sync-lockfiles`, `fix/tw4-build-green`, `uiux/phase-1-shell` confirmed absent from origin via `git ls-remote`; `uiux/scope-c-forms` fully merged (nothing not in main) but not auto-deleted — deletion pending (sandbox git push auth unavailable).
@@ -98,20 +111,20 @@
 - `674551e` — **login form on kit**: brand focus rings replace indigo; x-ui.field/input/button; logic untouched (audit #1 → Adopted)
 - `0d92a39` — **dashboard rebuild (scope B)**: kit cards, 3 session cards, verbatim-gated quick actions grid (conditions copied exactly from sidebar), honest empty state for zero-action roles, stale Phase-0 text removed, NO fabricated metrics — only existing component data (audit #2 → Adopted)
 
-## What REMAINS (scopes D–H + audit doc)
+## What REMAINS (scopes E–H + audit doc)
 
 - [x] Scope B — dashboard done `0d92a39` (session cards + gated quick actions + empty state; loading states n/a — no async data on this screen)
 - [x] Scope C — form components standardization on real screens — **DONE 2026-12-24, 29 form views adopted** (validation/messages intact; scope boundaries documented; runtime PHP verification pending outside sandbox, recorded honestly)
-- [ ] Scope D — tables: DataTables look, pagination, sorting, responsive, status badges
+- [x] Scope D — tables: DataTables look, pagination, sorting, responsive, status badges — **DONE 2026-12-25, 41 of 43 table surfaces adopted via PRs #10 + #11** (badges on the single §3.1 mapping; skeletons + token pagination; permission-matrix + POS deferred with documented blockers; column-sort needs PHP sort state — documented; runtime verification pending outside sandbox)
 - [ ] Scope E — interactive components adopted into screens (modal/confirm/dropdown/toast/tooltip/tabs)
 - [ ] Scope F — auth pages verified against new auth layout
 - [ ] Scope G — responsive: 1440 / 1280 / 768 / 390 / 360 px, no horizontal overflow
 - [ ] Scope H — dark mode completeness (bg/cards/tables/inputs/modals/dropdowns/alerts/contrast/borders/icons/focus)
-- [ ] `docs/uiux-modernization-audit.md` — full per-screen audit table
-- [ ] Verification per scope: vite build green, grep compiled output; PHP/artisan/tests unavailable in sandbox — recorded as such, never claimed passing
-- [x] Open PR only when ALL work is pushed — DONE: PR #7 opened and merged 2026-12-02 (`d16af59`)
-- [x] After merge: verify main contains ALL commits — verified 2026-12-24: merge commit `d16af59` contains `bf1d91af`, `0d92a39`, `674551e`, `d5c1fbb`, `68529c9`, `683b2c8`
-- [x] Final update of this progress doc — this correction (2026-12-24)
+- [x] `docs/uiux-modernization-audit.md` — full per-screen audit table (kept current through scope D)
+- [ ] Verification per scope: vite build green, grep compiled output — **done through scope D**; PHP/artisan/tests unavailable in sandbox — recorded as such, never claimed passing
+- [x] Open PR only when ALL work is pushed — DONE for scopes A–D: PR #7 (`d16af59`), #8 (`e784ad1`), #9 (`347c65c`), #10 (`a3dd1c6`), #11 (`3a3a39b`) — all merged with 100% of their scope's work captured
+- [x] After merge: verify main contains ALL commits — verified 2026-12-25: `3a3a39b` contains branch tip `4e690d4`; `git diff origin/uiux/scope-d-tables -- resources/` empty
+- [x] Final update of this progress doc — this scope D entry (2026-12-25)
 
 ---
 
@@ -134,4 +147,4 @@
 ---
 
 ## Merge-risk note (why PR opens late)
-PR #4 and PR #6 were both merged before their branches finished being pushed, which stranded commits out of main (PR #6 brought only `cf150e1`; steps 2–4 were pushed afterward). To prevent a repeat, the PR for a milestone is opened **only after the last commit is pushed**, so any merge captures 100% of the work. PR #7 followed this protocol successfully (2026-12-02).
+PR #4 and PR #6 were both merged before their branches finished being pushed, which stranded commits out of main (PR #6 brought only `cf150e1`; steps 2–4 were pushed afterward). To prevent a repeat, the PR for a milestone is opened **only after the last commit is pushed**, so any merge captures 100% of the work. PR #7 followed this protocol successfully (2026-12-02). PR #11 held it again (2026-12-25): the owner merged #10 mid-push, and #11 was opened only after the final commit `4e690d4` was pushed and parity-verified.
