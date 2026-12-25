@@ -100,7 +100,8 @@
                     </x-ui.field>
                     <x-ui.field label="{{ __('Source branch') }}" name="itemDrafts.{{ $index }}.source_branch">
                         <x-ui.select wire:model="itemDrafts.{{ $index }}.source_branch"
-                            @if(empty($row['availability'])) disabled title="{{ __('Availability refreshes after a product/size is picked') }}" @endif
+                            :disabled="empty($row['availability']) ? 'disabled' : null"
+                            :title="empty($row['availability']) ? __('Availability refreshes after a product/size is picked') : null"
                             class="{{ empty($row['availability']) ? 'opacity-60' : '' }}">
                             @if(empty($row['availability']))
                             <option value="">{{ __('Pick a product first') }}</option>

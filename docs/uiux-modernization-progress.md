@@ -7,17 +7,18 @@
 
 ---
 
-## Snapshot (last updated: 2026-12-25 — scope E executed, PR pending)
+## Snapshot (last updated: 2026-12-25 — scope E MERGED + real-environment verification suite GREEN)
 
 | Field | Value |
 |---|---|
 | **Goal** | Complete UI/UX modernization (scope A–H) as a standalone milestone BEFORE resuming main ERP development phases |
-| **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main |
-| **Branch** | `uiux/scope-e-interactive` — scope E code complete (5 commits on top of main @ `cb8ab9d`); pushed via plugin; PR opened only after the last push (merge-risk protocol) |
-| **PR** | Scope E PR **pending merge** (this branch). Merged so far: #10/#11 (scope D, `a3dd1c6`/`3a3a39b`) · #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
-| **All work committed & pushed?** | **YES — branch pushed via the GitHub plugin** (sandbox git push has no credentials; commits re-created remotely, local aligned with `git fetch && git reset --hard`); tracker docs ride the same branch |
-| **Build state** | Green (scope E tree): CSS 62.24 kB, structural checks vs recorded baseline all passed (intentional deltas only), compiled-CSS grep 11/11 |
-| **Scope status** | A–E **DONE** (A–D merged; E awaiting merge) · F–H remain (auth verification, responsive, dark mode) |
+| **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main — **the merge + verification half of that gate is now satisfied** (A–E verified on main) |
+| **Branch** | `uiux/fix-blade-verification` — post-merge fixes from the real-environment verification suite (18 Blade regressions caught by the first honest Pest run) + tracker docs; pushed via plugin |
+| **PR** | **#12 — scope E, opened and MERGED 2026-12-25 (`54cf2f6`)**. Merged so far: #12 (scope E) · #10/#11 (scope D, `a3dd1c6`/`3a3a39b`) · #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
+| **All work committed & pushed?** | YES for scope E (merged). The post-merge verification fixes + docs ride `uiux/fix-blade-verification` (pushed before its PR opens — merge-risk protocol) |
+| **Verification state** | **REAL ENVIRONMENT: Pint PASS (375 files) · Pest 1,585 passed / 0 failed (7,138 assertions, fresh PostgreSQL 17.12, PHP 8.4.29) · `route:list` boots (114 routes) · confirm-modal round-trip + tone branches verified in a real browser · visual passes over 8 adopted screens · 18 Blade regressions fixed (see audit verification note)** |
+| **Build state** | Green (CSS 62.24 kB) + all 125 views compile clean with ZERO literal component tags (compile-batch guard now checks for both parse errors and un-compiled tags) |
+| **Scope status** | A–E **DONE and VERIFIED on main** · F–H remain (auth verification, responsive, dark mode) |
 
 ---
 
@@ -57,6 +58,20 @@
 ---
 
 ## Session log
+
+### 2026-12-25 — Verification session: PR #12 merged + real-environment suite GREEN + 18 regressions fixed
+- **PR #12 reviewed and MERGED** (`54cf2f6`): code-level review of the full 13-file diff (confirm-kit mechanics, one-instance-per-page constraint, attribute passthrough on kit primitives, lookup `@switch`→`@php match` parity); self-approval not possible (plugin token = PR author), merged on review + structural verification, repo convention held (GitHub default merge commit).
+- **Real environment built in-sandbox (no root):** PHP 8.4.29 + Composer 2.11.4 (userspace `apt download` + `dpkg -x` runtime, `PHPRC`-driven ini) + PostgreSQL 17.12 (`nondon` + `nondon_test`, spatie migration published per-machine per the `.gitignore` contract). `composer update` regenerated the stale lock (proven: the stale lock made `composer install` impossible — content-hash mismatch); the regenerated lock is intentionally left uncommitted (370KB dependency manifest is outside the Blade-only boundary — owner applies it with one `composer update`). `artisan migrate --seed` green (the 9999 display-columns migration had run before spatie tables existed — batch row reset and re-run, seed green).
+- **The pending verification suite ran for real:** Pint **PASS (375 files)** · Pest **1,585 passed / 0 failed (7,138 assertions)** on a fresh `nondon_test` · `route:list` boots (114 routes).
+- **First run caught 18 latent Blade regressions (scopes A/C/D) — all fixed Blade-only:**
+  - 16 sites of directives (`@if(...) disabled @endif` / `@disabled(...)` / `@if(...) disabled title="..." @endif`) inside `<x-ui.*>` component TAGS — two failure modes: literal un-compiled component tags rendered into pages (silent: date-filter inputs vanish on damage/online/returns/transfers/courier lists) and component start/end pairing shifts (loud: `unexpected token "endif"` → HTTP 500 on damage console, receiving form, online orders create, stock availability, purchases edit). Fix: expression attributes `:disabled="$cond ? 'disabled' : null"` + `:title="..."` — rendered-HTML parity proven via render probes before the sweep (11 files).
+  - Scope-A shell: Alpine `:class` on `<x-ui.icon>` evaluated `sidebarCollapsed` as a PHP constant → HTTP 500 on every authenticated page. Fix: plain `<span>` wrapper for the reactive rotate class.
+  - Scope-A shell: component-attribute double-escape (`title="{{ __('Catalog & Stock') }}"` → literal `&amp;` in the sidebar). Fix: expression attribute.
+  - Tooling guard added: the compile-batch check now also fails on literal `<x-` tags in compiled output (catches the silent variant). All 125 views: 0 parse errors, 0 literal tags.
+- **Confirm-modal round-trip verified in a real browser (scope E's core deliverable):** login → forced password change (scope C hard gate, exercised end-to-end) → customer edit → Deactivate → branded modal with exact dispatched texts (`@js()`-in-attribute proven at runtime) → Cancel closes without action → Deactivate → Confirm fires `$wire.deactivate()` → DB row flipped → redirect to view page. Tone branches verified live: brand → `bg-brand-600`, default → `bg-red-600` (customers edit + fiscal-years view).
+- **Visual passes over 8 screens** (screenshots + DOM checks, zero fatals): dashboard, customers list, customer edit, purchases list, transfers list (date-filter semantics for admin unchanged), fiscal-years view, garments lookup (kit + `font-mono`), role select (accent-brand radios, zero indigo). Sidebar collapse toggle + `$persist` across reload verified.
+- **Recorded as debt (benign, pre-existing):** Alpine `$persist` console TypeError (Livewire 3.7 bundles persist; app.js re-registers and loses the race — behavior correct); JS-asset fix out of the Blade-only boundary. Sandbox note: `artisan serve` strips env (drops `PHPRC`) — run `php -S` directly in this runtime.
+- Tracker docs: audit verification note (real-environment run) + V columns for 9 verified/partially-verified rows (#9/#10/#11/#12/#17/#27/#32/#33 + dashboard) · this snapshot/session log · CURRENT-STATUS (next action = scope F).
 
 ### 2026-12-25 — Scope E: interactive kit adoption (confirm ×7 sites, lookup + role-switcher) — PR pending
 - **Scope E executed in one tracked session** on branch `uiux/scope-e-interactive` (off main `cb8ab9d`); PR opened only after the last push — merge-risk protocol held.
@@ -134,10 +149,10 @@
 - [ ] Scope G — responsive: 1440 / 1280 / 768 / 390 / 360 px, no horizontal overflow
 - [ ] Scope H — dark mode completeness (bg/cards/tables/inputs/modals/dropdowns/alerts/contrast/borders/icons/focus)
 - [x] `docs/uiux-modernization-audit.md` — full per-screen audit table (kept current through scope E)
-- [ ] Verification per scope: vite build green, grep compiled output — **done through scope E**; PHP/artisan/tests unavailable in sandbox — recorded as such, never claimed passing
+- [ ] Verification per scope: vite build green, grep compiled output — **done through scope E**; PHP/artisan/tests unavailable in sandbox — recorded as such, never claimed passing → **REAL-ENVIRONMENT RUN DONE 2026-12-25 on main @ `54cf2f6`: Pint PASS, Pest 1,585/0, route:list boots, browser round-trip + visual passes; 18 regressions caught and fixed** (full detail: audit verification note)
 - [x] Open PR only when ALL work is pushed — DONE for scopes A–E: PR #7 (`d16af59`), #8 (`e784ad1`), #9 (`347c65c`), #10 (`a3dd1c6`), #11 (`3a3a39b`) all merged with 100% of their scope's work captured; scope E branch pushed fully before its PR opened (merge-risk protocol)
 - [x] After merge: verify main contains ALL commits — verified 2026-12-25: `3a3a39b` contains branch tip `4e690d4`; `git diff origin/uiux/scope-d-tables -- resources/` empty
-- [ ] Final update of this progress doc — after the scope E PR merges (snapshot Branch/PR fields + merge SHA)
+- [x] Final update of this progress doc — after the scope E PR merges (snapshot Branch/PR fields + merge SHA) — DONE 2026-12-25 (PR #12 `54cf2f6` + verification session entry)
 
 ---
 

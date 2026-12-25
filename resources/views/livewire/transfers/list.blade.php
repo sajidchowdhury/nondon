@@ -32,12 +32,12 @@
             </x-ui.field>
             <x-ui.field label="{{ __('Requested from') }}" class="w-full sm:w-44">
                 <x-ui.input id="tl-date-from" type="date" wire:model.live="dateFrom" value="{{ $dateFrom }}"
-                    @if($dateFilterLocked) disabled title="{{ __('Branch activity history is limited to today (admin-only range).') }}" @endif
+                    :disabled="$dateFilterLocked ? 'disabled' : null" :title="$dateFilterLocked ? __('Branch activity history is limited to today (admin-only range).') : null"
                     class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
             </x-ui.field>
             <x-ui.field label="{{ __('Requested to') }}" class="w-full sm:w-44">
                 <x-ui.input id="tl-date-to" type="date" wire:model.live="dateTo" value="{{ $dateTo }}"
-                    @if($dateFilterLocked) disabled title="{{ __('Branch activity history is limited to today (admin-only range).') }}" @endif
+                    :disabled="$dateFilterLocked ? 'disabled' : null" :title="$dateFilterLocked ? __('Branch activity history is limited to today (admin-only range).') : null"
                     class="{{ $dateFilterLocked ? 'opacity-60 cursor-not-allowed' : '' }}" />
             </x-ui.field>
         </x-ui.filter-bar>

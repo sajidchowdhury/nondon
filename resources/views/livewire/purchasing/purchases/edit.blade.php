@@ -33,7 +33,7 @@
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <x-ui.field label="{{ __('Supplier') }} *" name="supplier_id">
-                    <x-ui.select wire:model="supplier_id" @disabled(!$purchase->isDraft())>
+                    <x-ui.select wire:model="supplier_id" :disabled="$purchase->isDraft() ? null : 'disabled'">
                         <option value="">{{ __('Select supplier...') }}</option>
                         @foreach($suppliers as $supplier)
                         <option value="{{ $supplier->id }}">{{ $supplier->name }}</option>

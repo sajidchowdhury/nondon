@@ -27,7 +27,7 @@
                 </x-ui.select>
             </x-ui.field>
             <x-ui.field label="{{ __('Size') }}" class="w-full sm:w-44">
-                <x-ui.select wire:model.live="sizeFilter" @if(!$this->productFilter) disabled @endif>
+                <x-ui.select wire:model.live="sizeFilter" :disabled="$this->productFilter ? null : 'disabled'">
                     <option value="">{{ __('All Sizes') }}</option>
                     @foreach($sizes as $size)
                     <option value="{{ $size->id }}">{{ $size->size_label }}</option>

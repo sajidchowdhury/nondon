@@ -148,7 +148,7 @@
                 <div class="flex justify-end gap-3">
                     <x-ui.button variant="secondary" wire:click="closeDecision">{{ __('Back') }}</x-ui.button>
                     <x-ui.button wire:click="decide" wire:loading.attr="disabled" wire:target="decide"
-                            @if(!$decisionOutcome) disabled @endif>{{ __('Confirm Decision') }}</x-ui.button>
+                            :disabled="$decisionOutcome ? null : 'disabled'">{{ __('Confirm Decision') }}</x-ui.button>
                 </div>
             </div>
         </div>
