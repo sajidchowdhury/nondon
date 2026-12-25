@@ -229,10 +229,10 @@
 
         {{-- Main content --}}
         <main class="flex-1 px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
-            {{-- Flash messages (server-rendered, classes unchanged) --}}
+            {{-- Flash messages (server-rendered; classes swept to the emerald tokens in scope H, same family as the E-swept flash banners) --}}
             @if(session('success'))
-            <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-                <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
+            <div class="mb-4 rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-4">
+                <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ session('success') }}</p>
             </div>
             @endif
 
