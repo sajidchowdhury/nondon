@@ -23,7 +23,7 @@
         </div>
         @endcan
     </div>
-    <div class="mb-4"><a href="{{ route('fiscal-years.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700">&larr; {{ __('Back to Fiscal Years') }}</a></div>
+    <div class="mb-4"><a href="{{ route('fiscal-years.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">&larr; {{ __('Back to Fiscal Years') }}</a></div>
     @error('is_active') <p class="mb-4 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
     @error('is_closed') <p class="mb-4 text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
 

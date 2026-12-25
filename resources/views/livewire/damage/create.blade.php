@@ -11,8 +11,8 @@
     </div>
 
     @if(session('success'))
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
+    <div class="mb-4 rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-4">
+        <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ session('success') }}</p>
     </div>
     @endif
 
@@ -56,10 +56,10 @@
                 <dd class="text-sm">
                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
                         @switch($garment['status'])
-                            @case('available') bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 @break
+                            @case('available') bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200 @break
                             @case('clearance') bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200 @break
                             @case('damaged') bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 @break
-                            @case('under_inspection') bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 @break
+                            @case('under_inspection') bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200 @break
                             @case('sold') bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200 @break
                             @default bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200
                         @endswitch">

@@ -6,15 +6,16 @@
         </div>
         @can('update', $supplier)
         <a href="{{ route('suppliers.edit', $supplier) }}" wire:navigate
-           class="mt-4 sm:mt-0 inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm">
+           class="mt-4 sm:mt-0 inline-flex items-center px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
             {{ __('Edit Supplier') }}
         </a>
         @endcan
     </div>
 
+    {{-- Success flash on the E-sweep tokens (same pattern as suppliers/edit) --}}
     @if(session('success'))
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
+    <div class="mb-4 rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-4">
+        <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ session('success') }}</p>
     </div>
     @endif
 
@@ -53,7 +54,7 @@
                 <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Status') }}</dt>
                 <dd class="mt-1">
                     @if($supplier->is_active)
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Active') }}</span>
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">{{ __('Active') }}</span>
                     @else
                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Inactive') }}</span>
                     @endif

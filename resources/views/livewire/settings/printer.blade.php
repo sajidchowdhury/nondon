@@ -7,8 +7,8 @@
     </div>
 
     @if(session('success'))
-        <div class="rounded-md bg-green-50 dark:bg-green-900 p-4">
-            <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
+        <div class="rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-4">
+            <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ session('success') }}</p>
         </div>
     @endif
 

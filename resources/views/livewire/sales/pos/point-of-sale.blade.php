@@ -14,8 +14,8 @@
 
     {{-- Scan / search success / error flashes --}}
     @if($scanSuccess)
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-3">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ $scanSuccess }}</p>
+    <div class="mb-4 rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-3">
+        <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ $scanSuccess }}</p>
     </div>
     @endif
     @if($scanError)
@@ -124,7 +124,7 @@
                                 <div class="text-xs text-gray-500 dark:text-gray-400">
                                     @if($row['size_label']){{ $row['size_label'] }} · @endif{{ $row['barcode'] }}
                                     @if($row['is_clearance'])
-                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200">{{ __('clearance') }}</span>
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200">{{ __('clearance') }}</span>
                                     @endif
                                 </div>
                             </td>

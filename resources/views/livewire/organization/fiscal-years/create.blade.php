@@ -4,7 +4,7 @@
         <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('Fiscal years run from July 1 to June 30. Enter the start year to create a new fiscal year.') }}</p>
     </div>
     <div class="mb-4">
-        <a href="{{ route('fiscal-years.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700">&larr; {{ __('Back to Fiscal Years') }}</a>
+        <a href="{{ route('fiscal-years.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">&larr; {{ __('Back to Fiscal Years') }}</a>
     </div>
 
     <x-ui.card class="max-w-2xl">
@@ -26,13 +26,13 @@
 
             {{-- Preview --}}
             @if($previewName)
-            <div class="bg-blue-50 dark:bg-blue-900 rounded-md p-4 space-y-2">
-                <h4 class="text-sm font-medium text-blue-800 dark:text-blue-200">{{ __('Preview') }}</h4>
-                <div class="space-y-1 text-sm text-blue-700 dark:text-blue-300">
+            <div class="bg-gray-50 dark:bg-gray-800 rounded-md p-4 space-y-2">
+                <h4 class="text-sm font-medium text-gray-800 dark:text-gray-200">{{ __('Preview') }}</h4>
+                <div class="space-y-1 text-sm text-gray-700 dark:text-gray-300">
                     <p><strong>{{ __('Name') }}:</strong> {{ $previewName }}</p>
                     <p><strong>{{ __('Serial Prefix') }}:</strong> {{ $previewPrefix }}</p>
                     <p><strong>{{ __('Date Range') }}:</strong> {{ $previewDateRange }}</p>
-                    <p class="text-xs mt-2">{{ __('The first garment serial will be') }} <code class="bg-blue-100 dark:bg-blue-800 px-1 rounded">{{ $previewPrefix }}-00001</code></p>
+                    <p class="text-xs mt-2">{{ __('The first garment serial will be') }} <code class="bg-gray-100 dark:bg-gray-700 px-1 rounded">{{ $previewPrefix }}-00001</code></p>
                 </div>
             </div>
             @endif

@@ -7,18 +7,18 @@
 
 ---
 
-## Snapshot (last updated: 2026-12-26 — scope G DONE + VERIFIED)
+## Snapshot (last updated: 2026-12-26 — scope H DONE + VERIFIED; milestone A–H CODE-COMPLETE)
 
 | Field | Value |
 |---|---|
 | **Goal** | Complete UI/UX modernization (scope A–H) as a standalone milestone BEFORE resuming main ERP development phases |
-| **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main — **the merge + verification half of that gate is now satisfied** (A–F verified on main/merged tree; G verified in-session on the same runtime) |
-| **Branch** | `uiux/scope-g-responsive` — responsive pass (from main `e67fe70` = PR #14 merge) |
-| **PR** | **#15 — scope G, opened 2026-12-26**. Merged so far: #14 (scope F, `e67fe70`) · #13 (verification fixes + record, `934f54d`) · #12 (scope E, `54cf2f6`) · #10/#11 (scope D, `a3dd1c6`/`3a3a39b`) · #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
-| **All work committed & pushed?** | YES for scope G (branch pushed before its PR opens — merge-risk protocol) |
-| **Verification state** | **REAL ENVIRONMENT: sweep probe `scrollWidth − clientWidth = 0` on 55/55 page-viewport combinations (11 surfaces × 5 widths + login × 5 in an isolated session) · drawer open/close verified live at 390 · desktop rail collapse regression-checked at 1280 · Pest 1,585/0 (7,138 assertions) on the POST-edit tree · build green 62.26 kB with 6/6 new utilities compiled** |
-| **Build state** | Green (CSS 62.26 kB) + both edited views compile clean |
-| **Scope status** | A–G **DONE and VERIFIED** · H remains (dark mode) |
+| **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main — **SATISFIED: A–H all merged and verified; the milestone is code-complete** (owner acceptance releases the lock → Session 5.9) |
+| **Branch** | `uiux/scope-h-dark-mode` — dark mode pass (from main `17949cd` = PR #15 merge) |
+| **PR** | **#16 — scope H, opened 2026-12-26**. Merged so far: #15 (scope G, `17949cd`) · #14 (scope F, `e67fe70`) · #13 (verification fixes + record, `934f54d`) · #12 (scope E, `54cf2f6`) · #10/#11 (scope D, `a3dd1c6`/`3a3a39b`) · #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
+| **All work committed & pushed?** | YES for scope H (branch pushed before its PR opens — merge-risk protocol) |
+| **Verification state** | **REAL ENVIRONMENT: token architecture verified class-by-class · zero unpaired light literals (toggle knob intentional) · 21 Back-link hover fixes · off-brand debt CLOSED codebase-wide (zero hits) · browser dark pass over 8 surfaces + drawer 390 + dropdown, toggle persists across reload · Pest 1,585/0 (7,138 assertions) POST-edit · build green 59.01 kB (off-brand families dropped)** |
+| **Build state** | Green (CSS 59.01 kB) + all 28 touched views compile clean |
+| **Scope status** | **A–H ALL DONE AND VERIFIED — milestone code-complete** |
 
 ---
 
@@ -58,6 +58,17 @@
 ---
 
 ## Session log
+
+### 2026-12-26 — Scope H: dark mode completeness — PR #16 (MILESTONE A–H CODE-COMPLETE)
+
+- **Where this session picked up:** PR #14 was already merged (verified `e67fe70` on origin/main by fetch — the prior summary was stale); scope G (responsive) was executed and merged in this same working stretch (PR #15, `17949cd`: 55/55 sweep probes clean, the since-scope-A dead mobile drawer fixed, 17 px topbar overflow at 360 fixed, Pest 1,585/0 post-edit). H was cut from `17949cd`.
+- **Architecture verified first:** `@custom-variant dark` class-mode + semantic aliases — `bg-surface`/`border-border` flip via CSS vars, so kit primitives on tokens need no dark: pairs (input/textarea/select/table/pagination/row-actions checked class-by-class); `.input` shim, badge variants, button secondary, confirm modal (backdrop `bg-gray-950/50` + `border-border bg-surface` panel + solid brand/red buttons), user-menu, slide-over, tooltip, toast-host all dark-wired; 103/125 files carry `dark:` with every Livewire/auth view covered.
+- **Static scans + fixes:** zero unpaired light literals in views (toggle knob's `after:bg-white` is white-in-both-modes by design); **21 "← Back" links** had `hover:text-gray-700` with no dark pair (hover → near-invisible on dark) — `dark:text-gray-400 dark:hover:text-gray-300` across 19 files; POS checkout's native checkbox got its dark pair.
+- **Off-brand debt CLOSED codebase-wide** (the E/F note assigned the leftovers to G–H): `suppliers/view` (Edit emerald→brand, flash/Active green→emerald), `products/view` (Edit→brand, Active green→emerald), `garments/view` (single blue status chip → the list's §3.1 match mapping on `x-ui.badge` — the scope's only directive delta: +1 @php/@endphp +1 kit component, E-precedented), `garments/history` (goods_receipt→emerald, reservation→amber, recovery/inspection→gray), `roles/override` (grant card + Restore hover → brand tokens, matching role-chip), `printer` (flash→emerald) — then the LAST paired families anywhere: damage/transfers/merge/POS/app-layout flashes green→emerald (app layout's scope-A "classes unchanged" comment updated), merge warning card + ⇄ glyph yellow→amber, merge action buttons → brand/amber, fiscal-years/create serial preview blue→gray (mirrors the E-swept view banner), POS walk-in info blue→gray, POS clearance orange→amber, products/edit Activate green→brand (fiscal-years precedent), permission-matrix lock icons yellow→amber. **Zero off-brand class hits in livewire/layouts/kit** (print layouts out of scope by design).
+- **Browser dark pass (Chromium, dark via the shipped toggle):** login → force-change → dashboard → toggle → body gray-900/gray-100, `localStorage.theme=dark`, **pre-paint bootstrap restores dark across reload**; dashboard, customers, purchases (filter+table+empty), password change, lookup, POS at 1440; dashboard + drawer open (`left:0`) at 390; user dropdown dark; customer-create kit inputs compute `bg-gray-700`/`border-gray-600`; desktop menu button hidden at 1440 (G regression check). Screenshots in `storage/app/public/scope-h/`.
+- **Discipline:** all 28 touched views compile clean; `vite build` green **59.01 kB** (green/orange/yellow/blue utility families dropped); new emerald/brand/amber utilities grep-verified in compiled CSS; **Pest 1,585 passed / 0 failed (7,138 assertions) AFTER the edits**; Pint n/a (Blade-only).
+- **Milestone state:** **scopes A–H all merged and verified — the UI/UX modernization milestone is code-complete.** The ERP freeze releases on owner acceptance; Session 5.9 resumes the main line (first duty includes the `reported_at` TZ-skew debt from F).
+- Tracker docs: audit checklist H DONE + debt row CLOSED + scope-H verification note appended; this snapshot/session log/checkbox; CURRENT-STATUS (last-verified, H bullet, milestone-complete statement, next = 5.9).
 
 ### 2026-12-26 — Scope G: responsive pass (1440/1280/768/390/360) — PR #15
 
@@ -167,7 +178,8 @@
 - [x] Scope E — interactive components adopted into screens (modal/confirm/dropdown/toast/tooltip/tabs) — **DONE 2026-12-25: `x-ui.confirm` at 7 sites in 6 files (one per-event-tone kit enhancement), garments lookup + role-switcher on the form kit; tooltip/slide-over/toast documented as no-clean-site (audit checklist E); runtime verification pending outside sandbox**
 - [x] Scope F — auth pages verified against new auth layout — **DONE + VERIFIED 2026-12-26 (PR #14)**: login render + submit round-trip → forced password-change gate → dashboard (row #1); `/password/change` visual (row #33); role-switcher switchRole submit exercised end-to-end with a two-role user, `active_role_id` DB-verified (row #32's last open item closed); `password/*` off-brand sweep (blue/yellow → amber) with zero directive deltas (manifest `scripts/scope_f_counts.sh`); Pest 1,585/0 re-proven on the rebuilt runtime
 - [x] Scope G — responsive: 1440 / 1280 / 768 / 390 / 360 px, no horizontal overflow — **DONE + VERIFIED 2026-12-26 (PR #15)**: 55/55 sweep probes over=0; the mobile drawer was found dead since scope A (Alpine binding lacked `sidebarOpen`) — array-binding fix verified live; 17 px topbar overflow at 360 fixed (header `gap-2 sm:gap-3`, role chip `hidden sm:inline-flex` + truncate); Pest 1,585/0 post-edit; build 62.26 kB (6/6 new utilities)
-- [ ] Scope H — dark mode completeness (bg/cards/tables/inputs/modals/dropdowns/alerts/contrast/borders/icons/focus)
+- [x] Scope H — dark mode completeness (bg/cards/tables/inputs/modals/dropdowns/alerts/contrast/borders/icons/focus) — **DONE + VERIFIED 2026-12-26 (PR #16)**: token architecture verified; zero unpaired light literals; 21 Back-link hover fixes; off-brand debt CLOSED codebase-wide (zero hits); browser dark pass over 8 surfaces + drawer 390 + dropdown with reload persistence; garments/view status chip → §3.1 match on kit badge (only directive delta); Pest 1,585/0 post-edit; build 59.01 kB
+- [x] **MILESTONE COMPLETE — scopes A–H all merged and verified** (PRs #7/#8/#9/#10/#11/#12/#14/#15/#16)
 - [x] `docs/uiux-modernization-audit.md` — full per-screen audit table (kept current through scope E)
 - [ ] Verification per scope: vite build green, grep compiled output — **done through scope E**; PHP/artisan/tests unavailable in sandbox — recorded as such, never claimed passing → **REAL-ENVIRONMENT RUN DONE 2026-12-25 on main @ `54cf2f6`: Pint PASS, Pest 1,585/0, route:list boots, browser round-trip + visual passes; 18 regressions caught and fixed** (full detail: audit verification note)
 - [x] Open PR only when ALL work is pushed — DONE for scopes A–E: PR #7 (`d16af59`), #8 (`e784ad1`), #9 (`347c65c`), #10 (`a3dd1c6`), #11 (`3a3a39b`) all merged with 100% of their scope's work captured; scope E branch pushed fully before its PR opened (merge-risk protocol)

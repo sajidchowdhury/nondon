@@ -19,7 +19,7 @@
                 <span class="text-gray-700 dark:text-gray-300">{{ __('Not Granted') }}</span>
             </div>
             <div class="flex items-center">
-                <svg class="w-4 h-4 text-yellow-500 mr-1" fill="currentColor" viewBox="0 0 20 20">
+                <svg class="w-4 h-4 text-amber-500 dark:text-amber-400 mr-1" fill="currentColor" viewBox="0 0 20 20">
                     <path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/>
                 </svg>
                 <span class="text-gray-700 dark:text-gray-300">{{ __('Admin-Only (Locked)') }}</span>
@@ -65,7 +65,7 @@
                         <td class="px-4 py-3 text-center">
                             @if($isLocked)
                             {{-- Locked: admin-only permission on non-admin role --}}
-                            <span class="inline-flex items-center justify-center w-6 h-6 text-yellow-500" title="{{ __('Admin-only permission') }}">
+                            <span class="inline-flex items-center justify-center w-6 h-6 text-amber-500 dark:text-amber-400" title="{{ __('Admin-only permission') }}">
                                 <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
                                     <path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/>
                                 </svg>

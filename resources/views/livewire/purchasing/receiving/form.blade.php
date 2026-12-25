@@ -3,7 +3,7 @@
         <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Receive Goods') }}</h1>
         <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ $purchase->purchase_number }} — {{ $purchase->supplier?->name }}</p>
     </div>
-    <div class="mb-4"><a href="{{ route('purchases.show', $purchase) }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700">&larr; {{ __('Back to Purchase') }}</a></div>
+    <div class="mb-4"><a href="{{ route('purchases.show', $purchase) }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">&larr; {{ __('Back to Purchase') }}</a></div>
 
     @if(session('success'))
     <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">

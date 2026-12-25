@@ -4,7 +4,7 @@
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('New Online Order') }}</h1>
             <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('WF-8 step 1 — a pure document write; stock is verified again at confirmation.') }}</p>
         </div>
-        <a href="{{ route('online.orders.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 mt-4 sm:mt-0">{{ __('Back to list') }}</a>
+        <a href="{{ route('online.orders.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 mt-4 sm:mt-0">{{ __('Back to list') }}</a>
     </div>
 
     {{-- Errors --}}

@@ -1,9 +1,21 @@
 <div>
+    {{-- Scope H: the status chip was a single off-brand blue chip for every
+         status — now the same §3.1 status mapping as the garments list table
+         (scope D), rendered on the kit badge. --}}
+    @php
+        $statusVariant = match($garment->current_status) {
+            'available' => 'emerald',
+            'reserved'  => 'amber',
+            'sold'      => 'gray',
+            'damaged', 'missing' => 'red',
+            default     => 'gray',
+        };
+    @endphp
     <div class="mb-6">
         <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Garment Details') }}</h1>
         <p class="mt-1 text-sm text-gray-600 dark:text-gray-400 font-mono">{{ $garment->barcode }}</p>
     </div>
-    <div class="mb-4"><a href="{{ route('garments.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700">&larr; {{ __('Back to Garments') }}</a></div>
+    <div class="mb-4"><a href="{{ route('garments.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">&larr; {{ __('Back to Garments') }}</a></div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {{-- Identity --}}
@@ -28,7 +40,7 @@
                 <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Size') }}</dt><dd class="text-sm text-gray-900 dark:text-white">{{ $garment->productSize?->size_label ?? __('N/A') }}</dd></div>
                 <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Current Branch') }}</dt><dd class="text-sm text-gray-900 dark:text-white">{{ $garment->currentBranch?->display_name ?? __('N/A') }}</dd></div>
                 <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Location') }}</dt><dd class="text-sm text-gray-900 dark:text-white">{{ $garment->currentLocation?->name ?? __('N/A') }}</dd></div>
-                <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Status') }}</dt><dd class="text-sm"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">{{ $garment->status_label }}</span></dd></div>
+                <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Status') }}</dt><dd class="text-sm"><x-ui.badge :variant="$statusVariant">{{ $garment->status_label }}</x-ui.badge></dd></div>
                 <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Clearance') }}</dt><dd class="text-sm text-gray-900 dark:text-white">{{ $garment->is_clearance ? __('Yes') : __('No') }}</dd></div>
             </dl>
         </div>

@@ -3,7 +3,7 @@
         <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Create Product') }}</h1>
         <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('Add a new product/design to the catalog.') }}</p>
     </div>
-    <div class="mb-4"><a href="{{ route('products.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700">&larr; {{ __('Back to Products') }}</a></div>
+    <div class="mb-4"><a href="{{ route('products.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">&larr; {{ __('Back to Products') }}</a></div>
 
     <x-ui.card class="max-w-2xl">
         <form wire:submit="create" class="space-y-6">
