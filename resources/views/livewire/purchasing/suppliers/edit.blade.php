@@ -5,8 +5,8 @@
     </div>
 
     @if(session('success'))
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
+    <div class="mb-4 rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-4">
+        <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ session('success') }}</p>
     </div>
     @endif
 
@@ -39,15 +39,17 @@
         <x-ui.card title="{{ __('Status') }}">
             <div class="flex items-center gap-3">
                 @if($supplier->is_active)
-                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Active') }}</span>
-                <button wire:click="deactivate" wire:loading.attr="disabled" onclick="return confirm('{{ __('Deactivate this supplier?') }}')"
+                <x-ui.badge variant="emerald">{{ __('Active') }}</x-ui.badge>
+                <button type="button" wire:loading.attr="disabled"
+                        @click="$dispatch('confirm', { id: 'supplier-deactivate', title: @js(__('Deactivate supplier')), message: @js(__('Deactivate this supplier?')), confirmText: @js(__('Deactivate')) })"
                         class="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50">
                     {{ __('Deactivate') }}
                 </button>
+                <span x-data @confirm-yes.window="$event.detail.id === 'supplier-deactivate' && $wire.deactivate()" class="hidden" aria-hidden="true"></span>
                 @else
-                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Inactive') }}</span>
+                <x-ui.badge variant="gray">{{ __('Inactive') }}</x-ui.badge>
                 <button wire:click="activate" wire:loading.attr="disabled"
-                        class="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-700 text-white rounded-md disabled:opacity-50">
+                        class="px-3 py-1.5 text-sm bg-brand-600 hover:bg-brand-700 text-white rounded-md disabled:opacity-50">
                     {{ __('Activate') }}
                 </button>
                 @endif
@@ -65,4 +67,7 @@
             </x-ui.button>
         </div>
     </form>
+
+    {{-- Branded confirm modal (kit): opened via $dispatch('confirm', …) from the deactivate button; the affirmative listener above invokes the same Livewire action the native confirm gated before. --}}
+    <x-ui.confirm />
 </div>

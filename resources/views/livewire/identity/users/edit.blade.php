@@ -19,29 +19,31 @@
                 <h3 class="text-sm font-medium text-gray-900 dark:text-white">{{ __('Account Status') }}</h3>
                 <div class="mt-1">
                     @if($user->isLocked())
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">{{ __('Locked') }}</span>
+                    <x-ui.badge variant="red">{{ __('Locked') }}</x-ui.badge>
                     @elseif(!$user->is_active)
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Inactive') }}</span>
+                    <x-ui.badge variant="gray">{{ __('Inactive') }}</x-ui.badge>
                     @else
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Active') }}</span>
+                    <x-ui.badge variant="emerald">{{ __('Active') }}</x-ui.badge>
                     @endif
                 </div>
             </div>
             <div class="flex space-x-3">
                 @if($user->isLocked())
                 <button wire:click="unlock" wire:loading.attr="disabled"
-                        class="px-3 py-1.5 bg-yellow-600 hover:bg-yellow-700 text-white text-sm font-medium rounded-md disabled:opacity-50">
+                        class="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium rounded-md disabled:opacity-50">
                     {{ __('Unlock Account') }}
                 </button>
                 @endif
                 @if($user->is_active)
-                <button wire:click="deactivate" wire:loading.attr="disabled" wire:confirm="{{ __('Are you sure you want to deactivate this user?') }}"
+                <button type="button" wire:loading.attr="disabled"
+                        @click="$dispatch('confirm', { id: 'user-deactivate', title: @js(__('Deactivate user')), message: @js(__('Are you sure you want to deactivate this user?')), confirmText: @js(__('Deactivate')) })"
                         class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md disabled:opacity-50">
                     {{ __('Deactivate') }}
                 </button>
+                <span x-data @confirm-yes.window="$event.detail.id === 'user-deactivate' && $wire.deactivate()" class="hidden" aria-hidden="true"></span>
                 @else
                 <button wire:click="activate" wire:loading.attr="disabled"
-                        class="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md disabled:opacity-50">
+                        class="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md disabled:opacity-50">
                     {{ __('Activate') }}
                 </button>
                 @endif
@@ -138,4 +140,11 @@
         <livewire:identity.roles.permission-override :user="$user" :key="'perms-' . $user->id" />
     </x-ui.card>
     @endcan
+
+    {{-- Branded confirm modal (kit): opened via $dispatch('confirm', …) from the Deactivate button; the
+         affirmative listener invokes the same Livewire action the native wire:confirm gated before.
+         NOTE: the embedded role-assignment child keeps its native wire:confirm — the kit confirm listens
+         on the window event, so a second instance on this page would double-open (documented in the
+         scope E tracker; same composition constraint as the permission-matrix toggle blocker). --}}
+    <x-ui.confirm />
 </div>

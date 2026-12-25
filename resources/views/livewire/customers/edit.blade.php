@@ -28,11 +28,13 @@
             </a>
             <div class="flex space-x-3">
                 @if($customer->is_active)
-                <button type="button" wire:click="deactivate" wire:loading.attr="disabled" wire:confirm="{{ __('Deactivate this customer? They will be excluded from POS lookup.') }}"
+                <button type="button" wire:loading.attr="disabled"
+                        @click="$dispatch('confirm', { id: 'customer-deactivate', title: @js(__('Deactivate customer')), message: @js(__('Deactivate this customer? They will be excluded from POS lookup.')), confirmText: @js(__('Deactivate')) })"
                         class="px-4 py-2 border border-red-300 dark:border-red-700 text-red-700 dark:text-red-300 text-sm font-medium rounded-md shadow-sm hover:bg-red-50 dark:hover:bg-red-900 disabled:opacity-50">
                     <span wire:loading.remove wire:target="deactivate">{{ __('Deactivate') }}</span>
                     <span wire:loading wire:target="deactivate">{{ __('Working...') }}</span>
                 </button>
+                <span x-data @confirm-yes.window="$event.detail.id === 'customer-deactivate' && $wire.deactivate()" class="hidden" aria-hidden="true"></span>
                 @endif
                 <x-ui.button type="submit" wire:loading.attr="disabled">
                     <span wire:loading.remove>{{ __('Save Changes') }}</span>
@@ -41,4 +43,7 @@
             </div>
         </div>
     </form>
+
+    {{-- Branded confirm modal (kit): opened via $dispatch('confirm', …) from the Deactivate button; the affirmative listener invokes the same Livewire action the native wire:confirm gated before. --}}
+    <x-ui.confirm />
 </div>

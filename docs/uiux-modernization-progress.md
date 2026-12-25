@@ -7,18 +7,17 @@
 
 ---
 
-## Snapshot (last updated: 2026-12-25 — scope D merged)
+## Snapshot (last updated: 2026-12-25 — scope E executed, PR pending)
 
 | Field | Value |
 |---|---|
 | **Goal** | Complete UI/UX modernization (scope A–H) as a standalone milestone BEFORE resuming main ERP development phases |
 | **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main |
-| **Branch** | `uiux/scope-d-tables` — **fully merged: PR #10 (owner-merged mid-push, `a3dd1c6`) + PR #11 (`3a3a39b`); all scope D work on `main`** |
-| **Latest commit** | `3a3a39b` (PR #11 merge) on main — contains branch tip `4e690d4`; `git diff origin/uiux/scope-d-tables -- resources/` empty (byte-identical) |
-| **PR** | **#11 — scope D part 2, opened and MERGED 2026-12-25** (`3a3a39b`). **#10 — scope D part 1, opened and MERGED 2026-12-25 by the owner mid-push** (`a3dd1c6`). #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
-| **All work committed & pushed?** | **YES — everything is on `main`**: scope D code (41 table-surface files) via PRs #10 + #11. Nothing unpushed |
-| **Build state** | Green (scope D, re-confirmed on merged tree `3a3a39b`): CSS 62.77 kB, structural checks vs baseline `1d66cd4` all passed, compiled-CSS grep passed |
-| **Scope status** | A–D **DONE and merged** · E–H remain (interactive, auth pages, responsive, dark mode) |
+| **Branch** | `uiux/scope-e-interactive` — scope E code complete (5 commits on top of main @ `cb8ab9d`); pushed via plugin; PR opened only after the last push (merge-risk protocol) |
+| **PR** | Scope E PR **pending merge** (this branch). Merged so far: #10/#11 (scope D, `a3dd1c6`/`3a3a39b`) · #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
+| **All work committed & pushed?** | **YES — branch pushed via the GitHub plugin** (sandbox git push has no credentials; commits re-created remotely, local aligned with `git fetch && git reset --hard`); tracker docs ride the same branch |
+| **Build state** | Green (scope E tree): CSS 62.24 kB, structural checks vs recorded baseline all passed (intentional deltas only), compiled-CSS grep 11/11 |
+| **Scope status** | A–E **DONE** (A–D merged; E awaiting merge) · F–H remain (auth verification, responsive, dark mode) |
 
 ---
 
@@ -58,6 +57,20 @@
 ---
 
 ## Session log
+
+### 2026-12-25 — Scope E: interactive kit adoption (confirm ×7 sites, lookup + role-switcher) — PR pending
+- **Scope E executed in one tracked session** on branch `uiux/scope-e-interactive` (off main `cb8ab9d`); PR opened only after the last push — merge-risk protocol held.
+- **`x-ui.confirm` adopted at 7 destructive-action sites in 6 files** — 3 native `onclick="return confirm(…)"` + 5 native `wire:confirm` replaced; zero PHP/Livewire class changes:
+  - Purchasing: suppliers/edit (deactivate), purchases/edit (Confirm Purchase **brand tone** + Cancel Purchase danger — ONE shared instance)
+  - Organization: fiscal-years/view (close FY), branches/edit (deactivate)
+  - People: users/edit (deactivate), customers/edit (deactivate; `wire:target` loading spans verbatim)
+  - Mechanics: trigger button keeps `wire:loading.attr="disabled"`, dispatches `confirm` with `{id,title,message,confirmText,tone?}`; a hidden id-filtered `@confirm-yes.window` listener invokes the same `$wire.<action>()` — identical action behind the same explicit-confirmation gate.
+- **One kit enhancement (Blade-only, backwards-compatible):** `x-ui.confirm` accepts a per-event `ctx.tone` (prop stays the default) — needed because ONE instance per page is mandatory: the kit listens on the window event, so two instances on one page would double-open. Same composition-constraint class as the toggle blocker (#30).
+- **Deliberately NOT converted (documented):** POS `clearCart` (#3, Phase 5); embedded `roles/assignment` keeps native `wire:confirm` (renders inside users/edit whose parent now renders the kit instance); PHP-state modals (`@if($showXxxModal)` in returns/online/damage console) are Livewire-state driven — not convertible Blade-only; tooltip/slide-over/toast have no clean sites (see audit checklist E for the full rationale).
+- **Garments lookup (#11, deferred from D) + role-switcher (#32) onto the form kit:** radios → `x-ui.radio`, scan input → `x-ui.input` (`wire:keydown.enter.prevent` + dynamic placeholder verbatim; `font-mono` kept), buttons → `x-ui.button`, errors → `x-ui.error`, result badge on the same `match` mapping as the garments list; role-switcher indigo debt swept; `switchRole`/`lookup` wire logic untouched.
+- **Off-brand sweep on the 8 touched files:** green/yellow/blue/indigo leftovers → brand/amber/emerald/gray (incl. fiscal-years serial info banner blue→gray, suppliers success flash green→emerald).
+- **Verification (scripted):** baseline manifest recorded before edits (`scripts/scope_e_baseline.json`); structural checks — every directive delta equals the intentional table (wire:click −1×5/−2 purchases, wire:confirm −1×5, onclick −3, x-data +1×6 listener spans, lookup `@switch`→`@php match`), Blade/HTML balance, kit resolution, zero off-brand leftovers; `vite build` green CSS 62.24 kB + compiled-CSS grep 11/11. Pending per iron rule 8: Pest suite, Pint, `route:list`, visual passes, confirm-modal browser round-trip.
+- Tracker docs: audit rows #10/#11/#13/#15/#21/#26/#27/#32 + E/F checklist + off-brand debt table + verification note; this snapshot/session log; CURRENT-STATUS; CLAUDE.md pointer.
 
 ### 2026-12-25 — Scope D: table kit adoption (41 of 43 table surfaces) — PRs #10 + #11 merged
 - **Scope D executed in one tracked session** on branch `uiux/scope-d-tables`; the owner opened & merged **PR #10** (`a3dd1c6`) mid-push while the session was still landing commits; the remaining 6 commits landed via **PR #11** (opened only after the last push, merge `3a3a39b`) — merge-risk protocol held.
@@ -116,15 +129,15 @@
 - [x] Scope B — dashboard done `0d92a39` (session cards + gated quick actions + empty state; loading states n/a — no async data on this screen)
 - [x] Scope C — form components standardization on real screens — **DONE 2026-12-24, 29 form views adopted** (validation/messages intact; scope boundaries documented; runtime PHP verification pending outside sandbox, recorded honestly)
 - [x] Scope D — tables: DataTables look, pagination, sorting, responsive, status badges — **DONE 2026-12-25, 41 of 43 table surfaces adopted via PRs #10 + #11** (badges on the single §3.1 mapping; skeletons + token pagination; permission-matrix + POS deferred with documented blockers; column-sort needs PHP sort state — documented; runtime verification pending outside sandbox)
-- [ ] Scope E — interactive components adopted into screens (modal/confirm/dropdown/toast/tooltip/tabs)
-- [ ] Scope F — auth pages verified against new auth layout
+- [x] Scope E — interactive components adopted into screens (modal/confirm/dropdown/toast/tooltip/tabs) — **DONE 2026-12-25: `x-ui.confirm` at 7 sites in 6 files (one per-event-tone kit enhancement), garments lookup + role-switcher on the form kit; tooltip/slide-over/toast documented as no-clean-site (audit checklist E); runtime verification pending outside sandbox**
+- [ ] Scope F — auth pages verified against new auth layout (login + passwords already adopted; role-switcher adopted in E — F is the verification pass)
 - [ ] Scope G — responsive: 1440 / 1280 / 768 / 390 / 360 px, no horizontal overflow
 - [ ] Scope H — dark mode completeness (bg/cards/tables/inputs/modals/dropdowns/alerts/contrast/borders/icons/focus)
-- [x] `docs/uiux-modernization-audit.md` — full per-screen audit table (kept current through scope D)
-- [ ] Verification per scope: vite build green, grep compiled output — **done through scope D**; PHP/artisan/tests unavailable in sandbox — recorded as such, never claimed passing
-- [x] Open PR only when ALL work is pushed — DONE for scopes A–D: PR #7 (`d16af59`), #8 (`e784ad1`), #9 (`347c65c`), #10 (`a3dd1c6`), #11 (`3a3a39b`) — all merged with 100% of their scope's work captured
+- [x] `docs/uiux-modernization-audit.md` — full per-screen audit table (kept current through scope E)
+- [ ] Verification per scope: vite build green, grep compiled output — **done through scope E**; PHP/artisan/tests unavailable in sandbox — recorded as such, never claimed passing
+- [x] Open PR only when ALL work is pushed — DONE for scopes A–E: PR #7 (`d16af59`), #8 (`e784ad1`), #9 (`347c65c`), #10 (`a3dd1c6`), #11 (`3a3a39b`) all merged with 100% of their scope's work captured; scope E branch pushed fully before its PR opened (merge-risk protocol)
 - [x] After merge: verify main contains ALL commits — verified 2026-12-25: `3a3a39b` contains branch tip `4e690d4`; `git diff origin/uiux/scope-d-tables -- resources/` empty
-- [x] Final update of this progress doc — this scope D entry (2026-12-25)
+- [ ] Final update of this progress doc — after the scope E PR merges (snapshot Branch/PR fields + merge SHA)
 
 ---
 
