@@ -14,20 +14,20 @@
     </div>
 
     @if($actionSuccess)
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ $actionSuccess }}</p>
+    <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
+        <p class="text-sm text-brand-800 dark:text-brand-300">{{ $actionSuccess }}</p>
     </div>
     @endif
 
     @if($actionError)
-    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 p-4">
-        <p class="text-sm text-red-800 dark:text-red-200">{{ $actionError }}</p>
+    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 p-4">
+        <p class="text-sm text-red-800 dark:text-red-300">{{ $actionError }}</p>
     </div>
     @endif
 
     @if(session('error'))
-    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 p-4">
-        <p class="text-sm text-red-800 dark:text-red-200">{{ session('error') }}</p>
+    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 p-4">
+        <p class="text-sm text-red-800 dark:text-red-300">{{ session('error') }}</p>
     </div>
     @endif
 
@@ -35,18 +35,18 @@
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div class="flex items-center gap-3">
-                <span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium
-                    @switch($return->refund_status)
-                        @case('pending') bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 @break
-                        @case('approved') bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200 @break
-                        @case('rejected') bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 @break
-                        @case('completed') bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 @break
-                        @default bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200
-                    @endswitch">
-                    {{ ucfirst($return->refund_status) }}
-                </span>
+                @php
+                    $refundVariant = match($return->refund_status) {
+                        'pending'   => 'amber',
+                        'approved'  => 'emerald',
+                        'rejected'  => 'red',
+                        'completed' => 'emerald',
+                        default     => 'gray',
+                    };
+                @endphp
+                <x-ui.badge :variant="$refundVariant">{{ ucfirst($return->refund_status) }}</x-ui.badge>
                 @if($return->is_defective)
-                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">{{ __('Contains defective items') }}</span>
+                <x-ui.badge variant="red">{{ __('Contains defective items') }}</x-ui.badge>
                 @endif
             </div>
             <div class="text-right">
@@ -65,7 +65,7 @@
                     <dt class="text-gray-500 dark:text-gray-400">{{ __('Original invoice') }}</dt>
                     <dd class="mt-1 font-mono text-gray-900 dark:text-white">
                         @if($return->originalSaleInvoice)
-                        <a href="{{ route('pos.print-receipt', $return->originalSaleInvoice) }}" class="text-emerald-600 hover:text-emerald-900">{{ $return->originalSaleInvoice->invoice_number }}</a>
+                        <a href="{{ route('pos.print-receipt', $return->originalSaleInvoice) }}" class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ $return->originalSaleInvoice->invoice_number }}</a>
                         @else
                         {{ __('—') }}
                         @endif
@@ -140,8 +140,8 @@
                 </div>
             </dl>
             @if($return->isRejected())
-            <div class="mt-4 rounded-md bg-red-50 dark:bg-red-900 p-3">
-                <p class="text-sm text-red-800 dark:text-red-200"><strong>{{ __('Rejected') }}</strong>@if($rejectionReason) — {{ $rejectionReason }} @endif</p>
+            <div class="mt-4 rounded-md bg-red-50 dark:bg-red-950/50 p-3">
+                <p class="text-sm text-red-800 dark:text-red-300"><strong>{{ __('Rejected') }}</strong>@if($rejectionReason) — {{ $rejectionReason }} @endif</p>
             </div>
             @endif
         </div>
@@ -152,38 +152,38 @@
         <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
             <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Returned Items') }}</h3>
         </div>
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <div class="scrollbar-thin overflow-x-auto">
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Product') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Size') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Barcode') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Disposition') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Refund') }}</th>
+                        <x-ui.table.th label="{{ __('Product') }}" />
+                        <x-ui.table.th label="{{ __('Size') }}" />
+                        <x-ui.table.th label="{{ __('Barcode') }}" />
+                        <x-ui.table.th label="{{ __('Disposition') }}" />
+                        <x-ui.table.th label="{{ __('Refund') }}" numeric />
                     </tr>
                 </thead>
-                <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($return->items as $item)
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ $item->saleInvoiceItem?->product?->name ?? __('(unknown product)') }}</td>
-                        <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{{ $item->saleInvoiceItem?->productSize?->size_label ?? __('—') }}</td>
-                        <td class="px-6 py-4 text-sm font-mono text-gray-900 dark:text-white">{{ $item->garment?->barcode }}</td>
-                        <td class="px-6 py-4 text-sm">
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
-                                @switch($item->disposition)
-                                    @case('restock') bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 @break
-                                    @case('damaged') bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 @break
-                                    @default bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200
-                                @endswitch">
-                                {{ ucfirst($item->disposition) }}
-                            </span>
-                        </td>
-                        <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $item->refund_amount, 2) }}</td>
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $item->saleInvoiceItem?->product?->name ?? __('(unknown product)') }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $item->saleInvoiceItem?->productSize?->size_label ?? __('—') }}</x-ui.table.td>
+                        <x-ui.table.td class="font-mono text-gray-900! dark:text-white!">{{ $item->garment?->barcode }}</x-ui.table.td>
+                        <x-ui.table.td>
+                            @php
+                                $dispositionVariant = match($item->disposition) {
+                                    'restock' => 'emerald',
+                                    'damaged' => 'red',
+                                    default   => 'gray',
+                                };
+                            @endphp
+                            <x-ui.badge :variant="$dispositionVariant">{{ ucfirst($item->disposition) }}</x-ui.badge>
+                        </x-ui.table.td>
+                        <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float) $item->refund_amount, 2) }}</x-ui.table.td>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
+            </x-ui.table.table>
         </div>
     </div>
 
@@ -193,27 +193,27 @@
         <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
             <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Linked Damage Reports (defective items)') }}</h3>
         </div>
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <div class="scrollbar-thin overflow-x-auto">
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Report') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Garment') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Status') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Disposition') }}</th>
+                        <x-ui.table.th label="{{ __('Report') }}" />
+                        <x-ui.table.th label="{{ __('Garment') }}" />
+                        <x-ui.table.th label="{{ __('Status') }}" />
+                        <x-ui.table.th label="{{ __('Disposition') }}" />
                     </tr>
                 </thead>
-                <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($damageReports as $report)
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
-                        <td class="px-6 py-4 text-sm font-mono text-gray-900 dark:text-white">{{ $report->report_number }}</td>
-                        <td class="px-6 py-4 text-sm font-mono text-gray-900 dark:text-white">{{ $report->garment?->barcode }}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ ucfirst($report->status) }}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ str_replace('_', ' ', $report->disposition) }}</td>
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                        <x-ui.table.td class="font-mono text-gray-900! dark:text-white!">{{ $report->report_number }}</x-ui.table.td>
+                        <x-ui.table.td class="font-mono text-gray-900! dark:text-white!">{{ $report->garment?->barcode }}</x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ ucfirst($report->status) }}</x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ str_replace('_', ' ', $report->disposition) }}</x-ui.table.td>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
+            </x-ui.table.table>
         </div>
     </div>
     @endif
@@ -224,7 +224,7 @@
         @if($return->replacementSaleInvoice)
         <p class="text-sm text-gray-900 dark:text-white">
             {{ __('Linked replacement sale') }}:
-            <a href="{{ route('pos.print-receipt', $return->replacementSaleInvoice) }}" class="font-mono text-emerald-600 hover:text-emerald-900">{{ $return->replacementSaleInvoice->invoice_number }}</a>
+            <a href="{{ route('pos.print-receipt', $return->replacementSaleInvoice) }}" class="font-mono text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ $return->replacementSaleInvoice->invoice_number }}</a>
             ({{ number_format((float) $return->replacementSaleInvoice->total_amount, 2) }})
         </p>
         <p class="mt-2 text-xs text-gray-400 dark:text-gray-500">{{ __('The exchange price difference is the natural net of the two documents — it is never stored on the return.') }}</p>
@@ -233,7 +233,7 @@
             {{ __('No replacement sale linked. Sell the replacement garment at the POS, then link the new invoice here.') }}
         </p>
         @can('linkExchange', $return)
-        <button type="button" wire:click="openExchange" class="inline-flex items-center px-4 py-2 border border-emerald-600 text-emerald-700 dark:text-emerald-300 text-sm font-medium rounded-md shadow-sm hover:bg-emerald-50 dark:hover:bg-emerald-900/30">
+        <button type="button" wire:click="openExchange" class="inline-flex items-center px-4 py-2 border border-brand-600 text-brand-700 dark:text-brand-300 text-sm font-medium rounded-md shadow-sm hover:bg-brand-50 dark:hover:bg-brand-950/50">
             {{ __('Link exchange sale') }}
         </button>
         @endcan
@@ -250,7 +250,7 @@
         <div class="flex flex-wrap gap-3">
             @can('approveLimited', $return)
             <button type="button" wire:click="approve" wire:loading.attr="disabled"
-                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                 @if($return->canBeApprovedBy(auth()->user()))
                 <span>{{ __('Approve') }}</span>
                 @else
@@ -260,7 +260,7 @@
             @endcan
             @can('approveUnlimited', $return)
             <button type="button" wire:click="approve" wire:loading.attr="disabled"
-                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                 {{ __('Approve') }}
             </button>
             @endcan
@@ -275,7 +275,7 @@
         <div class="flex flex-wrap gap-3">
             @can('completePhysical', $return)
             <button type="button" wire:click="openRefund"
-                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm">
+                class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
                 {{ __('Complete refund') }}
             </button>
             @endcan
@@ -315,7 +315,7 @@
                 <div class="mb-6">
                     <label class="sr-only" for="reject-reason">{{ __('Rejection reason') }}</label>
                     <textarea id="reject-reason" wire:model="rejectReason" rows="3" placeholder="{{ __('Why is this return refused?') }}"
-                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white"></textarea>
+                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white"></textarea>
                 </div>
 
                 <div class="flex justify-end gap-3">
@@ -354,7 +354,7 @@
                 <div class="mb-4">
                     <label for="refund-method" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Refund method') }}</label>
                     <select id="refund-method" wire:model.live="refundMethod" wire:change="updatedRefundMethod"
-                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white">
                         @foreach($this->refundMethods() as $method)
                         <option value="{{ $method->name }}">{{ $method->display_name ?? ucfirst($method->name) }}</option>
                         @endforeach
@@ -366,7 +366,7 @@
                 <div class="mb-4">
                     <label for="refund-reference" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Reference number (required for this method)') }}</label>
                     <input id="refund-reference" type="text" wire:model="refundReference" placeholder="{{ __('The transaction id the rail returned') }}"
-                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
+                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white" />
                 </div>
                 @endif
 
@@ -375,7 +375,7 @@
                         {{ __('Back') }}
                     </button>
                     <button type="button" wire:click="complete" wire:loading.attr="disabled"
-                        class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                        class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                         <span wire:loading.remove wire:target="complete">{{ __('Complete refund') }}</span>
                         <span wire:loading wire:target="complete">{{ __('Completing...') }}</span>
                     </button>
@@ -405,7 +405,7 @@
                 <div class="mb-6">
                     <label class="sr-only" for="exchange-invoice">{{ __('Replacement invoice number') }}</label>
                     <input id="exchange-invoice" type="text" wire:model="exchangeInvoiceNumber" wire:keydown.enter="linkExchange" placeholder="{{ __('e.g. INV-25-00456') }}"
-                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white" />
+                        class="block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white" />
                 </div>
 
                 <div class="flex justify-end gap-3">
@@ -413,7 +413,7 @@
                         {{ __('Back') }}
                     </button>
                     <button type="button" wire:click="linkExchange" wire:loading.attr="disabled"
-                        class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                        class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                         <span wire:loading.remove wire:target="linkExchange">{{ __('Link') }}</span>
                         <span wire:loading wire:target="linkExchange">{{ __('Linking...') }}</span>
                     </button>
