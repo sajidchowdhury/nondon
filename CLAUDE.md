@@ -50,7 +50,7 @@ App: http://localhost:8080 · PostgreSQL: localhost:5433 (db `nondon`, user `non
 | ADRs | `docs/10-architecture-decisions.md` | 69 KB — cite ADR numbers, don't load whole |
 | Phase session breakdowns | `docs/12` – `docs/19` | 57–145 KB each — **read only the current session section** |
 | Roadmap + phase exit criteria | `docs/11-development-roadmap.md` | 66 KB |
-| UI/UX plan / audit / progress | `docs/22-uiux-audit-and-modernization-plan.md`, `docs/uiux-modernization-*.md` | scopes A–C merged, D–H remain |
+| UI/UX plan / audit / progress | `docs/22-uiux-audit-and-modernization-plan.md`, `docs/uiux-modernization-*.md` | scopes A–D merged, E–H remain |
 
 ## Model & cost policy (GLM Coding Plan Max)
 
