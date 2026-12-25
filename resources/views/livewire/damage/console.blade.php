@@ -17,58 +17,58 @@
     </div>
 
     @if($actionSuccess)
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ $actionSuccess }}</p>
+    <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
+        <p class="text-sm text-brand-800 dark:text-brand-300">{{ $actionSuccess }}</p>
     </div>
     @endif
 
     @if($actionError)
-    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 p-4">
-        <p class="text-sm text-red-800 dark:text-red-200">{{ $actionError }}</p>
+    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 p-4">
+        <p class="text-sm text-red-800 dark:text-red-300">{{ $actionError }}</p>
     </div>
     @endif
 
     {{-- The decision queue --}}
     <x-ui.card title="{{ __('Reports awaiting a disposition decision') }} ({{ $reports->count() }})" class="mb-6" padding="{{ false }}">
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <div class="scrollbar-thin overflow-x-auto">
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Number') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Garment') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Status') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Disposition') }}</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Garment status') }}</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Actions') }}</th>
+                        <x-ui.table.th label="{{ __('Number') }}" />
+                        <x-ui.table.th label="{{ __('Garment') }}" />
+                        <x-ui.table.th label="{{ __('Status') }}" />
+                        <x-ui.table.th label="{{ __('Disposition') }}" />
+                        <x-ui.table.th label="{{ __('Garment status') }}" />
+                        <x-ui.table.th label="{{ __('Actions') }}" numeric />
                     </tr>
                 </thead>
-                <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @forelse($reports as $report)
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700" wire:key="console-{{ $report->id }}">
-                        <td class="px-6 py-4 text-sm font-mono text-gray-900 dark:text-white">
-                            <a href="{{ route('damage-reports.show', ['reportId' => $report->id]) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ $report->report_number }}</a>
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60" wire:key="console-{{ $report->id }}">
+                        <x-ui.table.td class="font-mono text-gray-900! dark:text-white!">
+                            <a href="{{ route('damage-reports.show', ['reportId' => $report->id]) }}" wire:navigate class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ $report->report_number }}</a>
                             @if($report->disposition === \App\Modules\DamagedStock\Models\DamageReport::DISPOSITION_REJECTED_BY_SUPPLIER)
                             <span class="block text-xs text-red-500">{{ __('Rejected by supplier — re-decision required') }}</span>
                             @endif
-                        </td>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">
+                        </x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">
                             <span class="font-mono">{{ $report->garment?->barcode }}</span>
                             <span class="block text-xs text-gray-500 dark:text-gray-400">{{ $report->garment?->product?->name }} @if($report->garment?->productSize?->size_label)· {{ $report->garment->productSize->size_label }}@endif</span>
-                        </td>
-                        <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{{ ucfirst($report->status) }}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ ucfirst($report->disposition) }}</td>
-                        <td class="px-6 py-4 text-sm">
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
-                                @switch($report->garment?->current_status)
-                                    @case('damaged') bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 @break
-                                    @case('under_inspection') bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 @break
-                                    @case('returned_to_supplier') bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200 @break
-                                    @default bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200
-                                @endswitch">
-                                {{ $report->garment?->status_label ?? __('—') }}
-                            </span>
-                        </td>
-                        <td class="px-6 py-4 text-right text-sm font-medium whitespace-nowrap">
+                        </x-ui.table.td>
+                        <x-ui.table.td>{{ ucfirst($report->status) }}</x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ ucfirst($report->disposition) }}</x-ui.table.td>
+                        <x-ui.table.td>
+                            @php
+                                $blockedVariant = match($report->garment?->current_status) {
+                                    'damaged'              => 'red',
+                                    'under_inspection'     => 'amber',
+                                    'returned_to_supplier' => 'gray',
+                                    default                => 'gray',
+                                };
+                            @endphp
+                            <x-ui.badge :variant="$blockedVariant">{{ $report->garment?->status_label ?? __('—') }}</x-ui.badge>
+                        </x-ui.table.td>
+                        <x-ui.table.row-actions>
                             <x-ui.button size="sm" wire:click="openDecision({{ $report->id }})">
                                 {{ __('Decide') }}
                             </x-ui.button>
@@ -77,13 +77,13 @@
                                 {{ __('Record Supplier Rejection') }}
                             </x-ui.button>
                             @endif
-                        </td>
+                        </x-ui.table.row-actions>
                     </tr>
                     @empty
-                    <tr><td colspan="6" class="px-6 py-12 text-center text-sm text-gray-500 dark:text-gray-400">{{ __('No reports awaiting a disposition decision.') }}</td></tr>
+                    <x-ui.table.empty message="{{ __('No reports awaiting a disposition decision.') }}" colspan="6" />
                     @endforelse
                 </tbody>
-            </table>
+            </x-ui.table.table>
         </div>
     </x-ui.card>
 
@@ -113,7 +113,7 @@
 
                 {{-- THE MOVEMENT PREVIEW (the truth the service will record) --}}
                 @if($decisionOutcome && isset($previews[$decisionOutcome]))
-                <div class="mb-4 rounded-md bg-gray-50 dark:bg-gray-900 border-l-4 border-emerald-400 p-4">
+                <div class="mb-4 rounded-md bg-gray-50 dark:bg-gray-900 border-l-4 border-brand-500 p-4">
                     <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">{{ __('This will record') }}</p>
                     <p class="text-sm text-gray-900 dark:text-white font-mono">{{ $previews[$decisionOutcome]['movement'] }}</p>
                     @if($previews[$decisionOutcome]['terminal'])
@@ -129,10 +129,10 @@
                 @endif
 
                 @if($decisionErrors)
-                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 p-4">
+                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 p-4">
                     @foreach($decisionErrors as $messages)
                         @foreach((array) $messages as $message)
-                        <p class="text-sm text-red-800 dark:text-red-200">{{ $message }}</p>
+                        <p class="text-sm text-red-800 dark:text-red-300">{{ $message }}</p>
                         @endforeach
                     @endforeach
                 </div>
@@ -164,10 +164,10 @@
                 <h2 id="rejection-modal-title" class="text-lg font-medium text-gray-900 dark:text-white mb-2">{{ __('Record Supplier Rejection') }}</h2>
                 <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">{{ __('WF-12 step 6 — the supplier rejected the returned garment. The loop closes on the SAME report: the garment re-enters the damaged holding state and a fresh disposition decision may be made.') }}</p>
                 @if($rejectionErrors)
-                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900 p-4">
+                <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 p-4">
                     @foreach($rejectionErrors as $messages)
                         @foreach((array) $messages as $message)
-                        <p class="text-sm text-red-800 dark:text-red-200">{{ $message }}</p>
+                        <p class="text-sm text-red-800 dark:text-red-300">{{ $message }}</p>
                         @endforeach
                     @endforeach
                 </div>
