@@ -5,8 +5,8 @@
     </div>
 
     @if($completionSuccess)
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm font-medium text-green-800 dark:text-green-200">{{ $completionSuccess }}</p>
+    <div class="mb-4 rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-4">
+        <p class="text-sm font-medium text-emerald-800 dark:text-emerald-300">{{ $completionSuccess }}</p>
         @if($completedInvoiceId)
         <div class="mt-3 flex flex-wrap gap-3">
             {{-- Print receipt (Session 3.5): opens the print-receipt page with a format selector + browser print. --}}
@@ -35,7 +35,7 @@
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ __('Customer') }}</h2>
 
             <label class="flex items-center text-sm text-gray-700 dark:text-gray-300">
-                <input type="checkbox" wire:model="walkIn" wire:change="toggleWalkIn" class="rounded border-gray-300 text-emerald-600 shadow-sm focus:ring-emerald-500 mr-2" {{ $walkIn ? 'checked' : '' }}>
+                <input type="checkbox" wire:model="walkIn" wire:change="toggleWalkIn" class="rounded border-gray-300 text-emerald-600 shadow-sm focus:ring-emerald-500 dark:border-gray-600 dark:bg-gray-700 mr-2" {{ $walkIn ? 'checked' : '' }}>
                 {{ __('Walk-in (no customer)') }}
             </label>
 
@@ -53,12 +53,12 @@
             </div>
 
             @if($customerLookupDone && $foundCustomerName)
-            <div class="rounded-md bg-green-50 dark:bg-green-900 p-3">
-                <p class="text-sm text-green-800 dark:text-green-200">{{ __('Existing customer') }}: <span class="font-medium">{{ $foundCustomerName }}</span></p>
+            <div class="rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-3">
+                <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ __('Existing customer') }}: <span class="font-medium">{{ $foundCustomerName }}</span></p>
             </div>
             @elseif($customerLookupDone)
-            <div class="rounded-md bg-blue-50 dark:bg-blue-900 p-3">
-                <p class="text-sm text-blue-800 dark:text-blue-200">{{ __('No existing customer. A new walk-in will be created at completion.') }}</p>
+            <div class="rounded-md bg-gray-50 dark:bg-gray-900 p-3">
+                <p class="text-sm text-gray-700 dark:text-gray-300">{{ __('No existing customer. A new walk-in will be created at completion.') }}</p>
             </div>
             @endif
 
