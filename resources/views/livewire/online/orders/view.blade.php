@@ -25,7 +25,7 @@
                 <x-ui.badge variant="gray">{{ $order->payment_method === \App\Modules\Online\Models\OnlineOrder::PAYMENT_METHOD_ADVANCE ? __('Full advance') : __('Cash on delivery (COD)') }}</x-ui.badge>
             </div>
         </div>
-        <a href="{{ route('online.orders.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 mt-4 sm:mt-0">{{ __('Back to list') }}</a>
+        <a href="{{ route('online.orders.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 mt-4 sm:mt-0">{{ __('Back to list') }}</a>
     </div>
 
     @if($actionSuccess)
