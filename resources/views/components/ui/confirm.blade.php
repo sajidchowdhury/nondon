@@ -1,9 +1,12 @@
 {{-- Confirmation modal (docs/22 §2.3, §3.2). Generic event-based design:
      open it from anywhere with dispatch('confirm', { id, title, message,
-     confirmText }) (Livewire $this->dispatch or Alpine $dispatch), and
+     confirmText, tone }) (Livewire $this->dispatch or Alpine $dispatch), and
      listen for the affirmative with @confirm-yes.window — the event
      carries the same `id`. The destructive variant turns the confirm
-     button red per §3.1. --}}
+     button red per §3.1. `tone` in the dispatched payload overrides the
+     component-level default for that single dialog (scope E: one shared
+     instance can serve both a brand-toned and a danger-toned action on
+     the same page; two instances would double-open on the window event). --}}
 @props(['tone' => 'danger'])
 
 <div
@@ -42,8 +45,8 @@
                     {{ __('Cancel') }}
                 </button>
                 <button type="button" @click="open = false; $dispatch('confirm-yes', { id: ctx.id })"
-                    class="inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium text-white shadow-sm
-                    {{ $tone === 'danger' ? 'bg-red-600 hover:bg-red-700' : 'bg-brand-600 hover:bg-brand-700' }}"
+                    class="inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium text-white shadow-sm"
+                    :class="(ctx.tone ?? @js($tone)) === 'brand' ? 'bg-brand-600 hover:bg-brand-700' : 'bg-red-600 hover:bg-red-700'"
                     x-text="ctx.confirmText ?? @js(__('Confirm'))">
                 </button>
             </div>

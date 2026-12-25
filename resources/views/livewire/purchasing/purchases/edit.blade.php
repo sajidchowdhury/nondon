@@ -171,18 +171,20 @@
         <div class="flex flex-wrap justify-between gap-3">
             <div class="flex gap-3">
                 @can('confirm', $purchase)
-                <button type="button" wire:click="confirm" wire:loading.attr="disabled" wire:target="confirm"
-                        onclick="return confirm('{{ __('Confirm this purchase? It cannot be edited after confirmation.') }}')"
+                <button type="button" wire:loading.attr="disabled" wire:target="confirm"
+                        @click="$dispatch('confirm', { id: 'purchase-confirm', tone: 'brand', title: @js(__('Confirm purchase')), message: @js(__('Confirm this purchase? It cannot be edited after confirmation.')), confirmText: @js(__('Confirm Purchase')) })"
                         class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                     {{ __('Confirm Purchase') }}
                 </button>
+                <span x-data @confirm-yes.window="$event.detail.id === 'purchase-confirm' && $wire.confirm()" class="hidden" aria-hidden="true"></span>
                 @endcan
                 @can('cancel', $purchase)
-                <button type="button" wire:click="cancel" wire:loading.attr="disabled" wire:target="cancel"
-                        onclick="return confirm('{{ __('Cancel this purchase? This action cannot be undone.') }}')"
+                <button type="button" wire:loading.attr="disabled" wire:target="cancel"
+                        @click="$dispatch('confirm', { id: 'purchase-cancel', title: @js(__('Cancel purchase')), message: @js(__('Cancel this purchase? This action cannot be undone.')), confirmText: @js(__('Cancel Purchase')) })"
                         class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                     {{ __('Cancel Purchase') }}
                 </button>
+                <span x-data @confirm-yes.window="$event.detail.id === 'purchase-cancel' && $wire.cancel()" class="hidden" aria-hidden="true"></span>
                 @endcan
             </div>
             <div class="flex gap-3">
@@ -199,4 +201,10 @@
             </div>
         </div>
     </form>
+
+    {{-- Branded confirm modal (kit): serves BOTH gated actions via event ids
+         `purchase-confirm` (per-event tone 'brand') and `purchase-cancel`
+         (default danger); the hidden id-filtered listeners invoke the same
+         Livewire actions the native confirm() gated before. --}}
+    <x-ui.confirm />
 </div>
