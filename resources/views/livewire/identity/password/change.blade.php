@@ -47,9 +47,9 @@
             </div>
 
             {{-- Password requirements --}}
-            <div class="bg-blue-50 dark:bg-blue-900 rounded-md p-4">
-                <h4 class="text-sm font-medium text-blue-800 dark:text-blue-200 mb-2">{{ __('Password Requirements') }}</h4>
-                <ul class="text-sm text-blue-700 dark:text-blue-300 space-y-1">
+            <div class="bg-amber-50 dark:bg-amber-950/50 rounded-md p-4">
+                <h4 class="text-sm font-medium text-amber-800 dark:text-amber-200 mb-2">{{ __('Password Requirements') }}</h4>
+                <ul class="text-sm text-amber-700 dark:text-amber-300 space-y-1">
                     <li>- {{ __('Minimum 8 characters') }}</li>
                     <li>- {{ __('Must contain at least one letter and one number') }}</li>
                     <li>- {{ __('Cannot be the same as your current password') }}</li>
