@@ -7,18 +7,18 @@
 
 ---
 
-## Snapshot (last updated: 2026-12-26 — scope F DONE + VERIFIED on rebuilt runtime)
+## Snapshot (last updated: 2026-12-26 — scope G DONE + VERIFIED)
 
 | Field | Value |
 |---|---|
 | **Goal** | Complete UI/UX modernization (scope A–H) as a standalone milestone BEFORE resuming main ERP development phases |
-| **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main — **the merge + verification half of that gate is now satisfied** (A–E verified on main; F verified in-session on the rebuilt runtime) |
-| **Branch** | `uiux/scope-f-auth-verification` — F verification pass + `password/*` sweep (from main `934f54d` = PR #13 merge) |
-| **PR** | **#14 — scope F, opened 2026-12-26**. Merged so far: #13 (verification fixes + record, `934f54d`) · #12 (scope E, `54cf2f6`) · #10/#11 (scope D, `a3dd1c6`/`3a3a39b`) · #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
-| **All work committed & pushed?** | YES for scope F (branch pushed before its PR opens — merge-risk protocol) |
-| **Verification state** | **REAL ENVIRONMENT (rebuilt after sandbox recycle): Pest 1,585 passed / 0 failed (7,138 assertions) re-proven on the rebuilt runtime (PHP 8.4.29 + PG 17.12, fresh `nondon_test`) · auth-surface browser round-trip: login → forced password-change gate → dashboard, password-change visual, role-switcher switchRole submit exercised end-to-end (two-role user, `active_role_id` DB-verified) · build green 62.12 kB + 9/9 amber utilities compiled** |
-| **Build state** | Green (CSS 62.12 kB — blue/yellow utilities dropped from the password/* sweep) + all 5 auth files compile clean |
-| **Scope status** | A–F **DONE and VERIFIED** · G–H remain (responsive, dark mode) |
+| **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main — **the merge + verification half of that gate is now satisfied** (A–F verified on main/merged tree; G verified in-session on the same runtime) |
+| **Branch** | `uiux/scope-g-responsive` — responsive pass (from main `e67fe70` = PR #14 merge) |
+| **PR** | **#15 — scope G, opened 2026-12-26**. Merged so far: #14 (scope F, `e67fe70`) · #13 (verification fixes + record, `934f54d`) · #12 (scope E, `54cf2f6`) · #10/#11 (scope D, `a3dd1c6`/`3a3a39b`) · #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
+| **All work committed & pushed?** | YES for scope G (branch pushed before its PR opens — merge-risk protocol) |
+| **Verification state** | **REAL ENVIRONMENT: sweep probe `scrollWidth − clientWidth = 0` on 55/55 page-viewport combinations (11 surfaces × 5 widths + login × 5 in an isolated session) · drawer open/close verified live at 390 · desktop rail collapse regression-checked at 1280 · Pest 1,585/0 (7,138 assertions) on the POST-edit tree · build green 62.26 kB with 6/6 new utilities compiled** |
+| **Build state** | Green (CSS 62.26 kB) + both edited views compile clean |
+| **Scope status** | A–G **DONE and VERIFIED** · H remains (dark mode) |
 
 ---
 
@@ -58,6 +58,16 @@
 ---
 
 ## Session log
+
+### 2026-12-26 — Scope G: responsive pass (1440/1280/768/390/360) — PR #15
+
+- **Where this session picked up:** scope F was already fully landed (PR #14 merged, `e67fe70` on origin/main — verified by `git fetch` before any work). The runtime carried over from the F rebuild; fresh `nondon_test` migrate+seed (DB session TZ aligned to `Asia/Dhaka` per the F side-finding). The framework is Laravel 11.57.2 (`composer.json` `^11.31`) — earlier notes saying "Laravel 12" are corrected here.
+- **Static markup audit first:** all list filter fields already `w-full sm:flex-1 sm:min-w-52`; the only non-responsive grid (garments lookup's `grid-cols-2` dl) wraps safely; permission-matrix `min-w-[120px]` columns live in an `overflow-x-auto` container; POS already `grid-cols-1 lg:grid-cols-2`; table kit wrapper carries the horizontal scroll.
+- **Sweep probe (Chromium via automation):** per-page per-viewport `scrollWidth − clientWidth` across 11 authenticated surfaces (dashboard, customers list, customer create, suppliers, products, garments lookup, POS, purchases, transfers, online returns, password change) × 5 widths, plus `/login` × 5 in an isolated no-cookie session. Pre-fix: 1440/1280/768/390 all clean; **360 overflowed 17 px on every page** (one shared layout cause). In-table widths stay inside the kit wrapper's scroll containers by design.
+- **Defect 1 — mobile drawer dead since scope A (real bug):** `Open menu` flipped `sidebarOpen` (backdrop rendered) but the aside never slid in — its Alpine `:class` handled only `sidebarCollapsed`; the shell had only ever been exercised at 1440×900. Fixed with the Alpine array binding (`sidebarOpen ? 'translate-x-0' : ''` + rail class). Verified live at 390×844 (open → `left:0`, close → `left:-256`) and the desktop rail collapse re-checked at 1280 (256 → 56 → 256, main content shifts) — the persisted rail is preserved by the array binding.
+- **Defect 2 — 17 px topbar overflow at 360:** fixed-width items (menu/bell/theme-toggle/chip/user-menu + px-4 + 5 × gap-3) exceed 360. Fixed: header `gap-2 sm:gap-3`; role chip `hidden sm:inline-flex` (at 360 it squeezed to a one-letter ellipsis; role context stays reachable via the user dropdown's Switch Role + the dashboard Active Role card) + `max-w-[9rem] sm:max-w-none` + inner `truncate` span for sm–lg. Re-probed 360/390/768/1280 → all over=0; chip `display:none` at 360, visible at 1280 (blockified flex).
+- **Discipline:** diff touches zero directive tokens (grep over the full diff); both edited views compile clean; `vite build` green 62.26 kB with 6/6 new utilities grep-verified in compiled CSS (`gap-2`, `sm:gap-3`, `hidden`, `sm:inline-flex`, `max-w-[9rem]`, `sm:max-w-none`); **Pest 1,585 passed / 0 failed (7,138 assertions) run AFTER the Blade edits** (post-edit tree). Pint n/a (no PHP files touched). Evidence screenshots: `storage/app/public/scope-g/` (dashboard ×5 widths, drawer-open 390, customers 360, POS 768, purchases 390).
+- **Caveat (honest):** the sweep is a horizontal-overflow + interaction probe, not a full visual QA at every width — cramped-but-legal layouts (e.g. in-table horizontal scroll at 360) are by design; no touch-target size audit was run (docs/22 Phase 6 keeps "touch targets ≥44px" in its charter — the topbar buttons are size-10 = 40 px, below that bar, noted for Phase 6 rather than silently claiming it).
 
 ### 2026-12-26 — Scope F: auth verification (rebuilt runtime) — PR #14
 
@@ -156,7 +166,7 @@
 - [x] Scope D — tables: DataTables look, pagination, sorting, responsive, status badges — **DONE 2026-12-25, 41 of 43 table surfaces adopted via PRs #10 + #11** (badges on the single §3.1 mapping; skeletons + token pagination; permission-matrix + POS deferred with documented blockers; column-sort needs PHP sort state — documented; runtime verification pending outside sandbox)
 - [x] Scope E — interactive components adopted into screens (modal/confirm/dropdown/toast/tooltip/tabs) — **DONE 2026-12-25: `x-ui.confirm` at 7 sites in 6 files (one per-event-tone kit enhancement), garments lookup + role-switcher on the form kit; tooltip/slide-over/toast documented as no-clean-site (audit checklist E); runtime verification pending outside sandbox**
 - [x] Scope F — auth pages verified against new auth layout — **DONE + VERIFIED 2026-12-26 (PR #14)**: login render + submit round-trip → forced password-change gate → dashboard (row #1); `/password/change` visual (row #33); role-switcher switchRole submit exercised end-to-end with a two-role user, `active_role_id` DB-verified (row #32's last open item closed); `password/*` off-brand sweep (blue/yellow → amber) with zero directive deltas (manifest `scripts/scope_f_counts.sh`); Pest 1,585/0 re-proven on the rebuilt runtime
-- [ ] Scope G — responsive: 1440 / 1280 / 768 / 390 / 360 px, no horizontal overflow
+- [x] Scope G — responsive: 1440 / 1280 / 768 / 390 / 360 px, no horizontal overflow — **DONE + VERIFIED 2026-12-26 (PR #15)**: 55/55 sweep probes over=0; the mobile drawer was found dead since scope A (Alpine binding lacked `sidebarOpen`) — array-binding fix verified live; 17 px topbar overflow at 360 fixed (header `gap-2 sm:gap-3`, role chip `hidden sm:inline-flex` + truncate); Pest 1,585/0 post-edit; build 62.26 kB (6/6 new utilities)
 - [ ] Scope H — dark mode completeness (bg/cards/tables/inputs/modals/dropdowns/alerts/contrast/borders/icons/focus)
 - [x] `docs/uiux-modernization-audit.md` — full per-screen audit table (kept current through scope E)
 - [ ] Verification per scope: vite build green, grep compiled output — **done through scope E**; PHP/artisan/tests unavailable in sandbox — recorded as such, never claimed passing → **REAL-ENVIRONMENT RUN DONE 2026-12-25 on main @ `54cf2f6`: Pint PASS, Pest 1,585/0, route:list boots, browser round-trip + visual passes; 18 regressions caught and fixed** (full detail: audit verification note)

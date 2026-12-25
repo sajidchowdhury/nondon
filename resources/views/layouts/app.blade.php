@@ -40,7 +40,14 @@
              via Alpine $persist. --}}
         <aside
             class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-border bg-surface transition-transform duration-200 -translate-x-full lg:translate-x-0"
-            :class="sidebarCollapsed ? 'lg:w-14' : ''"
+            {{-- Scope G: the drawer binding was MISSING — the backdrop opened
+                 but the aside never slid in on <lg viewports (the shell was
+                 only ever exercised at 1440). Alpine array syntax: both
+                 reactive classes merge with the static ones. --}}
+            :class="[
+                sidebarOpen ? 'translate-x-0' : '',
+                sidebarCollapsed ? 'lg:w-14' : '',
+            ]"
             :data-rail="sidebarCollapsed ? '1' : null"
         >
             <div class="flex h-16 shrink-0 items-center gap-2 border-b border-border px-3">
@@ -187,7 +194,10 @@
              search slot (shell-only, §7.4), dark-mode toggle, notification
              placeholder, branch/role chip, user dropdown with the F-08 fix
              (logout via POST /logout). --}}
-        <header class="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-surface px-4 sm:px-6 lg:px-8">
+        {{-- gap-2 below sm: at 360 px the fixed-width topbar items (menu,
+             bell, theme toggle, role chip, user menu) overflow by ~17 px
+             with gap-3 — scope G measured, PR #15. --}}
+        <header class="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-surface px-4 sm:gap-3 sm:px-6 lg:px-8">
             <button type="button" class="inline-flex size-10 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 lg:hidden"
                     @click="sidebarOpen = true" aria-label="{{ __('Open menu') }}">
                 <x-ui.icon name="menu" class="size-5" />
