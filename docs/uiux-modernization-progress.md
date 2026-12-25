@@ -7,18 +7,18 @@
 
 ---
 
-## Snapshot (last updated: 2026-12-25 — scope E MERGED + real-environment verification suite GREEN)
+## Snapshot (last updated: 2026-12-26 — scope F DONE + VERIFIED on rebuilt runtime)
 
 | Field | Value |
 |---|---|
 | **Goal** | Complete UI/UX modernization (scope A–H) as a standalone milestone BEFORE resuming main ERP development phases |
-| **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main — **the merge + verification half of that gate is now satisfied** (A–E verified on main) |
-| **Branch** | `uiux/fix-blade-verification` — post-merge fixes from the real-environment verification suite (18 Blade regressions caught by the first honest Pest run) + tracker docs; pushed via plugin |
-| **PR** | **#12 — scope E, opened and MERGED 2026-12-25 (`54cf2f6`)**. Merged so far: #12 (scope E) · #10/#11 (scope D, `a3dd1c6`/`3a3a39b`) · #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
-| **All work committed & pushed?** | YES for scope E (merged). The post-merge verification fixes + docs ride `uiux/fix-blade-verification` (pushed before its PR opens — merge-risk protocol) |
-| **Verification state** | **REAL ENVIRONMENT: Pint PASS (375 files) · Pest 1,585 passed / 0 failed (7,138 assertions, fresh PostgreSQL 17.12, PHP 8.4.29) · `route:list` boots (114 routes) · confirm-modal round-trip + tone branches verified in a real browser · visual passes over 8 adopted screens · 18 Blade regressions fixed (see audit verification note)** |
-| **Build state** | Green (CSS 62.24 kB) + all 125 views compile clean with ZERO literal component tags (compile-batch guard now checks for both parse errors and un-compiled tags) |
-| **Scope status** | A–E **DONE and VERIFIED on main** · F–H remain (auth verification, responsive, dark mode) |
+| **Priority lock** | ERP main-line development is FROZEN until this milestone is merged and verified on main — **the merge + verification half of that gate is now satisfied** (A–E verified on main; F verified in-session on the rebuilt runtime) |
+| **Branch** | `uiux/scope-f-auth-verification` — F verification pass + `password/*` sweep (from main `934f54d` = PR #13 merge) |
+| **PR** | **#14 — scope F, opened 2026-12-26**. Merged so far: #13 (verification fixes + record, `934f54d`) · #12 (scope E, `54cf2f6`) · #10/#11 (scope D, `a3dd1c6`/`3a3a39b`) · #9 (docs, `347c65c`) · #8 (scope C, `e784ad1`) · #7 (scopes A–B, `d16af59`) |
+| **All work committed & pushed?** | YES for scope F (branch pushed before its PR opens — merge-risk protocol) |
+| **Verification state** | **REAL ENVIRONMENT (rebuilt after sandbox recycle): Pest 1,585 passed / 0 failed (7,138 assertions) re-proven on the rebuilt runtime (PHP 8.4.29 + PG 17.12, fresh `nondon_test`) · auth-surface browser round-trip: login → forced password-change gate → dashboard, password-change visual, role-switcher switchRole submit exercised end-to-end (two-role user, `active_role_id` DB-verified) · build green 62.12 kB + 9/9 amber utilities compiled** |
+| **Build state** | Green (CSS 62.12 kB — blue/yellow utilities dropped from the password/* sweep) + all 5 auth files compile clean |
+| **Scope status** | A–F **DONE and VERIFIED** · G–H remain (responsive, dark mode) |
 
 ---
 
@@ -58,6 +58,16 @@
 ---
 
 ## Session log
+
+### 2026-12-26 — Scope F: auth verification (rebuilt runtime) — PR #14
+
+- **Where this session picked up:** the previous session's summary was stale — the verification work was DONE (commits `70328ca`/`63ced06`/`d6ee760`/`2cacbfe` local; the remote branch carried a byte-calibrated twin of the same tree, diff-proven identical) but never landed. This session opened PR #13 and merged it (`934f54d`) → main now carries all 18 regression fixes + the verification record.
+- **Runtime rebuilt:** the sandbox recycle had wiped `/home/z/runtime` (PHP/PG binaries + DB). Re-provisioned from the persisted `scripts/setup_runtime.sh` (PHP 8.4.29 + PostgreSQL 17.12), fresh `nondon_test` migrate+seed, Pest re-proven **1,585/0 (7,138 assertions)** on the rebuilt runtime BEFORE any scope-F edit.
+- **Side-finding (honest, out-of-boundary):** the first Pest run of the day showed 2 failures (`DamageUiTest.php:450`/:495) — root-caused live as the `reported_at` DB-stamp (PG `CURRENT_TIMESTAMP`, session TZ `Etc/UTC`) vs app-TZ (`Asia/Dhaka`) today-pin skew on `DamageReportList`, firing only in the UTC 18:00–24:00 window. With the test DB session TZ aligned to `Asia/Dhaka` the suite returned to 1,585/0 — zero Blade involvement; recorded as Session 5.9 debt in CURRENT-STATUS.
+- **Scope F executed (Blade-only):** verification pass over the three auth surfaces (audit rows #1/#32/#33) + the `password/*` off-brand sweep assigned to F by the E sweep note (blue info boxes + yellow warning icon → amber tokens). Directive-count manifest (`scripts/scope_f_counts.sh`, baseline committed) proves ZERO wire/@error/gate/x-data/onclick/kit deltas — only offbrand 3→0 / 5→0. All 5 auth files compile clean; build green 62.12 kB with 9/9 new amber utilities grep-verified in compiled CSS.
+- **Browser round-trip (Chromium via automation, 1440×900):** `/login` render (kit field/input/button, brand focus-visible ring on the remember checkbox; kit inputs ride the documented `.input` shim — emerald focus by design, noted in row #1) → login submit → `/password/force-change` (amber icon circle + amber box verified by computed style) → new password → dashboard. `/password/change` visual (3 kit inputs + amber box + kit submit). Role-switcher: second role granted to admin via test-data SQL (correct `model_type` `App\Modules\Identity\Models\User`), both radios render, **switchRole submit exercised** → dashboard + flash "Switched to Branch Supervisor role." + `users.active_role_id` persisted (DB-verified) — row #32's last open item closed.
+- **Verification caveats recorded honestly:** dashboard all-5-roles visual (row #2) remains pending (single seeded admin + one granted role exercised two of them); Pint not re-run this session (Blade-only class edits — Pint targets PHP files only).
+- Tracker docs: audit rows #1/#32/#33 V columns + F checklist DONE + off-brand debt table updated + Scope F verification note appended; this snapshot/session log; CURRENT-STATUS (last-verified, scope F bullet, next = G, TZ-skew + runtime-rebuild debt).
 
 ### 2026-12-25 — Verification session: PR #12 merged + real-environment suite GREEN + 18 regressions fixed
 - **PR #12 reviewed and MERGED** (`54cf2f6`): code-level review of the full 13-file diff (confirm-kit mechanics, one-instance-per-page constraint, attribute passthrough on kit primitives, lookup `@switch`→`@php match` parity); self-approval not possible (plugin token = PR author), merged on review + structural verification, repo convention held (GitHub default merge commit).
@@ -145,7 +155,7 @@
 - [x] Scope C — form components standardization on real screens — **DONE 2026-12-24, 29 form views adopted** (validation/messages intact; scope boundaries documented; runtime PHP verification pending outside sandbox, recorded honestly)
 - [x] Scope D — tables: DataTables look, pagination, sorting, responsive, status badges — **DONE 2026-12-25, 41 of 43 table surfaces adopted via PRs #10 + #11** (badges on the single §3.1 mapping; skeletons + token pagination; permission-matrix + POS deferred with documented blockers; column-sort needs PHP sort state — documented; runtime verification pending outside sandbox)
 - [x] Scope E — interactive components adopted into screens (modal/confirm/dropdown/toast/tooltip/tabs) — **DONE 2026-12-25: `x-ui.confirm` at 7 sites in 6 files (one per-event-tone kit enhancement), garments lookup + role-switcher on the form kit; tooltip/slide-over/toast documented as no-clean-site (audit checklist E); runtime verification pending outside sandbox**
-- [ ] Scope F — auth pages verified against new auth layout (login + passwords already adopted; role-switcher adopted in E — F is the verification pass)
+- [x] Scope F — auth pages verified against new auth layout — **DONE + VERIFIED 2026-12-26 (PR #14)**: login render + submit round-trip → forced password-change gate → dashboard (row #1); `/password/change` visual (row #33); role-switcher switchRole submit exercised end-to-end with a two-role user, `active_role_id` DB-verified (row #32's last open item closed); `password/*` off-brand sweep (blue/yellow → amber) with zero directive deltas (manifest `scripts/scope_f_counts.sh`); Pest 1,585/0 re-proven on the rebuilt runtime
 - [ ] Scope G — responsive: 1440 / 1280 / 768 / 390 / 360 px, no horizontal overflow
 - [ ] Scope H — dark mode completeness (bg/cards/tables/inputs/modals/dropdowns/alerts/contrast/borders/icons/focus)
 - [x] `docs/uiux-modernization-audit.md` — full per-screen audit table (kept current through scope E)
