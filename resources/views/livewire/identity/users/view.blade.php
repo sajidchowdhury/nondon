@@ -7,7 +7,7 @@
         </div>
         @can('update', $user)
         <a href="{{ route('users.edit', $user) }}" wire:navigate
-           class="mt-4 sm:mt-0 inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm">
+           class="mt-4 sm:mt-0 inline-flex items-center px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
             {{ __('Edit User') }}
         </a>
         @endcan
@@ -23,7 +23,7 @@
     {{-- User details --}}
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {{-- Profile --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+        <x-ui.card>
             <h3 class="text-lg font-medium text-gray-900 dark:text-white mb-4">{{ __('Profile') }}</h3>
             <dl class="space-y-3">
                 <div>
@@ -52,28 +52,26 @@
                     <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Roles') }}</dt>
                     <dd class="text-sm text-gray-900 dark:text-white">
                         @foreach($user->roles as $role)
-                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200 mr-1">
-                            {{ $role->display_name ?? $role->name }}
-                        </span>
+                        <x-ui.badge variant="emerald" class="mr-1">{{ $role->display_name ?? $role->name }}</x-ui.badge>
                         @endforeach
                     </dd>
                 </div>
             </dl>
-        </div>
+        </x-ui.card>
 
         {{-- Account status --}}
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+        <x-ui.card>
             <h3 class="text-lg font-medium text-gray-900 dark:text-white mb-4">{{ __('Account Status') }}</h3>
             <dl class="space-y-3">
                 <div>
                     <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Status') }}</dt>
                     <dd class="text-sm">
                         @if($user->isLocked())
-                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">{{ __('Locked') }}</span>
+                        <x-ui.badge variant="red">{{ __('Locked') }}</x-ui.badge>
                         @elseif(!$user->is_active)
-                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Inactive') }}</span>
+                        <x-ui.badge variant="gray">{{ __('Inactive') }}</x-ui.badge>
                         @else
-                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Active') }}</span>
+                        <x-ui.badge variant="emerald">{{ __('Active') }}</x-ui.badge>
                         @endif
                     </dd>
                 </div>
@@ -104,43 +102,42 @@
                     <dd class="text-sm text-gray-900 dark:text-white">{{ $user->created_at->format('M d, Y H:i') }}</dd>
                 </div>
             </dl>
-        </div>
+        </x-ui.card>
     </div>
 
     {{-- Login history --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mt-6">
-        <h3 class="text-lg font-medium text-gray-900 dark:text-white mb-4">{{ __('Recent Login Activity') }}</h3>
+    <x-ui.table.wrapper class="mt-6" title="{{ __('Recent Login Activity') }}">
         @if($loginAttempts->isNotEmpty())
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <thead class="bg-gray-50 dark:bg-gray-900">
-                    <tr>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Time') }}</th>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('IP Address') }}</th>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Result') }}</th>
-                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Reason') }}</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
-                    @foreach($loginAttempts as $attempt)
-                    <tr>
-                        <td class="px-4 py-2 text-sm text-gray-900 dark:text-white">{{ $attempt->attempted_at->format('M d, Y H:i:s') }}</td>
-                        <td class="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">{{ $attempt->ip_address ?? __('N/A') }}</td>
-                        <td class="px-4 py-2 text-sm">
-                            @if($attempt->success)
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Success') }}</span>
-                            @else
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">{{ __('Failed') }}</span>
-                            @endif
-                        </td>
-                        <td class="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">{{ $attempt->failure_reason ?? __('') }}</td>
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
+        <x-ui.table.table>
+            <thead class="bg-gray-50 dark:bg-gray-900">
+                <tr>
+                    <x-ui.table.th label="{{ __('Time') }}" />
+                    <x-ui.table.th label="{{ __('IP Address') }}" />
+                    <x-ui.table.th label="{{ __('Result') }}" />
+                    <x-ui.table.th label="{{ __('Reason') }}" />
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-border">
+                @foreach($loginAttempts as $attempt)
+                <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                    <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $attempt->attempted_at->format('M d, Y H:i:s') }}</x-ui.table.td>
+                    <x-ui.table.td>{{ $attempt->ip_address ?? __('N/A') }}</x-ui.table.td>
+                    <x-ui.table.td>
+                        @if($attempt->success)
+                        <x-ui.badge variant="emerald">{{ __('Success') }}</x-ui.badge>
+                        @else
+                        <x-ui.badge variant="red">{{ __('Failed') }}</x-ui.badge>
+                        @endif
+                    </x-ui.table.td>
+                    <x-ui.table.td>{{ $attempt->failure_reason ?? __('') }}</x-ui.table.td>
+                </tr>
+                @endforeach
+            </tbody>
+        </x-ui.table.table>
         @else
-        <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No login activity recorded.') }}</p>
+        <div class="px-5 py-8">
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No login activity recorded.') }}</p>
+        </div>
         @endif
-    </div>
+    </x-ui.table.wrapper>
 </div>
