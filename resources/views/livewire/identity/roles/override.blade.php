@@ -8,13 +8,13 @@
             @if($grants->isNotEmpty())
             <div class="space-y-2">
                 @foreach($grants as $grant)
-                <div class="flex items-center justify-between p-2 bg-emerald-50 dark:bg-emerald-900 rounded-md">
+                <div class="flex items-center justify-between p-2 bg-brand-50 dark:bg-brand-900/40 rounded-md">
                     <div>
-                        <span class="text-sm font-medium text-emerald-900 dark:text-emerald-100">
+                        <span class="text-sm font-medium text-brand-800 dark:text-brand-200">
                             {{ $grant->permission->display_name ?? ucfirst(str_replace('.', ' ', $grant->permission->name)) }}
                         </span>
                         @if($grant->reason)
-                        <span class="text-xs text-emerald-600 dark:text-emerald-400 ml-2">{{ $grant->reason }}</span>
+                        <span class="text-xs text-brand-600 dark:text-brand-400 ml-2">{{ $grant->reason }}</span>
                         @endif
                         <span class="text-xs text-gray-500 dark:text-gray-400 ml-2">
                             {{ __('by') }} {{ $grant->grantedByUser?->display_name ?? __('Unknown') }} {{ __('on') }} {{ $grant->granted_at->format('M d, Y') }}
@@ -52,7 +52,7 @@
                         </span>
                     </div>
                     <button wire:click="removeOverride({{ $revoke->permission_id }})"
-                            class="text-sm text-gray-500 hover:text-emerald-600 dark:text-gray-400 dark:hover:text-emerald-400">
+                            class="text-sm text-gray-500 hover:text-brand-600 dark:text-gray-400 dark:hover:text-brand-400">
                         {{ __('Restore') }}
                     </button>
                 </div>
