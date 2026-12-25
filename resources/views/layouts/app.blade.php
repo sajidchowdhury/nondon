@@ -90,7 +90,7 @@
                     @endif
                 </x-ui.sidebar-group>
 
-                <x-ui.sidebar-group title="{{ __('Catalog & Stock') }}">
+                <x-ui.sidebar-group :title="__('Catalog & Stock')">
                     @can('viewAny', \App\Modules\Inventory\Models\Garment::class)
                     <x-ui.sidebar-item href="{{ route('products.index') }}" icon="package" label="{{ __('Products') }}" :active="request()->routeIs('products.*')" />
                     <x-ui.sidebar-item href="{{ route('garments.index') }}" icon="shirt" label="{{ __('Garments') }}" :active="request()->routeIs('garments.*')" />
@@ -166,7 +166,11 @@
                         @click="sidebarCollapsed = ! sidebarCollapsed"
                         :title="sidebarCollapsed ? '{{ __('Expand sidebar') }}' : '{{ __('Collapse sidebar') }}'"
                         aria-label="{{ __('Toggle sidebar') }}">
-                    <x-ui.icon name="chevrons-left" class="size-4" :class="sidebarCollapsed ? 'rotate-180' : ''" />
+                    {{-- Alpine-reactive rotate lives on a PLAIN span: a colon binding on a component
+                         tag is captured by Blade as a PHP expression attribute, not Alpine. --}}
+                    <span class="inline-flex" :class="sidebarCollapsed ? 'rotate-180' : ''">
+                        <x-ui.icon name="chevrons-left" class="size-4" />
+                    </span>
                     <span class="rail-hide">{{ __('Collapse') }}</span>
                 </button>
             </div>
