@@ -6,15 +6,15 @@
     <div class="mb-4"><a href="{{ route('purchases.show', $purchase) }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700">&larr; {{ __('Back to Purchase') }}</a></div>
 
     @if(session('success'))
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
+    <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
+        <p class="text-sm text-brand-800 dark:text-brand-300">{{ session('success') }}</p>
     </div>
     @endif
 
     {{-- Status check: only confirmed/partially_received can be received --}}
     @if(!$purchase->canBeReceived())
-    <div class="mb-4 rounded-md bg-yellow-50 dark:bg-yellow-900 p-4">
-        <p class="text-sm text-yellow-800 dark:text-yellow-200">
+    <div class="mb-4 rounded-md bg-amber-50 dark:bg-amber-950/50 p-4">
+        <p class="text-sm text-amber-800 dark:text-amber-300">
             {{ __('This purchase cannot be received. Current status: :status', ['status' => $purchase->status]) }}
         </p>
     </div>
@@ -40,9 +40,9 @@
                     <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Status') }}</dt>
                     <dd class="mt-1">
                         @switch($purchase->status)
-                            @case('confirmed') <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">{{ __('Confirmed') }}</span> @break
-                            @case('partially_received') <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">{{ __('Partially Received') }}</span> @break
-                            @case('received') <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Received') }}</span> @break
+                            @case('confirmed') <x-ui.badge variant="amber">{{ __('Confirmed') }}</x-ui.badge> @break
+                            @case('partially_received') <x-ui.badge variant="amber">{{ __('Partially Received') }}</x-ui.badge> @break
+                            @case('received') <x-ui.badge variant="emerald">{{ __('Received') }}</x-ui.badge> @break
                         @endswitch
                     </dd>
                 </div>
@@ -51,44 +51,44 @@
 
         {{-- Line items receiving table --}}
         <x-ui.card title="{{ __('Line Items — Enter Received Quantities') }}" class="mb-6" padding="{{ false }}">
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+            <div class="scrollbar-thin overflow-x-auto">
+                <x-ui.table.table>
                     <thead class="bg-gray-50 dark:bg-gray-900">
                         <tr>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Product') }}</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Size') }}</th>
-                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Ordered') }}</th>
-                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Received') }}</th>
-                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Remaining') }}</th>
-                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Receive Now') }}</th>
+                            <x-ui.table.th label="{{ __('Product') }}" />
+                            <x-ui.table.th label="{{ __('Size') }}" />
+                            <x-ui.table.th label="{{ __('Ordered') }}" numeric />
+                            <x-ui.table.th label="{{ __('Received') }}" numeric />
+                            <x-ui.table.th label="{{ __('Remaining') }}" numeric />
+                            <x-ui.table.th label="{{ __('Receive Now') }}" numeric />
                         </tr>
                     </thead>
-                    <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                    <tbody class="divide-y divide-border">
                         @foreach($purchase->items as $item)
                         @php
                             $remaining = $item->remainingQuantity();
                             $isFullyReceived = $remaining <= 0;
                         @endphp
                         <tr class="{{ $isFullyReceived ? 'opacity-50' : '' }}">
-                            <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">{{ $item->product?->code }} — {{ $item->product?->name }}</td>
-                            <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{{ $item->productSize?->size_label ?? __('N/A') }}</td>
-                            <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ $item->ordered_quantity }}</td>
-                            <td class="px-6 py-4 text-sm text-right text-gray-900 dark:text-white">{{ $item->received_quantity }}</td>
-                            <td class="px-6 py-4 text-sm text-right {{ $remaining > 0 ? 'text-gray-900 dark:text-white' : 'text-gray-400' }}">{{ $remaining }}</td>
-                            <td class="px-6 py-4 text-right">
+                            <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $item->product?->code }} — {{ $item->product?->name }}</x-ui.table.td>
+                            <x-ui.table.td>{{ $item->productSize?->size_label ?? __('N/A') }}</x-ui.table.td>
+                            <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $item->ordered_quantity }}</x-ui.table.td>
+                            <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $item->received_quantity }}</x-ui.table.td>
+                            <x-ui.table.td numeric class="{{ $remaining > 0 ? 'text-gray-900! dark:text-white!' : 'text-gray-400!' }}">{{ $remaining }}</x-ui.table.td>
+                            <x-ui.table.td class="text-right">
                                 <input type="number"
                                        min="0"
                                        max="{{ $remaining }}"
                                        wire:model.live="receivedQuantities.{{ $item->id }}"
                                        placeholder="0"
                                        @disabled($isFullyReceived || !$purchase->canBeReceived())
-                                       class="block w-24 ml-auto px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-right focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-white">
+                                       class="block w-24 ml-auto px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-right focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white">
                                 @error("receivedQuantities.{{ $item->id }}") <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
-                            </td>
+                            </x-ui.table.td>
                         </tr>
                         @endforeach
                     </tbody>
-                </table>
+                </x-ui.table.table>
             </div>
         </x-ui.card>
 

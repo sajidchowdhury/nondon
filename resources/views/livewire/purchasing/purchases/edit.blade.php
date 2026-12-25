@@ -6,14 +6,14 @@
     <div class="mb-4"><a href="{{ route('purchases.show', $purchase) }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700">&larr; {{ __('Back to Purchase') }}</a></div>
 
     @if(session('success'))
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
+    <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
+        <p class="text-sm text-brand-800 dark:text-brand-300">{{ session('success') }}</p>
     </div>
     @endif
 
     @if(!$purchase->isDraft())
-    <div class="mb-4 rounded-md bg-yellow-50 dark:bg-yellow-900 p-4">
-        <p class="text-sm text-yellow-800 dark:text-yellow-200">{{ __('This purchase is :status and cannot be edited. Only draft purchases are editable.', ['status' => $purchase->status]) }}</p>
+    <div class="mb-4 rounded-md bg-amber-50 dark:bg-amber-950/50 p-4">
+        <p class="text-sm text-amber-800 dark:text-amber-300">{{ __('This purchase is :status and cannot be edited. Only draft purchases are editable.', ['status' => $purchase->status]) }}</p>
     </div>
     @endif
 
@@ -24,10 +24,10 @@
                 <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Purchase Details') }}</h3>
                 <div>
                     @switch($purchase->status)
-                        @case('draft') <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Draft') }}</span> @break
-                        @case('confirmed') <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">{{ __('Confirmed') }}</span> @break
-                        @case('received') <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Received') }}</span> @break
-                        @case('cancelled') <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">{{ __('Cancelled') }}</span> @break
+                        @case('draft') <x-ui.badge variant="gray">{{ __('Draft') }}</x-ui.badge> @break
+                        @case('confirmed') <x-ui.badge variant="amber">{{ __('Confirmed') }}</x-ui.badge> @break
+                        @case('received') <x-ui.badge variant="emerald">{{ __('Received') }}</x-ui.badge> @break
+                        @case('cancelled') <x-ui.badge variant="red">{{ __('Cancelled') }}</x-ui.badge> @break
                     @endswitch
                 </div>
             </div>
@@ -68,21 +68,22 @@
                 <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Line Items') }}</h3>
                 <x-ui.button variant="secondary" size="sm" type="button" wire:click="addItem">+ {{ __('Add Item') }}</x-ui.button>
             </div>
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                    <thead>
+            {{-- Compact editable line-item grid — kit tokens; cells stay compact (scope D boundary) --}}
+            <div class="scrollbar-thin overflow-x-auto">
+                <table class="w-full min-w-full divide-y divide-border text-left text-sm">
+                    <thead class="bg-gray-50 dark:bg-gray-900">
                         <tr>
-                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">{{ __('Product') }}</th>
-                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">{{ __('Size') }}</th>
-                            <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">{{ __('Qty') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Product') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Size') }}</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Qty') }}</th>
                             @if(auth()->user()?->hasRole('main_branch_admin'))
-                            <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">{{ __('Unit Cost') }}</th>
-                            <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">{{ __('Line Total') }}</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Unit Cost') }}</th>
+                            <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Line Total') }}</th>
                             @endif
                             <th class="px-3 py-2"></th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                    <tbody class="divide-y divide-border">
                         @foreach($items as $index => $item)
                         <tr>
                             <td class="px-3 py-2">
@@ -111,7 +112,7 @@
                             <td class="px-3 py-2">
                                 <input wire:model="items.{{ $index }}.unit_cost" type="number" min="0" step="0.01" class="block w-24 px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-right dark:bg-gray-700 dark:text-white">
                             </td>
-                            <td class="px-3 py-2 text-right text-sm text-gray-900 dark:text-white">
+                            <td class="px-3 py-2 text-right text-sm tabular-nums text-gray-900 dark:text-white">
                                 {{ number_format((float) ($item['ordered_quantity'] ?? 0) * (float) ($item['unit_cost'] ?? 0), 2) }}
                             </td>
                             @endif
@@ -135,32 +136,34 @@
         {{-- Read-only line items for non-draft --}}
         <x-ui.card>
             <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">{{ __('Line Items') }}</h3>
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <thead>
+            <div class="scrollbar-thin overflow-x-auto">
+            <table class="w-full min-w-full divide-y divide-border text-left text-sm">
+                <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">{{ __('Product') }}</th>
-                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">{{ __('Size') }}</th>
-                        <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">{{ __('Ordered') }}</th>
-                        <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">{{ __('Received') }}</th>
+                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Product') }}</th>
+                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Size') }}</th>
+                        <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Ordered') }}</th>
+                        <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Received') }}</th>
                         @if(auth()->user()?->hasRole('main_branch_admin'))
-                        <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">{{ __('Unit Cost') }}</th>
+                        <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('Unit Cost') }}</th>
                         @endif
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($purchase->items as $item)
                     <tr>
                         <td class="px-3 py-2 text-sm text-gray-900 dark:text-white">{{ $item->product?->name ?? __('N/A') }}</td>
-                        <td class="px-3 py-2 text-sm text-gray-500">{{ $item->productSize?->size_label ?? __('N/A') }}</td>
-                        <td class="px-3 py-2 text-sm text-right text-gray-900 dark:text-white">{{ $item->ordered_quantity }}</td>
-                        <td class="px-3 py-2 text-sm text-right text-gray-900 dark:text-white">{{ $item->received_quantity }}</td>
+                        <td class="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">{{ $item->productSize?->size_label ?? __('N/A') }}</td>
+                        <td class="px-3 py-2 text-sm text-right tabular-nums text-gray-900 dark:text-white">{{ $item->ordered_quantity }}</td>
+                        <td class="px-3 py-2 text-sm text-right tabular-nums text-gray-900 dark:text-white">{{ $item->received_quantity }}</td>
                         @if(auth()->user()?->hasRole('main_branch_admin'))
-                        <td class="px-3 py-2 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $item->unit_cost, 2) }}</td>
+                        <td class="px-3 py-2 text-sm text-right tabular-nums text-gray-900 dark:text-white">{{ number_format((float) $item->unit_cost, 2) }}</td>
                         @endif
                     </tr>
                     @endforeach
                 </tbody>
             </table>
+            </div>
         </x-ui.card>
         @endif
 
@@ -170,7 +173,7 @@
                 @can('confirm', $purchase)
                 <button type="button" wire:click="confirm" wire:loading.attr="disabled" wire:target="confirm"
                         onclick="return confirm('{{ __('Confirm this purchase? It cannot be edited after confirmation.') }}')"
-                        class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                        class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                     {{ __('Confirm Purchase') }}
                 </button>
                 @endcan

@@ -6,20 +6,20 @@
         </div>
         @can('update', $customer)
         <a href="{{ route('customers.edit', $customer) }}" wire:navigate
-           class="mt-4 sm:mt-0 inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm">
+           class="mt-4 sm:mt-0 inline-flex items-center px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
             {{ __('Edit Customer') }}
         </a>
         @endcan
     </div>
 
     @if(session('success'))
-    <div class="mb-4 rounded-md bg-green-50 dark:bg-green-900 p-4">
-        <p class="text-sm text-green-800 dark:text-green-200">{{ session('success') }}</p>
+    <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
+        <p class="text-sm text-brand-800 dark:text-brand-300">{{ session('success') }}</p>
     </div>
     @endif
 
     {{-- Customer info --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+    <x-ui.card class="mb-6">
         <dl class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
                 <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Phone') }}</dt>
@@ -37,11 +37,11 @@
                 <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Status') }}</dt>
                 <dd class="mt-1">
                     @if($customer->is_active)
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{{ __('Active') }}</span>
+                    <x-ui.badge variant="emerald">{{ __('Active') }}</x-ui.badge>
                     @elseif($customer->isMerged())
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Merged') }}</span>
+                    <x-ui.badge variant="gray">{{ __('Merged') }}</x-ui.badge>
                     @else
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Inactive') }}</span>
+                    <x-ui.badge variant="gray">{{ __('Inactive') }}</x-ui.badge>
                     @endif
                 </dd>
             </div>
@@ -55,89 +55,89 @@
             <div class="md:col-span-2">
                 <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Merged Into') }}</dt>
                 <dd class="mt-1 text-sm">
-                    <a href="{{ route('customers.show', $customer->mergedInto) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ $customer->mergedInto?->display_name ?? __('N/A') }}</a>
+                    <a href="{{ route('customers.show', $customer->mergedInto) }}" wire:navigate class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ $customer->mergedInto?->display_name ?? __('N/A') }}</a>
                 </dd>
             </div>
             @endif
         </dl>
-    </div>
+    </x-ui.card>
 
     {{-- Purchase history (Session 3.10 — completed sales only; returns history is Phase 5) --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-        <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ __('Purchase History') }}</h3>
-        @if($history->isEmpty())
-        <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No completed purchases yet. This customer has not made any sale.') }}</p>
-        @else
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+    <div class="mb-6">
+        <x-ui.table.wrapper title="{{ __('Purchase History') }}">
+            @if($history->isEmpty())
+            <div class="px-5 py-10 text-center">
+                <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No completed purchases yet. This customer has not made any sale.') }}</p>
+            </div>
+            @else
+            <x-ui.table.table>
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Invoice') }}</th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Date') }}</th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Branch') }}</th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Salesperson') }}</th>
-                        <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Items') }}</th>
-                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Total') }}</th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Payment') }}</th>
+                        <x-ui.table.th label="{{ __('Invoice') }}" />
+                        <x-ui.table.th label="{{ __('Date') }}" />
+                        <x-ui.table.th label="{{ __('Branch') }}" />
+                        <x-ui.table.th label="{{ __('Salesperson') }}" />
+                        <x-ui.table.th label="{{ __('Items') }}" numeric />
+                        <x-ui.table.th label="{{ __('Total') }}" numeric />
+                        <x-ui.table.th label="{{ __('Payment') }}" />
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-border">
                     @foreach($history as $invoice)
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
-                        <td class="px-4 py-3 text-sm font-mono text-gray-900 dark:text-white">
-                            <a href="{{ route('pos.print-receipt', $invoice) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ $invoice->invoice_number }}</a>
-                        </td>
-                        <td class="px-4 py-3 text-sm text-gray-900 dark:text-white">{{ $invoice->completed_at?->format('Y-m-d H:i') }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{{ $invoice->branch?->code }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{{ $invoice->salesperson?->full_name ?? $invoice->salesperson?->username ?? __('N/A') }}</td>
-                        <td class="px-4 py-3 text-sm text-center text-gray-900 dark:text-white">{{ $invoice->items->count() }}</td>
-                        <td class="px-4 py-3 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $invoice->total_amount, 2) }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
-                            {{ $invoice->payments->pluck('payment_method')->implode(', ') ?: __('—') }}
-                        </td>
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                        <x-ui.table.td class="font-mono">
+                            <a href="{{ route('pos.print-receipt', $invoice) }}" wire:navigate class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ $invoice->invoice_number }}</a>
+                        </x-ui.table.td>
+                        <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $invoice->completed_at?->format('Y-m-d H:i') }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $invoice->branch?->code }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $invoice->salesperson?->full_name ?? $invoice->salesperson?->username ?? __('N/A') }}</x-ui.table.td>
+                        <x-ui.table.td numeric class="text-center! text-gray-900! dark:text-white!">{{ $invoice->items->count() }}</x-ui.table.td>
+                        <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float) $invoice->total_amount, 2) }}</x-ui.table.td>
+                        <x-ui.table.td>{{ $invoice->payments->pluck('payment_method')->implode(', ') ?: __('—') }}</x-ui.table.td>
                     </tr>
                     @endforeach
                 </tbody>
-            </table>
-        </div>
+            </x-ui.table.table>
+            @endif
+        </x-ui.table.wrapper>
+        @if(!$history->isEmpty())
         <p class="mt-3 text-xs text-gray-400 dark:text-gray-500">{{ __('Completed sales only.') }}</p>
         @endif
     </div>
 
     {{-- Return history (Session 5.5 — the Phase 3 placeholder replaced) --}}
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mt-6">
-        <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ __('Return History') }}</h3>
+    <x-ui.table.wrapper title="{{ __('Return History') }}">
         @if($returnHistory->isEmpty())
-        <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No completed returns yet for this customer.') }}</p>
-        @else
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <thead class="bg-gray-50 dark:bg-gray-900">
-                    <tr>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Return') }}</th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Original Invoice') }}</th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Date') }}</th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Branch') }}</th>
-                        <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Items') }}</th>
-                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">{{ __('Refund Total') }}</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
-                    @foreach($returnHistory as $return)
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
-                        <td class="px-4 py-3 text-sm font-mono text-gray-900 dark:text-white">
-                            <a href="{{ route('returns.show', $return) }}" wire:navigate class="text-emerald-600 hover:text-emerald-900">{{ $return->return_number }}</a>
-                        </td>
-                        <td class="px-4 py-3 text-sm font-mono text-gray-900 dark:text-white">{{ $return->originalSaleInvoice?->invoice_number ?? __('—') }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-900 dark:text-white">{{ $return->completed_at?->format('Y-m-d H:i') }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{{ $return->branch?->code }}</td>
-                        <td class="px-4 py-3 text-sm text-center text-gray-900 dark:text-white">{{ $return->items->count() }}</td>
-                        <td class="px-4 py-3 text-sm text-right text-gray-900 dark:text-white">{{ number_format((float) $return->total_refund_amount, 2) }}</td>
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
+        <div class="px-5 py-10 text-center">
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No completed returns yet for this customer.') }}</p>
         </div>
+        @else
+        <x-ui.table.table>
+            <thead class="bg-gray-50 dark:bg-gray-900">
+                <tr>
+                    <x-ui.table.th label="{{ __('Return') }}" />
+                    <x-ui.table.th label="{{ __('Original Invoice') }}" />
+                    <x-ui.table.th label="{{ __('Date') }}" />
+                    <x-ui.table.th label="{{ __('Branch') }}" />
+                    <x-ui.table.th label="{{ __('Items') }}" numeric />
+                    <x-ui.table.th label="{{ __('Refund Total') }}" numeric />
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-border">
+                @foreach($returnHistory as $return)
+                <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                    <x-ui.table.td class="font-mono">
+                        <a href="{{ route('returns.show', $return) }}" wire:navigate class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ $return->return_number }}</a>
+                    </x-ui.table.td>
+                    <x-ui.table.td class="font-mono text-gray-900! dark:text-white!">{{ $return->originalSaleInvoice?->invoice_number ?? __('—') }}</x-ui.table.td>
+                    <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $return->completed_at?->format('Y-m-d H:i') }}</x-ui.table.td>
+                    <x-ui.table.td>{{ $return->branch?->code }}</x-ui.table.td>
+                    <x-ui.table.td numeric class="text-center! text-gray-900! dark:text-white!">{{ $return->items->count() }}</x-ui.table.td>
+                    <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float) $return->total_refund_amount, 2) }}</x-ui.table.td>
+                </tr>
+                @endforeach
+            </tbody>
+        </x-ui.table.table>
         @endif
-    </div>
+    </x-ui.table.wrapper>
 </div>
