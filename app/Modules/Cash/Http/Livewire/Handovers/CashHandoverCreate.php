@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Modules\Cash\Http\Livewire\Handovers;
+
+use App\Modules\Cash\Exceptions\CashHandoverException;
+use App\Modules\Cash\Models\CashHandover;
+use App\Modules\Cash\Services\CashHandoverService;
+use App\Modules\Cash\Services\CashQueryService;
+use App\Modules\Identity\Models\User;
+use Livewire\Component;
+
+/**
+ * CashHandoverCreate — "New Cash Handover" (WF-13 step 1, Session 6.7).
+ * ZERO business logic: the component shows the salesperson's current balance
+ * (CashQueryService), collects the amount / the addressed receiver / a note,
+ * and hands them to CashHandoverService::initiate(). The custody rule, the
+ * lazy provisioning and the audit live in the service; every typed refusal
+ * (CashHandoverException) renders VERBATIM — the user reads the named rule,
+ * never a generic error.
+ *
+ * The receiver list: the same-branch users who hold the receive token
+ * (branch supervisors + an admin assigned to the branch) — the service
+ * re-validates the same-branch rule under the lock regardless.
+ *
+ * The submit rides the kit confirm (x-ui.confirm, the scope-E pattern): one
+ * modal instance per page, the affirmative listener invokes the same action.
+ */
+class CashHandoverCreate extends Component
+{
+    public string $amount = '';
+
+    public string $receivingSupervisorId = '';
+
+    public string $notes = '';
+
+    public ?string $errorMessage = null;
+
+    /** @var array<int, array{id: int, name: string}> */
+    public array $receivers = [];
+
+    public float $balance = 0.0;
+
+    public function mount(): void
+    {
+        $this->authorize('initiate', CashHandover::class);
+
+        $user = auth()->user();
+        $this->balance = app(CashQueryService::class)->salespersonBalance($user);
+
+        $branchId = (int) $user->assigned_branch_id;
+
+        $this->receivers = User::query()
+            ->where('assigned_branch_id', $branchId)
+            ->whereKeyNot($user->id)
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (User $candidate) => $candidate->can('cash.handover.receive'))
+            ->map(fn (User $candidate) => ['id' => (int) $candidate->id, 'name' => $candidate->full_name ?? $candidate->username])
+            ->values()
+            ->all();
+    }
+
+    public function initiateHandover()
+    {
+        $this->authorize('initiate', CashHandover::class);
+        $this->errorMessage = null;
+
+        $user = auth()->user();
+        $receiver = User::find((int) $this->receivingSupervisorId);
+
+        if ($receiver === null) {
+            $this->addError('receivingSupervisorId', __('Choose the supervisor who will count the cash.'));
+
+            return;
+        }
+
+        try {
+            $handover = app(CashHandoverService::class)->initiate(
+                $user,
+                $receiver,
+                (float) $this->amount,
+                trim($this->notes) !== '' ? trim($this->notes) : null,
+            );
+        } catch (CashHandoverException $e) {
+            $this->errorMessage = $e->getMessage();
+
+            return;
+        }
+
+        session()->flash('success', __('Cash handover recorded — :amount handed to :receiver for counting.', [
+            'amount' => number_format((float) $handover->salesperson_entered_amount, 2),
+            'receiver' => $handover->toUser?->full_name ?? $handover->toUser?->username,
+        ]));
+
+        return redirect()->route('cash.handovers.show', $handover);
+    }
+
+    public function render()
+    {
+        return view('livewire.cash.handovers.create')->layout('layouts.app');
+    }
+}

@@ -45,6 +45,42 @@ class CashHandoverPolicy
     }
 
     /**
+     * Browse the handover surfaces (Session 6.7 — docs/23 §3.6 read scoping,
+     * no new tokens): anyone who may initiate (own rows) or receive (the
+     * branch's pending queue) reaches the list; the DATA scope is the
+     * component's (own rows for a salesperson, the branch's for a receiver).
+     */
+    public function viewAny(User $user): bool
+    {
+        return $user->can('cash.handover.initiate')
+            || $user->can('cash.handover.receive')
+            || $user->can('cash.discrepancy.resolve');
+    }
+
+    /**
+     * View one handover: a participant (the handing salesperson or the
+     * addressed receiver), a supervisor+ of the handover's branch, or the
+     * admin. Everyone else — including another branch's supervisor — is
+     * refused (the 6.7 cross-visibility wall).
+     */
+    public function view(User $user, CashHandover $handover): Response
+    {
+        if ($user->hasRole('main_branch_admin') || $user->can('cash.discrepancy.resolve')) {
+            return Response::allow();
+        }
+
+        if ((int) $handover->from_user_id === (int) $user->id || (int) $handover->to_user_id === (int) $user->id) {
+            return Response::allow();
+        }
+
+        if ($user->can('cash.handover.receive') && (int) $handover->branch_id === (int) $user->assigned_branch_id) {
+            return Response::allow();
+        }
+
+        return Response::deny(__('You do not have permission to view this cash handover.'));
+    }
+
+    /**
      * Resolve a handover mismatch (WF-15, 6.4). Token:
      * cash.discrepancy.resolve — admin only.
      */

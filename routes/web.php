@@ -2,6 +2,17 @@
 
 use App\Modules\Audit\Http\Livewire\AuditLogList;
 use App\Modules\Audit\Http\Livewire\AuditLogView;
+use App\Modules\Cash\Http\Livewire\Accounts\CashAccountBrowser;
+use App\Modules\Cash\Http\Livewire\Accounts\CashLedgerView;
+use App\Modules\Cash\Http\Livewire\Closings\CashClosingCreate;
+use App\Modules\Cash\Http\Livewire\Closings\CashClosingList;
+use App\Modules\Cash\Http\Livewire\Closings\CashClosingView;
+use App\Modules\Cash\Http\Livewire\Discrepancies\CashClosingResolve;
+use App\Modules\Cash\Http\Livewire\Discrepancies\CashDiscrepancyQueue;
+use App\Modules\Cash\Http\Livewire\Discrepancies\CashHandoverResolve;
+use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverCreate;
+use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverList;
+use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverView;
 use App\Modules\Catalog\Http\Livewire\Products\ProductCreate;
 use App\Modules\Catalog\Http\Livewire\Products\ProductEdit;
 use App\Modules\Catalog\Http\Livewire\Products\ProductList;
@@ -373,8 +384,45 @@ Route::middleware('auth')->group(function () {
     // never web-reachable directly (no public symlink to storage/app/private).
     // Session 6.5's only route — the expense screens arrive in 6.8.
     Route::get('/expenses/{expense}/evidence', ExpenseEvidenceController::class)->name('expenses.evidence');
-});
 
+    // Cash routes (Session 6.7 — the WF-13/WF-14/WF-15 surfaces on the
+    // component kit). Policy-gated inside every component's render()/mount()
+    // (CashHandoverPolicy / CashClosingPolicy / CashAccountPolicy — the
+    // docs/23 §3.5 matrix: salesperson = own handovers + own balance;
+    // supervisor = their branch's handovers, closings, accounts;
+    // online supervisor = the online channel; admin = everything incl.
+    // the discrepancy queue + the opening-balance action). ZERO business
+    // logic in the components — every write goes through the 6.2–6.4
+    // services; typed refusals render verbatim. The five-role route
+    // matrices are pinned by tests/Feature/Cash/CashUiTest.php.
+    Route::prefix('cash')->name('cash.')->group(function () {
+        Route::prefix('handovers')->name('handovers.')->group(function () {
+            Route::get('/', CashHandoverList::class)->name('index');
+            Route::get('/new', CashHandoverCreate::class)->name('create');
+            Route::get('/{handover}', CashHandoverView::class)->name('show');
+        });
+
+        Route::prefix('closings')->name('closings.')->group(function () {
+            Route::get('/', CashClosingList::class)->name('index');
+            Route::get('/new', CashClosingCreate::class)->name('create');
+            Route::get('/{closing}', CashClosingView::class)->name('show');
+        });
+
+        // The admin's WF-15 queue + the two resolution screens. The static
+        // segments (`closings/`, `handovers/`) precede any parameterized
+        // sibling in this group — no binding ambiguity.
+        Route::prefix('discrepancies')->name('discrepancies.')->group(function () {
+            Route::get('/', CashDiscrepancyQueue::class)->name('index');
+            Route::get('/closings/{closing}', CashClosingResolve::class)->name('closings.show');
+            Route::get('/handovers/{handover}', CashHandoverResolve::class)->name('handovers.show');
+        });
+
+        Route::prefix('accounts')->name('accounts.')->group(function () {
+            Route::get('/', CashAccountBrowser::class)->name('index');
+            Route::get('/{account}', CashLedgerView::class)->name('ledger');
+        });
+    });
+});
 // Root redirect
 Route::get('/', function () {
     if (auth()->check()) {

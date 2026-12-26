@@ -66,10 +66,36 @@ class CashAccountPolicy
             return Response::allow();
         }
 
+        // A salesperson account carries NO branch (decision 8) — its branch
+        // attribution lives on its USER: a supervisor sees the salesperson
+        // accounts of the users assigned to their branch (Session 6.7 — the
+        // residue line's composition).
+        if ($account->account_type === CashAccount::TYPE_SALESPERSON) {
+            // Read the owner branch DIRECTLY — never through a relation the
+            // caller may have eager-loaded with a partial column list (the
+            // ledger view loads user:id,username,full_name).
+            $ownerBranchId = User::query()->whereKey($account->user_id)->value('assigned_branch_id');
+
+            if ($ownerBranchId !== null && (int) $ownerBranchId === (int) $user->assigned_branch_id) {
+                return Response::allow();
+            }
+        }
+
         if ((int) $account->branch_id === (int) $user->assigned_branch_id) {
             return Response::allow();
         }
 
         return Response::deny(__('This cash account is outside your branch scope.'));
+    }
+
+    /**
+     * Post an opening-balance adjustment (Session 6.7 — the accounts browser's
+     * admin action): the Main Branch Admin ONLY. The ledger row is the record
+     * (the speculative-seeding alternative was rejected in 6.1); the reason is
+     * mandatory and enforced by the service.
+     */
+    public function openingBalance(User $user): bool
+    {
+        return $user->hasRole('main_branch_admin');
     }
 }

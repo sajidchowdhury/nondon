@@ -76,6 +76,25 @@
                     @endcan
                 </x-ui.sidebar-group>
 
+                {{-- Cash (Session 6.7): the WF-13/14/15 surfaces. Each item is
+                     gated by the policy viewAny it serves — a salesperson
+                     sees Handovers only, a supervisor adds Closings +
+                     Accounts, the admin adds Discrepancies (§3.5). --}}
+                <x-ui.sidebar-group title="{{ __('Cash') }}">
+                    @can('viewAny', \App\Modules\Cash\Models\CashHandover::class)
+                    <x-ui.sidebar-item href="{{ route('cash.handovers.index') }}" icon="arrow-right-left" label="{{ __('Cash Handovers') }}" :active="request()->routeIs('cash.handovers.*')" />
+                    @endcan
+                    @can('viewAny', \App\Modules\Cash\Models\CashClosing::class)
+                    <x-ui.sidebar-item href="{{ route('cash.closings.index') }}" icon="calendar-range" label="{{ __('Daily Closings') }}" :active="request()->routeIs('cash.closings.*')" />
+                    @endcan
+                    @can('resolveDiscrepancy', \App\Modules\Cash\Models\CashClosing::class)
+                    <x-ui.sidebar-item href="{{ route('cash.discrepancies.index') }}" icon="triangle-alert" label="{{ __('Cash Discrepancies') }}" :active="request()->routeIs('cash.discrepancies.*')" />
+                    @endcan
+                    @can('viewAny', \App\Modules\Cash\Models\CashAccount::class)
+                    <x-ui.sidebar-item href="{{ route('cash.accounts.index') }}" icon="scroll-text" :label="__('Cash Accounts & Ledger')" :active="request()->routeIs('cash.accounts.*')" />
+                    @endcan
+                </x-ui.sidebar-group>
+
                 <x-ui.sidebar-group title="{{ __('Returns') }}">
                     @can('viewAny', \App\Modules\Returns\Models\SalesReturn::class)
                     <x-ui.sidebar-item href="{{ route('returns.index') }}" icon="undo-2" label="{{ __('Returns') }}" :active="request()->routeIs('returns.*') && ! request()->routeIs('returns.online.*')" />

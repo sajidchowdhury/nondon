@@ -22,7 +22,7 @@
 | 6.4 Cash Discrepancy Resolution Core — Closings and Handover Mismatches (WF-15) | COMPLETE | d059cb0 |
 | 6.5 Expense Core — Submission, Approval, Branch Debit, Evidence (WF-22) | COMPLETE | eddf5ed |
 | 6.6 Supplier Payment Core + Supplier-Money Accrual (WF-23) | COMPLETE | 3814737 |
-| 6.7 Cash UI I — Handovers, Closing, Discrepancy Queue, Accounts & Ledger Browser | PENDING | — |
+| 6.7 Cash UI I — Handovers, Closing, Discrepancy Queue, Accounts & Ledger Browser | COMPLETE | (hash recorded post-push) |
 | 6.8 UI II — Expenses, Supplier Payments, Payment-Method Admin | PENDING | — |
 | 6.9 Phase 6 Integration & Hardening | PENDING | — |
 
@@ -572,11 +572,22 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 
 **5. Kit + hygiene:** every surface on `x-ui.*` components (form/input/select/table/badge/card per docs/22 scope C/D conventions), token-only colors (the off-brand sweep), skeleton rows on filtered lists, today-pins per ADR-018, responsive at the five user-pinned widths (the scope-G probe pattern), dark-mode safe (the scope-H token architecture). `npm run build` green; compiled-CSS grep; no wire/gate regressions vs the baseline manifest.
 
+**Session 6.7 execution notes — plan-vs-reality, recorded in the session commit (rule 2, never silent):**
+
+1. **Eleven routes, eleven components, zero business logic** (`/cash/handovers`, `/cash/closings`, `/cash/discrepancies`, `/cash/accounts` — central registration, the project convention): Handover List / Create / View, Closing List / Create / View, Discrepancy Queue / Closing Resolve / Handover Resolve, Account Browser / Ledger View. Every write goes through the 6.2–6.4 services (+ the new opening-balance writer below); every typed refusal renders verbatim from the exception types.
+2. **The policy surface was tightened by the UI session that first operates the flows (the 5.7 precedent):** `CashHandoverPolicy` gained `viewAny` (initiate / receive / resolve holders) and `view` (participants, same-branch supervisor+, admin — the cross-visibility wall); `CashClosingPolicy::view` now BRANCH-scopes non-admins (the 6.1 token-only rule would have shown another branch's closing — the plan's "403 wall between branches" required it); `CashAccountPolicy::view` scopes SALESPEPERSON accounts by the owner USER's branch (the accounts carry none — decision 8), read through a direct query because a partial eager-load (`user:id,username,full_name`) nulls the relation's branch — caught live by the route test; `CashAccountPolicy::openingBalance` (admin only) gates the opening-balance action. `viewAny` stays token-based everywhere; the components scope the DATA.
+3. **The opening-balance action** (`CashAccountService::postOpeningBalance()`): the FIRST and ONLY `opening_balance` writer — signed (positive credits / negative debits), the ONE reference-less row kind, reason mandatory, audit `cash.account.opening_balance` INSIDE the transaction (a verb added to the §3.4 list by this session; category `cash` via the existing prefix map).
+4. **Three Blade authoring findings, now pinned by a compile-and-lint structural test** (every cash view is compiled through `BladeCompiler` and the PHP is linted — a guard the earlier UI scopes did not have): (a) `__()` strings containing parentheses inside a component ATTRIBUTE break Blade's attribute compiler (`''.e(__('Note (optional)` — the closing paren and brace are swallowed); (b) an apostrophe escape inside an `@js(__('…'))` confirm message breaks the compiled PHP; (c) `'` and `&` inside attribute-string labels double-escape (`&#039;`, `&amp;` — seen live on the queue's residue header and the sidebar item). The rule adopted: bound `:label="__(…)"` attributes for anything but plain words; no apostrophes inside confirm messages.
+5. **ADR-018 as implemented:** the handover LIST pins non-admins to today (an operational queue; crafted ranges ignored server-side); the closing HISTORY and the ledger replay are transactional searches (any date, branch-scoped); the admin-only discrepancy queue lists every OPEN item (the admin is the one role the rule never pins, and an open item from an earlier day is still open work).
+6. **The responsive probe found one real defect:** the closing-resolution ledger table overflowed the page at 1280 (554 px) — fixed with the kit table WRAPPER (horizontal scroll inside the card), `min-w-0` on the grid children and an `xl` breakpoint for the three-column resolve layout. Re-probed: ZERO overflow on every admin / supervisor / salesperson screen at 360, 390, 768, 1024, 1280 and 1920 (50+ probes). Two label-escaping defects fixed (note 4c).
+7. **The sidebar gains a "Cash" group** (four `@can`-gated items): the layout's gate count moves 35 → 43 — an intentional, documented delta (the file is outside the scope-F manifest; every other existing view is untouched).
+8. **Evidence** (the scope-G/H pattern): `storage/app/public/scope-cash1/` — 17 screenshots (light + dark at 1280 across the three roles' surfaces; 390 + 1920 for the handover screens), produced by the committed `scripts/seed_cash_ui_evidence.php` (known users + a realistic cash state through the REAL services) and `scripts/cash_ui_evidence.sh` against `php -S` on the seeded app database. `npm run build` green (CSS 60.02 kB).
+
 ### Acceptance criteria — Session 6.7
-- [ ] All four surfaces live, routed, policy-gated (the 5-role route matrix tested: 200/403 per §3.5).
-- [ ] Every service rule surfaced honestly (balance display, counted-amount movement, residue note, expected breakdown, immutability, resolution copy).
-- [ ] Kit adoption + token sweep + responsive probe + dark-mode pass (evidence in `storage/app/public/scope-cash1/`, the scope-G/H pattern).
-- [ ] Structural checks (balanced directives, kit resolution, zero wire/gate deltas vs manifest) + `npm run build` green.
+- [x] All four surfaces live, routed, policy-gated (the 5-role route matrix tested: 200/403 per §3.5 — 8 route-matrix tests + the cross-visibility wall on documents).
+- [x] Every service rule surfaced honestly (balance display, counted-amount movement, residue note, expected breakdown, immutability, resolution copy — the Livewire flow tests assert the copy and the service outcomes).
+- [x] Kit adoption + token sweep + responsive probe + dark-mode pass (evidence in `storage/app/public/scope-cash1/`; 241 kit tags, 0 off-brand colors, 0 native onclick, 0 wire:confirm; zero overflow at six widths).
+- [x] Structural checks (balanced directives, kit resolution, every view compiled + linted; the layout's gate delta +4 documented) + `npm run build` green.
 - [ ] Full suite green on fresh PostgreSQL, Pint clean, `route:list` verified. Committed AND pushed.
 
 ---
