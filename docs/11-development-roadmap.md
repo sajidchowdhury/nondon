@@ -581,7 +581,7 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 
 3. **Scheduled email reports:**
    - Configure recipient, schedule, report type.
-   - Daily cash report email.
+   - Daily cash report email. **Anchor (WF-14 step 9, `@deferred(Phase 9)` recorded by Session 6.4 in `CashClosingService`'s docblock):** the `CashClosingSubmitted` domain event (closing id, branch, date, expected/counted/discrepancy) is the documented consumer hook — Phase 9's notification scheduler subscribes to it and renders the per-branch daily cash report; no scheduler or mail path exists in Phase 6.
    - Monthly ledger report email.
    - PDF/HTML email attachment.
 

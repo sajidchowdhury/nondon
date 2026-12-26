@@ -2,9 +2,14 @@
 
 namespace App\Modules\Cash\Services;
 
+use App\Modules\Cash\Exceptions\CashClosingException;
 use App\Modules\Cash\Models\CashAccount;
+use App\Modules\Cash\Models\CashClosing;
+use App\Modules\Cash\Models\CashHandover;
+use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\Identity\Models\User;
 use App\Modules\Organization\Models\Branch;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
@@ -108,5 +113,129 @@ class CashQueryService
             ->where('account_type', CashAccount::TYPE_BRANCH)
             ->where('branch_id', $branch->id)
             ->first();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Session 6.4 — the resolution queue's read support (docs/23 §Session 6.4
+    | deliverable 2) + the ONE day-window definition
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * THE day window — the single definition every cash day computation
+     * uses (6.3's closing formula AND 6.4's dayLedger replay): the
+     * closed-open interval [day 00:00, day 24:00) in APPLICATION time
+     * (config app.timezone — the 5.9 lesson: boundaries computed app-side,
+     * never by the DB session clock). A real calendar day is required; an
+     * overflow date (2026-02-31) is refused like a malformed one.
+     *
+     * @return array{start: Carbon, end: Carbon}
+     */
+    public function dayWindow(string $date): array
+    {
+        try {
+            $start = Carbon::createFromFormat('Y-m-d', $date, config('app.timezone'));
+        } catch (\Exception) {
+            throw CashClosingException::invalidClosingDate($date);
+        }
+
+        if ($start === false || $start->format('Y-m-d') !== $date) {
+            throw CashClosingException::invalidClosingDate($date);
+        }
+
+        return [
+            'start' => $start->copy()->startOfDay(),
+            'end' => $start->copy()->addDay()->startOfDay(),
+        ];
+    }
+
+    /**
+     * The account a branch's closing is computed on: the 'branch' drawer
+     * for a physical branch, the 'online_channel' account for the online
+     * channel (decision 5). Resolve, never create — branch/online accounts
+     * are seeded (the 5.4/Phase 4 hand-offs). The ONE definition both the
+     * closing service and the dayLedger replay use.
+     */
+    public function closingAccountFor(Branch $branch): CashAccount
+    {
+        $account = $branch->is_online_channel
+            ? CashAccount::query()->where('account_type', CashAccount::TYPE_ONLINE_CHANNEL)->where('branch_id', $branch->id)->first()
+            : $this->branchAccount($branch);
+
+        if ($account === null) {
+            throw CashClosingException::closingAccountMissing($branch);
+        }
+
+        return $account;
+    }
+
+    /**
+     * The per-day ledger replay the admin investigation view uses (WF-15
+     * step 2: "reviews cash transactions for the day"): every ledger row on
+     * the account (or on a branch's closing account) inside the SAME
+     * application-time window the closing formula used — the replay and the
+     * expected-cash computation can never disagree about a boundary.
+     * Ordered chronologically; the performer is eager-loaded (no N+1 on the
+     * screen). Bounded by the day itself (docs/06 discipline: one indexed
+     * range scan per account-day — idx_cash_tx_account).
+     *
+     * @return Collection<int, CashTransaction>
+     */
+    public function dayLedger(CashAccount|Branch $accountOrBranch, string $date): Collection
+    {
+        $account = $accountOrBranch instanceof Branch
+            ? $this->closingAccountFor($accountOrBranch)
+            : $accountOrBranch;
+
+        $window = $this->dayWindow($date);
+
+        return CashTransaction::query()
+            ->where('cash_account_id', $account->id)
+            ->where('performed_at', '>=', $window['start'])
+            ->where('performed_at', '<', $window['end'])
+            ->with('performer')
+            ->orderBy('performed_at')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * The admin's resolution queue (WF-15 step 1: "admin sees discrepancy
+     * in review queue"): closings with a NON-ZERO discrepancy still in
+     * `submitted`/`investigating`, and handovers still `mismatched` —
+     * oldest first, relations eager-loaded. Zero-discrepancy closings and
+     * resolved documents never appear.
+     *
+     * SCOPING: admin-only BY THE POLICY (CashClosingPolicy::
+     * resolveDiscrepancy / CashHandoverPolicy::resolveMismatch hold the
+     * `cash.discrepancy.resolve` token — main_branch_admin only, ADR-009);
+     * this query is the DATA and refuses nothing (the 6.2 stance). Bounded
+     * by $limit (docs/06 discipline); the 6.7 screen paginates.
+     *
+     * @return array{closings: Collection<int, CashClosing>, handovers: Collection<int, CashHandover>}
+     */
+    public function pendingResolutions(int $limit = 200): array
+    {
+        $limit = max(1, (int) $limit);
+
+        $closings = CashClosing::query()
+            ->where('discrepancy', '<>', 0)
+            ->whereIn('status', [CashClosing::STATUS_SUBMITTED, CashClosing::STATUS_INVESTIGATING])
+            ->with(['branch', 'submitter'])
+            ->orderBy('closing_date')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get();
+
+        $handovers = CashHandover::query()
+            ->where('status', CashHandover::STATUS_MISMATCHED)
+            ->with(['branch', 'fromUser', 'toUser'])
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get();
+
+        return ['closings' => $closings, 'handovers' => $handovers];
     }
 }

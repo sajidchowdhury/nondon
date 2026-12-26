@@ -19,7 +19,7 @@
 | 6.1 Cash & Expenses Module Skeletons — Cash Data Model, Ledger Writer & Policy Surface | COMPLETE | 2fa3519 |
 | 6.2 Cash Handover Core — Initiate, Receive, Match/Mismatch, Money Movement (WF-13) | COMPLETE | be541b2 |
 | 6.3 Sale-Collection Writer + Daily Cash Closing Core (WF-14) | COMPLETE | 10d18a1 |
-| 6.4 Cash Discrepancy Resolution Core — Closings and Handover Mismatches (WF-15) | PENDING | — |
+| 6.4 Cash Discrepancy Resolution Core — Closings and Handover Mismatches (WF-15) | COMPLETE | (hash recorded post-push) |
 | 6.5 Expense Core — Submission, Approval, Branch Debit, Evidence (WF-22) | PENDING | — |
 | 6.6 Supplier Payment Core + Supplier-Money Accrual (WF-23) | PENDING | — |
 | 6.7 Cash UI I — Handovers, Closing, Discrepancy Queue, Accounts & Ledger Browser | PENDING | — |
@@ -223,7 +223,7 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 | 2 | `cash_transactions` created as the minimal footprint — "@deferred(Phase 6) handovers / closings / expenses / supplier payments / bank deposits write through their own Phase 6 services — this table is their ledger, not their workflow"; the FULL type CHECK pre-carried so "Phase 6 never alters a CHECK to add its types" | `app/Modules/Courier/Database/Migrations/2025_01_01_000081_create_cash_transactions_table.php` :18-28, :26, :56-61 |
 | 3 | `CashAccount` model docblock — "@deferred(Phase 6): salesperson account types, handovers, closings, expenses, supplier payments, discrepancy resolution — Phase 6 owns the full cash module (the commented CashServiceProvider slot in AppServiceProvider is its registration point). If Phase 6 moves these models to a Cash module, this class moves with its table" | `app/Modules/Courier/Models/CashAccount.php` :33-40 |
 | 4 | `CashTransaction` model docblock — "@deferred(Phase 6): sale_collection, handover_out, handover_in, expense, bank_deposit, adjustment, opening_balance, supplier_payment, advance_receipt writers" (the writer registry this phase implements) | `app/Modules/Courier/Models/CashTransaction.php` :36 |
-| 5 | Phase 5 refund boundary — branch mirrors "may sit BELOW zero until Phase 6's sale_collection / handover writers record the cash a branch physically holds"; "salesperson-level accounts, handovers and closings stay Phase 6 (@deferred(Phase 6))"; "'salesperson' stays OUT of the CHECK until Phase 6's handover workflow needs it" | `app/Modules/Returns/Database/Migrations/2025_01_01_000093_branch_refund_cash_boundary.php` :17-19, :47-49, :51-53 |
+| 5 | Phase 5 refund boundary — branch mirrors "may sit BELOW zero until Phase 6's sale_collection / handover writers record the cash a branch physically holds"; "salesperson-level accounts, handovers and closings stay Phase 6 (@deferred(Phase 6))"; "'salesperson' stays OUT of the CHECK until Phase 6's handover workflow needs it" | `app/Modules/Returns/Database/Migrations/2025_01_01_000093_branch_refund_cash_boundary.php` :17-19, :47-49, :51-53 — **CONSUMED 6.1–6.4:** the `sale_collection` writer (6.3) + the handover writers (6.2) record the cash a branch physically holds; the salesperson accounts, handovers, closings (6.1–6.3) and their discrepancy resolutions (6.4) are live |
 | 6 | `ReturnService` refund debit — "debits never refused for balance (the minimal-cash mirror may sit below zero until Phase 6's sale_collection writer)" | `app/Modules/Returns/Services/ReturnService.php` :1005-1011 |
 | 7 | `OnlineReturnService` Path B — "`bank_deposit` is deliberately NOT used — its physical-wire semantics belong to Phase 6's inter-branch settlement instruments (@deferred(Phase 6))" | `app/Modules/Returns/Services/OnlineReturnService.php` :1277-1279 |
 | 8 | `SaleCompleted` listener slot — "Phase 6 (Cash): will add a listener that posts a sale_collection row to the salesperson's cash account for cash payments"; "No listeners are registered in Phase 3; the event exists so future phases can subscribe without touching SaleService" | `app/Modules/Sales/Events/SaleCompleted.php` :17-18, :22-23 — **CONSUMED 6.3:** `SaleCollectionListener` registered in `CashServiceProvider`; the docblock now names it |
@@ -419,24 +419,35 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 
 ### Deliverables
 
-**1. `CashDiscrepancyService`:**
-- `resolveClosing(CashClosing $closing, User $admin, string $decision, string $notes, ?array $adjustments = null)`: state guard (`submitted`/`investigating` only), sets `investigated_by/resolution_notes/resolved_at`, status → `resolved`; when the decision requires a ledger correction, the EXPLICIT adjustment spec (`account`, `amount` signed, `reason`) writes ONE `adjustment` row via `CashLedgerService` (reference `cash_closing`, the admin's actor + mandatory reason) in the SAME transaction — audit `cash.discrepancy.resolve` inside (payload: decision, notes, any adjustment details), event `CashClosingDiscrepancyResolved` after commit.
-- `resolveMismatch(CashHandover $handover, User $admin, string $decision, string $notes, ?array $adjustments = null)`: same shape for the handover residue (`status → resolved`, `resolved_by/at`); the typical adjustment debits the salesperson account's mismatch residue (the shortage acceptance, §3.7 decision 7) — every adjustment is per-account, explicit, and reasoned.
-- The policy-red-line tests: no code path writes an `adjustment` row outside `resolveClosing`/`resolveMismatch` (the structural guard scan extended); no salary-deduction/effect exists anywhere (WF-15 step 5 — a documentation test naming the policy); resolution NEVER mutates `counted_cash`/`expected_closing_cash`/`salesperson_entered_amount`/`supervisor_entered_amount` (the immutability assertions).
+**1. `CashDiscrepancyService`** (`app/Modules/Cash/Services/CashDiscrepancyService.php`):
+- `resolveClosing(CashClosing $closing, User $admin, string $decision, string $notes, ?array $adjustments = null)`: state guard (`submitted`/`investigating` only, re-verified under the document row lock), sets `investigated_by`/`resolution_notes`/`resolved_at`, status → `resolved`; when the decision requires a ledger correction, the EXPLICIT adjustment spec (`account`, `amount` signed, `reason` — all three mandatory, validated before any write) writes ONE `adjustment` row per spec via `CashLedgerService` (reference `cash_closing`, the admin's actor + mandatory reason) in the SAME transaction — audit `cash.discrepancy.resolve` inside (payload: decision, notes, the immutable facts, every adjustment line), event `CashClosingDiscrepancyResolved` after commit (carries `adjustmentPosted`).
+- `resolveMismatch(CashHandover $handover, User $admin, string $decision, string $notes, ?array $adjustments = null)`: same shape for the handover residue (`mismatched` only; `status → resolved`, `resolved_by/at`, `resolution_notes`); the typical adjustment debits the salesperson account's mismatch residue (the shortage acceptance, §3.7 decision 7) — every adjustment is per-account, explicit, and reasoned; the service infers NOTHING from the decision.
+- The decision vocabulary is CLOSED per document kind (WF-15 step 3's examples): closings — `counting_error` / `shortage_accepted` / `excess_identified` / `further_action_required`; handovers — `counting_error` / `shortage_accepted` / `recovered` / `further_action_required`; an unknown decision is refused with the list named; findings/notes are mandatory.
+- The policy-red-line tests: no code path writes an `adjustment` row outside `resolveClosing`/`resolveMismatch` (the structural guard scan extended — `CashWriterGuardTest`'s adjustment allow-list); no salary-deduction/effect exists anywhere (WF-15 step 5 — a word scan + the policy-documentation test); resolution NEVER mutates `counted_cash`/`expected_closing_cash`/`opening_cash`/`discrepancy`/`salesperson_entered_amount`/`supervisor_entered_amount` or either confirmation timestamp (the immutability assertions).
 - **ADR-029** recorded in the commit: resolution-is-documentation-first + adjustment-as-explicit-admin-action (decisions 6-7).
 
-**2. Read support for the queue:** `CashQueryService::pendingResolutions()` (closings with `discrepancy <> 0` in status submitted/investigating + mismatches open, scoped admin-only) and the per-day ledger replay (`CashQueryService::dayLedger(Branch|Account, date)`) the admin investigation view uses — bounded queries (the docs/06 discipline), today-pinned per ADR-018 where operational.
+**2. Read support for the queue** (`CashQueryService`): `pendingResolutions(limit)` (closings with `discrepancy <> 0` in status submitted/investigating + mismatches open, oldest first, relations eager-loaded — admin-only BY THE POLICY, the queries refuse nothing) and the per-day ledger replay `dayLedger(CashAccount|Branch, date)` the admin investigation view uses — the SAME application-time window as the closing formula (`dayWindow()` is the one definition; the replay's net IS the closing's net movement) — bounded queries (the docs/06 discipline).
 
-**3. `@deferred(Phase 9)` anchor added in this commit:** WF-14 step 9's "scheduled daily cash report email" — the service docblock + roadmap anchor (rule 10).
+**3. `@deferred(Phase 9)` anchor added in this commit:** WF-14 step 9's "scheduled daily cash report email" — the `CashClosingService` docblock + the docs/11 Phase 9 anchor (rule 10).
+
+**Session 6.4 execution notes — plan-vs-reality, recorded in the session commit (rule 2, never silent):**
+
+1. **WF-15 step 4 names `cash_closings.resolved_by`; docs/03 §3.10 defines no such column.** The authority table's `investigated_by` IS the resolver (the plan's own deliverable text already said so); the audit `cash.discrepancy.resolve` carries the actor explicitly for both document kinds. No schema change.
+2. **The decision vocabulary is a closed set per document kind, and the service infers NO adjustment from a decision** (the red line made structural): a counting error does not auto-credit, a shortage does not auto-debit — the admin specifies every correction (account, signed amount, reason). The typical shapes (counting error → re-aligning credit; shortage → residue debit; handover counting error → +residue branch / −residue salesperson) are documented in the service docblock and proven by tests, never automated.
+3. **An adjustment's `performed_at` is the REAL correction time** (app-side `now()`): it lands in the CURRENT day's window and realigns the expected cash of the closing computed after it (ADR-028's opening carries the previous counted truth forward) — the forward realignment is proven. Back-dating corrections is not a feature (the ledger is append-only; a wrong adjustment is corrected by a new explicit one).
+4. **`investigating` is accepted as a from-state** (reachable by 6.7's queue investigation action); 6.4 adds no "start investigation" method (scope — the plan lists resolve + read support only).
+5. **A small 6.3 refactor:** `CashQueryService::dayWindow()` is now the ONE day-window definition and `closingAccountFor()` the ONE resolution of "the closing account" — `CashClosingService` delegates to both, so the investigation replay and the expected-cash computation can never disagree about a boundary or an account.
+6. **The concurrency proofs use the real flows on the alt connection:** the residue debit vs an in-flight sale-collection posting on the same salesperson account (55P03, whole-resolution rollback, retry chaining off the fresh balance); two resolutions of one closing (document-lock serialization + the state guard's exactly-one-winner).
+7. No config keys, no new permission tokens, no routes (no screens yet — 6.7).
 
 ### Acceptance criteria — Session 6.4
-- [ ] Both resolution paths implemented with full state guards; originals proven immutable; resolution fields set by the actor.
-- [ ] Adjustments: only via explicit admin action, always reasoned, always referenced, exact type `adjustment`, balance/mirror exactness under lock (race-tested with a concurrent posting on the same account).
-- [ ] The structural guard proves no other `adjustment` writer exists.
-- [ ] Zero-difference closings resolve without any ledger row (tested — most resolutions are pure documentation).
-- [ ] Audit inside transactions, events after commit (tested).
-- [ ] The Phase 9 email anchor recorded (docblock + roadmap).
-- [ ] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+- [x] Both resolution paths implemented with full state guards; originals proven immutable; resolution fields set by the actor.
+- [x] Adjustments: only via explicit admin action, always reasoned, always referenced, exact type `adjustment`, balance/mirror exactness under lock (race-tested with a concurrent posting on the same account).
+- [x] The structural guard proves no other `adjustment` writer exists.
+- [x] Zero-difference closings resolve without any ledger row (tested — most resolutions are pure documentation).
+- [x] Audit inside transactions, events after commit (tested).
+- [x] The Phase 9 email anchor recorded (docblock + roadmap).
+- [x] Full suite green on fresh PostgreSQL (1,803 passed / 9,175 assertions — up from 1,780 / 8,726: +23 tests, +449 assertions, zero failures), Pint clean. Committed AND pushed.
 
 ---
 

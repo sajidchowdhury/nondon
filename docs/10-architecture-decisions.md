@@ -894,6 +894,40 @@ WF-14's formula is narrative (docs/04 and docs/03 §8.2: "Opening + Cash Sales C
 
 ---
 
+## ADR-029: Cash Discrepancy Resolution — Documentation-First, the Adjustment as an Explicit Admin Action, and the No-Automatic-Deduction Red Line (WF-15)
+
+**Status:** Accepted
+**Date:** December 2026
+**Session:** Phase 6.4 (docs/23) — decided at the Phase 6 gate (docs/24 §4.3 crux C, §3.7 decision 7); landed here with WF-15's vocabulary and the structural enforcement the gate bound. Extends ADR-009 (manual, admin-only resolution; no automatic salary deduction).
+
+### Context
+
+WF-13 (6.2) leaves a mismatch's residue on the salesperson account as honest ledger reality; WF-14 (6.3) leaves a closing's `counted − expected` as a GENERATED fact. WF-15 is where a human disposes of both: the Main Branch Admin investigates, records findings and a decision, and only — when the decision requires a ledger correction — moves money. The gate's red line (WF-15 step 5): the system records facts; it never acts on them financially without a human, audited decision — no automatic deduction path of any kind.
+
+### Decision
+
+1. **Resolution is documentation-first.** `CashDiscrepancyService::resolveClosing()` / `resolveMismatch()` write ONLY the resolution fields — `status → resolved`, the admin (closings: `investigated_by` — docs/03 §3.10 defines no `resolved_by` on cash_closings; handovers: `resolved_by`), `resolution_notes`, `resolved_at` — inside ONE transaction under the document row lock, with the state re-verified under it (exactly one resolution per document). The original records are NEVER mutated: opening / expected / counted / GENERATED discrepancy (closings) and both entered amounts + both confirmation timestamps (handovers) are untouched; the resolution is a SEPARATE audit entry (`cash.discrepancy.resolve`, inside the transaction) and the domain events (`CashClosingDiscrepancyResolved` / `CashHandoverMismatchResolved`) fire after the commit.
+2. **The decision vocabulary is CLOSED per document kind** (WF-15 step 3's examples as constants): closings — `counting_error`, `shortage_accepted`, `excess_identified`, `further_action_required`; handovers — `counting_error`, `shortage_accepted`, `recovered`, `further_action_required`. An unknown decision is refused with the allowed list named; findings/notes are mandatory.
+3. **The `adjustment` ledger type exists ONLY as an explicit admin action inside these two methods.** Every adjustment names an existing account, a signed non-zero amount and a REASON (each refusal named); the service infers NOTHING from the decision — a counting error does not auto-credit, a shortage does not auto-debit; the admin specifies every correction. The typical shapes are documented, not automated: a closing's counting error → a re-aligning adjustment on the branch account by −discrepancy; a handover's shortage → a debit of the salesperson account's residue (the account stops claiming money that does not exist); a handover's counting error → +residue on the branch drawer and −residue on the salesperson account. Adjustments post through the ONE ledger writer (reference `cash_closing` / `cash_handover`, actor the admin, `balance_after` under the account lock — documents lock first, accounts last). An adjustment's `performed_at` is the REAL correction time: it lands in the current day's window and realigns the expected cash of the closing computed after it (ADR-028's opening carries the previous counted truth forward); back-dating corrections is not a feature — the ledger is append-only, a wrong adjustment is corrected by a new explicit one.
+4. **Structural enforcement.** `CashWriterGuardTest` proves the `adjustment` type has exactly ONE writer site (CashDiscrepancyService, through CashLedgerService) — any other file in app/ that even names the type fails the suite — and that no salary deduction or financial effect exists anywhere (the WORD is a smell outside the policy's documentation site; the writer owns exactly one ledger-post site). `CashHandoverService::receive()` refuses a resolved handover (6.2's guard meets 6.4's terminal outcome).
+5. **Read support for the queue.** `CashQueryService::pendingResolutions()` (non-zero closings in submitted/investigating + mismatched handovers, oldest first, relations loaded, bounded) and `dayLedger(account|branch, date)` — the per-day replay on the SAME application-time window the closing formula uses (`dayWindow()` is the single definition; the replay's net IS the closing's net movement). Admin-only visibility is the POLICY's job (`cash.discrepancy.resolve`, ADR-009), the queries refuse nothing (the 6.2 stance).
+6. **`@deferred(Phase 9)`:** WF-14 step 9's scheduled daily cash report email — the `CashClosingSubmitted` event is the documented consumer hook; the anchor is recorded in `CashClosingService`'s docblock and docs/11 Phase 9.
+
+### Rejected alternatives
+
+- **Deriving the adjustment from the decision** ("counting error ⇒ credit −discrepancy"): the exact automatic path WF-15 step 5 forbids — the admin must name the account, the amount and the reason.
+- **Adding `resolved_by` to cash_closings:** docs/03 §3.10 defines no such column; the investigator IS the resolver and the audit carries the actor for both documents — schema growth against the authority table was rejected.
+- **Resolving a pending/matched handover:** no residue exists to resolve; the state machine is `mismatched → resolved` only.
+- **A per-type replay window or a separate "investigation" table:** the replay shares the closing's one window (they can never disagree); the investigation IS the resolution document's notes + the audit entry.
+
+### Consequences
+
+- Phase 6's money chain is complete for closings and handovers: a discrepancy or residue is either documented or corrected — never silently absorbed, never automatically deducted.
+- 6.7 renders the queue (`pendingResolutions`) and the investigation replay (`dayLedger`) with the breakdown from ADR-028; 6.9's integration test can drive a full discrepancy lifecycle.
+- Any future cash writer must stay outside the `adjustment` vocabulary unless it is an explicit admin action added to the resolution methods (the allow-list forces the decision into review).
+
+---
+
 ## Summary of ADRs
 
 
@@ -927,6 +961,7 @@ WF-14's formula is narrative (docs/04 and docs/03 §8.2: "Opening + Cash Sales C
 | ADR-026 | Online Returns (WF-11) — the Two Refund Paths, the COD-Settlement Gate, and the Inter-Account Reimbursement Pair | Accepted |
 | ADR-027 | Sale Collection — the SaleCompleted Listener, the Salesperson-Account Credit, and the Post-Commit Money Rule (Phase 6) | Accepted |
 | ADR-028 | Expected Closing Cash from the Ledger — the WF-14 Formula Mapping, the Day Window in Application Time, and the Double-Submit Backstop | Accepted |
+| ADR-029 | Cash Discrepancy Resolution — Documentation-First, the Adjustment as an Explicit Admin Action, and the No-Automatic-Deduction Red Line (WF-15) | Accepted |
 
 ---
 

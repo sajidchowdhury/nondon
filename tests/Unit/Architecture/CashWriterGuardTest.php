@@ -306,3 +306,87 @@ test('CashLedgerService declares EXACTLY the seven Phase 6 types (the vocabulary
         ->and($source)->not->toContain('CashTransaction::TYPE_REFUND_DISBURSEMENT')
         ->and($source)->not->toContain('CashTransaction::TYPE_ADVANCE_RECEIPT');
 });
+
+/*
+|--------------------------------------------------------------------------
+| Session 6.4 — THE ADJUSTMENT RED LINE (docs/23 §3.7 decision 7, WF-15
+| step 5, ADR-029): the `adjustment` ledger type has exactly ONE writer.
+|--------------------------------------------------------------------------
+*/
+
+/**
+ * The only files in app/ permitted even to NAME the `adjustment` type:
+ * the model's constant, the ONE ledger writer's declared set, and the ONE
+ * writer — CashDiscrepancyService (resolveClosing / resolveMismatch). Any
+ * other service, listener, component or job that references the type is a
+ * new deduction path by construction and fails the suite.
+ */
+function adjustmentTypeAllowList(): array
+{
+    return [
+        'app/Modules/Cash/Models/CashTransaction.php',
+        'app/Modules/Cash/Services/CashLedgerService.php',
+        'app/Modules/Cash/Services/CashDiscrepancyService.php',
+    ];
+}
+
+test('the adjustment ledger type has exactly ONE writer — CashDiscrepancyService, through CashLedgerService (no automatic deduction path)', function () {
+    $allowList = adjustmentTypeAllowList();
+
+    foreach ($allowList as $relative) {
+        expect(file_exists(base_path($relative)))->toBeTrue("Adjustment allow-list entry missing on disk: {$relative}");
+    }
+
+    $offenders = [];
+
+    foreach (cashWriterScanFiles() as $relative => $absolute) {
+        if (in_array($relative, $allowList, true)) {
+            continue;
+        }
+
+        if (preg_match('/TYPE_ADJUSTMENT\b|[\'"]adjustment[\'"]/', file_get_contents($absolute)) === 1) {
+            $offenders[] = $relative;
+        }
+    }
+
+    expect($offenders)->toBeEmpty(sprintf(
+        "Adjustment red line: the `adjustment` ledger type may be written ONLY by CashDiscrepancyService (the explicit, reasoned admin action inside a resolution) — see docs/23 §3.7 decision 7, ADR-029. Offending files:\n%s",
+        implode("\n", $offenders)
+    ));
+
+    // The ONE writer really writes it — through the ONE ledger writer,
+    // inside its two resolution methods (the only `post(` call sites that
+    // carry the type are in CashDiscrepancyService).
+    $source = file_get_contents(app_path('Modules/Cash/Services/CashDiscrepancyService.php'));
+
+    expect($source)->toContain('CashTransaction::TYPE_ADJUSTMENT')
+        ->toContain('$this->ledger->post(')
+        ->toContain('public function resolveClosing(')
+        ->toContain('public function resolveMismatch(');
+});
+
+test('no salary deduction or financial effect exists anywhere — WF-15 step 5 is a policy red line (ADR-009)', function () {
+    // The ONE writer is exempt from the word scan: its docblock is where
+    // the policy itself is DOCUMENTED (and the assertions below pin that
+    // documentation). Everywhere else, even the WORD is a smell.
+    $policySite = 'app/Modules/Cash/Services/CashDiscrepancyService.php';
+
+    foreach (cashWriterScanFiles() as $relative => $absolute) {
+        if ($relative === $policySite) {
+            continue;
+        }
+
+        expect(preg_match('/salary/i', file_get_contents($absolute)))->toBe(0,
+            "{$relative} mentions salary — WF-15 step 5: NO automatic salary deduction; the system records facts and never acts on them financially without a human, audited decision"
+        );
+    }
+
+    // The policy is DOCUMENTED at the one writer that could ever act —
+    // and that file contains no code path that could act on an employee's
+    // pay (the only financial effect it owns is the explicit adjustment).
+    $source = file_get_contents(base_path($policySite));
+
+    expect($source)->toContain('NO automatic deduction path')
+        ->toContain('WF-15 step 5')
+        ->and(substr_count($source, '$this->ledger->post('))->toBe(1, 'exactly one ledger-post site: the explicit adjustment — no second financial effect exists');
+});

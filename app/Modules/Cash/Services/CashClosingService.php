@@ -78,6 +78,12 @@ use Illuminate\Support\Facades\DB;
  * EVENT + AUDIT DISCIPLINE (ADR-021): the `cash.closing.submit` audit row
  * is written INSIDE the transaction (a rolled-back submit leaves no audit
  * row); CashClosingSubmitted dispatches AFTER the commit only.
+ *
+ * @deferred(Phase 9): WF-14 step 9's "scheduled daily cash report email" —
+ * the CashClosingSubmitted event is the documented consumer hook for the
+ * Phase 9 notification scheduler (docs/11 Phase 9 "Daily cash report
+ * email"); no scheduler or mail path exists in Phase 6 (docs/23 §Session
+ * 6.4 deliverable 3, rule 10).
  */
 class CashClosingService
 {
@@ -258,10 +264,14 @@ class CashClosingService
     protected function computeFor(Branch $branch, CashAccount $account, Carbon $date): array
     {
         // The day window in APPLICATION time: [00:00, 24:00) Asia/Dhaka —
-        // the boundaries are Carbon objects in the app timezone, bound as
-        // app-time strings, matching the app-side `performed_at` stamps.
-        $windowStart = $date->copy()->startOfDay();
-        $windowEnd = $date->copy()->addDay()->startOfDay();
+        // the ONE definition (CashQueryService::dayWindow, shared with the
+        // 6.4 dayLedger replay so the closing and the investigation view can
+        // never disagree about a boundary); the boundaries are Carbon
+        // objects in the app timezone, bound as app-time strings, matching
+        // the app-side `performed_at` stamps.
+        $window = $this->queries->dayWindow($date->toDateString());
+        $windowStart = $window['start'];
+        $windowEnd = $window['end'];
 
         // Opening = the chronologically previous closing's physical count
         // for the same branch (none → 0). The counted truth of the last
@@ -359,17 +369,9 @@ class CashClosingService
      */
     protected function parseClosingDate(string $closingDate): Carbon
     {
-        try {
-            $date = Carbon::createFromFormat('Y-m-d', $closingDate, config('app.timezone'));
-        } catch (\Exception) {
-            throw CashClosingException::invalidClosingDate($closingDate);
-        }
-
-        if ($date === false || $date->format('Y-m-d') !== $closingDate) {
-            throw CashClosingException::invalidClosingDate($closingDate);
-        }
-
-        return $date;
+        // The ONE day definition (CashQueryService::dayWindow) — the same
+        // named refusal, the same boundaries as the dayLedger replay.
+        return $this->queries->dayWindow($closingDate)['start'];
     }
 
     /** A day is closed after it ends — never before it has happened. */
@@ -408,16 +410,9 @@ class CashClosingService
      */
     protected function closingAccount(Branch $branch): CashAccount
     {
-        $account = CashAccount::query()
-            ->where('account_type', $branch->is_online_channel ? CashAccount::TYPE_ONLINE_CHANNEL : CashAccount::TYPE_BRANCH)
-            ->where('branch_id', $branch->id)
-            ->first();
-
-        if ($account === null) {
-            throw CashClosingException::closingAccountMissing($branch);
-        }
-
-        return $account;
+        // The ONE resolution of "the closing account" (CashQueryService::
+        // closingAccountFor — shared with the 6.4 dayLedger replay).
+        return $this->queries->closingAccountFor($branch);
     }
 
     /**
