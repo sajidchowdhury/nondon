@@ -21,7 +21,7 @@
 | 6.3 Sale-Collection Writer + Daily Cash Closing Core (WF-14) | COMPLETE | 10d18a1 |
 | 6.4 Cash Discrepancy Resolution Core — Closings and Handover Mismatches (WF-15) | COMPLETE | d059cb0 |
 | 6.5 Expense Core — Submission, Approval, Branch Debit, Evidence (WF-22) | COMPLETE | eddf5ed |
-| 6.6 Supplier Payment Core + Supplier-Money Accrual (WF-23) | COMPLETE | (hash recorded post-push) |
+| 6.6 Supplier Payment Core + Supplier-Money Accrual (WF-23) | COMPLETE | 3814737 |
 | 6.7 Cash UI I — Handovers, Closing, Discrepancy Queue, Accounts & Ledger Browser | PENDING | — |
 | 6.8 UI II — Expenses, Supplier Payments, Payment-Method Admin | PENDING | — |
 | 6.9 Phase 6 Integration & Hardening | PENDING | — |
