@@ -15,7 +15,7 @@
 
 | Session | Status | Commit |
 |---|---|---|
-| 6.0 Phase 6 Pre-Implementation Safety Review (GATE) | COMPLETE | docs/24 — gate PASS 2026-12-26 (this commit; hash recorded in CURRENT-STATUS) |
+| 6.0 Phase 6 Pre-Implementation Safety Review (GATE) | COMPLETE | e33104f (docs/24 — gate PASS 2026-12-26) |
 | 6.1 Cash & Expenses Module Skeletons — Cash Data Model, Ledger Writer & Policy Surface | PENDING | — |
 | 6.2 Cash Handover Core — Initiate, Receive, Match/Mismatch, Money Movement (WF-13) | PENDING | — |
 | 6.3 Sale-Collection Writer + Daily Cash Closing Core (WF-14) | PENDING | — |
