@@ -4,7 +4,7 @@
 **Project:** Nondon
 **Version:** 1.0
 **Date:** 27 December 2026
-**Status:** Planning complete — ready for implementation (implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md`)
+**Status:** Implementation underway — 7.1 COMPLETE (commit `65b47be`, suite 2,001/12,105). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
 **Phase:** 7 of 10 (Stock Control)
 **Estimated duration:** 2-3 weeks (10 sessions)
 **Depends on:** Phases 1–6 — COMPLETE (Phase 6 closed at `657eb25` with **1,923 tests / 10,919 assertions**; the money chain is closed end to end — stock control never touches money)
@@ -16,7 +16,7 @@
 | Session | Status | Commit |
 |---|---|---|
 | 7.0 Phase 7 Pre-Implementation Safety Review (GATE) | COMPLETE | d441e85 |
-| 7.1 Stock-Control Data Model, Numbering, Policies + the Movement Registry | PENDING | — |
+| 7.1 Stock-Control Data Model, Numbering, Policies + the Movement Registry | COMPLETE | 65b47be |
 | 7.2 Stock Count Initiate — Expected Snapshot + Freeze (WF-17 steps 1-2, WF-18) | PENDING | — |
 | 7.3 Physical Count + Completion (WF-17 steps 3-4) | PENDING | — |
 | 7.4 Submission, Adjustment Approval + Freeze Release (WF-17 steps 5-6, WF-19) | PENDING | — |
@@ -239,12 +239,12 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **6. THE MOVEMENT REGISTRY (rule 11):** `ALLOWED_FROM_STATUSES` += `stock_count_freeze => [available, clearance]`, `stock_count_release => [frozen]`, `stock_adjustment => [available, clearance, missing, damaged]`, `recovery => [missing]`; `missing_report` widened to `[in_transit, available, clearance, frozen]`; `determineToStatus(STOCK_COUNT_RELEASE) => $context['to_status'] ?? available` (validated: the target must be a SELLABLE status — available|clearance — a release may not smuggle a garment into any other status); the full transition battery per type (every legal from-status → the exact to-status + projection row; every illegal one → the named refusal, zero side effects); the drift guard (the Phase 5 pattern: the map's union pinned); `GarmentWriterGuardTest` allow-list UNCHANGED (asserted by the test staying green with the same four entries); the `@deferred` pointers consumed (anchors 1, 2, 3, 4, 11, 12, 13, 16 — the bulk-clearance note re-deferred to Phase 9/10).
 
 ### Acceptance criteria — Session 7.1
-- [ ] Schema conformance proven against live PostgreSQL (every docs/03 §3.12 column, the CHECKs, the FKs, the UNIQUE line backstop, the extension columns; the amendment in docs/03).
-- [ ] CNT numbering sequential within the FY, restarting per FY, closed-FY refusal named (the 6.5/6.6 pattern).
-- [ ] The four new tokens + the seeder correction: the five-role matrix per policy method (200/403), docs/05 amended.
-- [ ] The registry: the full transition battery for the four governed types + the widened `missing_report` + the context-driven release (including the release's target validation); the allow-list unchanged.
-- [ ] Audit categories proven; events declared.
-- [ ] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+- [x] Schema conformance proven against live PostgreSQL (every docs/03 §3.12 column, the CHECKs, the FKs, the UNIQUE line backstop, the extension columns; the amendment in docs/03 — StockCountSchemaTest, 25 tests, raw 23514/23505 proofs with negative controls).
+- [x] CNT numbering sequential within the FY, restarting per FY, closed-FY refusal named AND counter-free (StockCountNumberServiceTest, 6 tests; the offset registry 9000000-9000009 drift-guarded).
+- [x] The four new tokens + the seeder correction: the five-role matrix per policy method (the three policies — StockCountPolicyMatrixTest, 22 tests), docs/05 amended.
+- [x] The registry: the full transition battery for the four governed types + the widened `missing_report` + the context-driven release (including the release's target validation — the named refusal); the allow-list unchanged (MovementRegistryTest, 21 tests — the whole-map drift guard; the guard test green with the same four entries).
+- [x] Audit categories proven; events declared (StockCountAuditMappingTest, 8 tests — the Phase-1-preset stock_count category; the nine primitive payloads).
+- [x] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed (2,001/12,105 — ONE uninterrupted run, 436.16s; route:list 128 unchanged).
 
 ---
 
