@@ -928,6 +928,45 @@ WF-13 (6.2) leaves a mismatch's residue on the salesperson account as honest led
 
 ---
 
+## ADR-030: The Supplier-Money Model — Accrual at Receiving, Settlement at Payment Confirm, Append-Only Reversal, Credit Notes as Negative Payments (WF-23)
+
+**Status:** Accepted
+**Date:** December 2026
+**Session:** Phase 6.6 (docs/23) — decided at the Phase 6 gate (docs/24 §4.7 crux D, §3.7 decisions 10-11); landed here with two corrections the implementation discovered in the plan, recorded below and in docs/23's 6.6 execution notes. Extends ADR-025/026's ledger discipline to the purchasing side.
+
+### Context
+
+Since Phase 2, `suppliers.outstanding_balance` has been read-only and never written, and the Phase 2 deactivation guard (`outstanding_balance != 0` refuses) has waited for a real balance. The gate decided the loop (decision 10): receiving ACCRUES what we owe, a confirmed payment SETTLES it with a main-branch cash row, reversals are append-only counter-rows, duplicates are flagged not blocked; a supplier-return settlement is a CREDIT NOTE implemented as a negative-amount payment with no cash row (decision 11 — no speculative `credit_notes` table). The Phase 5 hand-off (damaged goods taken back by the supplier) closes here.
+
+### Decision
+
+1. **The accrual lives inside the EXISTING receive-confirm transaction** (`ReceivingService::receiveGoods`): Σ received_qty × unit_cost of the lines the receipt books is added to `suppliers.outstanding_balance` under the SUPPLIER row lock, taken AFTER the garments and the receipt (the global ordering — the supplier row is the money row the payment writers lock too). Partial receives accumulate incrementally; a zero-cost line accrues nothing. NO cash row is written — goods in ≠ cash out; the cash row fires only at payment confirm. The receipt-level `purchase.receive` audit carries the accrual (cost, supplier, outstanding before/after).
+2. **`purchases.total_cost` is NOT touched by the accrual — the plan's premise was wrong.** `PurchasingService` has written `total_cost` at create/edit since Phase 2 as the ORDERED cost (Σ ordered × unit_cost), pinned by the Phase 2 tests (docs/24's fact base said "ZERO write-sites" — an erratum is recorded there). Adding received cost on top would have corrupted it. The ordered-cost semantics stand; the RECEIVED cost is DERIVED (`Purchase::accruedCost()` — Σ received × unit_cost over the items, never stored twice, never serialized: sensitive like `total_cost`). `purchases.total_amount` stays unwritten (no workflow distinguishes it yet).
+3. **Confirm settles what we owe by |amount| and, for a POSITIVE payment, writes ONE `supplier_payment` DEBIT on the MAIN branch cash account** (the admin pays from Main Branch — the physical money leaves there) through the ONE ledger writer; not balance-gated (ADR-025); the outstanding has NO floor check — paying more than owed leaves a negative balance (the supplier owes us), caught by admin review rather than blocked. Lock order: the PAYMENT row first with the state re-verified under it (exactly one confirm), then the SUPPLIER row, then the account inside the writer.
+4. **A credit note (negative amount) is a payment document in the same SPAY series**: it may link the `damage_report` it settles (a nullable FK — docs/03-compatible extension, migration 000099); confirm subtracts |amount| from what we owe — the SAME direction as a payment, because a supplier return settles what we owe too — and writes NO cash row. When the credit exceeds the balance the balance goes negative (decision 10b, deliberately). **The plan's "outstanding −= amount → increases" was a sign slip** against decisions 10b/11: corrected; direction-exact by test.
+5. **A reversal is the append-only counter-row (WF-23 step 9).** For a payment: an opposite `supplier_payment` ledger row (a credit of the same magnitude) referencing the original, the outstanding restored (+|amount| — the opposite of the confirm's settlement, for both kinds), the original row's status → `reversed` with `reversal_reason` (its amount, method, date, reference and links never touched). For a credit note: no cash leg to reverse — the outstanding reduction is simply undone. A reversed payment is terminal; a draft cannot be reversed; a reason is mandatory. `SupplierPaymentReversed::counterRowId` became nullable for the credit-note case.
+6. **Duplicate detection FLAGS, never blocks (WF-23 step 8):** at record time a CONFIRMED payment with the same (supplier, amount, payment_date) sets the new row's `needs_review` flag and is returned alongside — two legitimate same-day installments must work; a mere draft is not a settled money movement and does not flag.
+7. **Record is create-inert and validated:** the rail is validated against the POS `payment_methods` catalog (name, active flag, `requires_reference`), the amount is non-zero (the DB CHECK's mirror; the sign decides the kind), the payment date is a real, non-future day whose fiscal year must exist and be open (SPAY numbering is FY-scoped by `payment_date`, closed FY refused before any write), a linked purchase must belong to the supplier, the damage-report linkage is the credit note's only. Drafts move no money and do not change the outstanding.
+8. **Structural facts:** the three extension columns (`needs_review`, `reversal_reason`, `damage_report_id`) are the documented docs/03-compatible additions (the `refund_reference` precedent); the service exposes exactly record / confirm / reverse (no edit or delete path); the flow writes ONLY `supplier_payment` ledger rows (the type-set guard); every action audits INSIDE its transaction (`supplier.payment.record/confirm/reverse`, category `purchasing`) and dispatches its event AFTER the commit.
+
+### Rejected alternatives
+
+- **`purchases.total_cost += received cost` (the plan's literal):** double-counts against the Phase 2 ordered-cost semantics the tests pin; the received cost is derived instead.
+- **A stored received-cost column:** speculative schema for a value two item-columns already determine.
+- **Payment-only decrements from a never-accrued zero (the Phase 2 status quo continued):** negative balances on every payment — the money picture falsified (the gate's rejection).
+- **A hard duplicate block:** legitimate same-day installments exist; the flag + the admin's confirm is the honest control.
+- **A `credit_notes` table:** speculative schema; the negative payment IS the instrument (decision 11).
+- **`outstanding −= amount` for credit notes (the plan's sign):** increases what we owe when the supplier takes goods back — the opposite of the business fact.
+
+### Consequences
+
+- The Phase 2 deactivation guard is finally meaningful: a supplier with an accrued balance cannot be deactivated until a payment (or a reversal/credit sequence) settles it to zero — tested.
+- `SupplierService::getOutstandingBalance()` keeps its signature and starts showing the truth; the 6.8 payment screen can show the live balance and the flagged duplicates.
+- Two writers share the supplier row (receive accrual, payment confirm/reverse) — every future writer on `outstanding_balance` must take the supplier lock after its document rows and go through the documented flows; the two-connection races pin the serialization.
+- The Phase 2 receiving suite is green UNCHANGED — the accrual added a lock and an increment inside the existing transaction without touching any Phase 2 assertion.
+
+---
+
 ## Summary of ADRs
 
 
@@ -962,6 +1001,7 @@ WF-13 (6.2) leaves a mismatch's residue on the salesperson account as honest led
 | ADR-027 | Sale Collection — the SaleCompleted Listener, the Salesperson-Account Credit, and the Post-Commit Money Rule (Phase 6) | Accepted |
 | ADR-028 | Expected Closing Cash from the Ledger — the WF-14 Formula Mapping, the Day Window in Application Time, and the Double-Submit Backstop | Accepted |
 | ADR-029 | Cash Discrepancy Resolution — Documentation-First, the Adjustment as an Explicit Admin Action, and the No-Automatic-Deduction Red Line (WF-15) | Accepted |
+| ADR-030 | The Supplier-Money Model — Accrual at Receiving, Settlement at Payment Confirm, Append-Only Reversal, Credit Notes as Negative Payments (WF-23) | Accepted |
 
 ---
 

@@ -110,7 +110,13 @@ class SupplierService
     }
 
     /**
-     * Get a supplier's outstanding balance (read-only in Phase 2).
+     * Get a supplier's outstanding balance — the money we owe the supplier.
+     *
+     * Read-only in Phase 2 (the column was never written). From Session 6.6
+     * (docs/23 §3.7 decision 10, ADR-030) the number is REAL: ReceivingService
+     * accrues it at receive-confirm and SupplierPaymentService settles it at
+     * payment confirm / restores it at reversal — both under the supplier row
+     * lock. This read keeps its signature; it just starts showing the truth.
      */
     public function getOutstandingBalance(Supplier $supplier): float
     {

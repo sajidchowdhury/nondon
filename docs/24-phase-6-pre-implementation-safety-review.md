@@ -130,7 +130,7 @@ cash_transactions_amount_check CHECK (amount <> 0)
 ```
 suppliers.outstanding_balance: exactly ONE write-site — SupplierService.php:45 ('outstanding_balance' => 0, the creation default).
   ZERO update/increment/decrement sites anywhere in app/. The deactivation guard (Supplier.php:185, != 0 refuses) has guarded a constant 0 since Phase 2.
-purchases.total_cost:   ZERO write-sites anywhere in app/ (model casts/fillable only).
+purchases.total_cost:   ZERO write-sites anywhere in app/ (model casts/fillable only). **ERRATUM (Session 6.6, 2026-12-26):** this fact was WRONG — `PurchasingService::createPurchase()` / `updatePurchase()` write `total_cost` at create/edit as the ORDERED cost (Σ ordered × unit_cost), pinned by `PurchaseFoundationTest` (5,000 / 6,000). The scan matched attribute assignments only, missing the `create([...])` array. Consequence recorded in docs/23 §6.6 execution note 1 + ADR-030: the accrual does NOT touch `total_cost`; the received cost is derived (`Purchase::accruedCost()`).
 purchases.total_amount: ZERO write-sites on Purchasing (all matches are READS of sale_invoices/online_orders — different tables).
 ```
 

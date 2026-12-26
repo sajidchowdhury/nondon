@@ -299,6 +299,21 @@ class Purchase extends Model
     }
 
     /**
+     * The RECEIVED cost of this purchase — Σ received_quantity × unit_cost
+     * over its items (Session 6.6, docs/23 §3.7 decision 10 as corrected:
+     * `total_cost` is the ORDERED cost PurchasingService writes at
+     * create/edit; the money the supplier is actually owed for this purchase
+     * accrues at receiving — ReceivingService adds Σ received × unit_cost to
+     * `suppliers.outstanding_balance` — and is DERIVED here, never stored
+     * twice). SENSITIVE like total_cost: a plain method, never appended to
+     * serialization.
+     */
+    public function accruedCost(): float
+    {
+        return round((float) $this->items->sum(fn ($item) => (float) $item->received_quantity * (float) $item->unit_cost), 2);
+    }
+
+    /**
      * Get the total ordered quantity across all items.
      */
     public function getTotalOrderedQuantityAttribute(): int

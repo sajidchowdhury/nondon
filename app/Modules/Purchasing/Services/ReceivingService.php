@@ -13,6 +13,7 @@ use App\Modules\Organization\Models\FiscalYear;
 use App\Modules\Purchasing\Events\PurchaseReceived;
 use App\Modules\Purchasing\Models\GoodsReceipt;
 use App\Modules\Purchasing\Models\Purchase;
+use App\Modules\Purchasing\Models\Supplier;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -120,6 +121,7 @@ class ReceivingService
 
             $totalReceived = 0;
             $createdGarmentIds = [];
+            $accruedCost = 0.0;
 
             foreach ($receivedQuantities as $itemId => $qty) {
                 if ($qty <= 0) {
@@ -128,6 +130,7 @@ class ReceivingService
 
                 $item = $items[$itemId];
                 $totalReceived += $qty;
+                $accruedCost += $qty * (float) $item->unit_cost;
 
                 // Create garments for each received unit
                 for ($i = 0; $i < $qty; $i++) {
@@ -196,6 +199,31 @@ class ReceivingService
                 'goods_receipt_id' => $receipt->id,
             ]);
 
+            // Session 6.6 — THE SUPPLIER-MONEY ACCRUAL (docs/23 §3.7 decision
+            // 10, ADR-030): the received goods are OWED to the supplier from
+            // the moment they are received — Σ received_qty × unit_cost of
+            // the lines THIS receipt books (incremental: partial receives
+            // accumulate), under the SUPPLIER row lock taken AFTER the
+            // garments and the receipt (the global ordering — the supplier
+            // row is the money row the payment confirm/reverse writers lock
+            // too; no garment or advisory ordering changes). `purchases.
+            // total_cost` is NOT touched: it is the ORDERED cost
+            // (PurchasingService writes Σ ordered × unit_cost — the Phase 2
+            // tests pin it); the received cost is DERIVED
+            // (Purchase::accruedCost()). NO cash row: goods in ≠ cash out —
+            // the cash row fires only at payment confirm (WF-23 step 7).
+            $accruedCost = round($accruedCost, 2);
+
+            $supplier = Supplier::query()->whereKey($purchase->supplier_id)->lockForUpdate()->firstOrFail();
+            $outstandingBefore = round((float) $supplier->outstanding_balance, 2);
+
+            if ($accruedCost !== 0.0) {
+                $supplier->increment('outstanding_balance', $accruedCost);
+                $supplier->refresh();
+            }
+
+            $outstandingAfter = round((float) $supplier->outstanding_balance, 2);
+
             // Update purchase status
             // Reload the items relationship on the existing instance so
             // isFullyReceived() sees the incremented received_quantity values.
@@ -218,6 +246,11 @@ class ReceivingService
                     'receipt_number' => $receiptNumber,
                     'purchase_id' => $purchase->id,
                     'purchase_number' => $purchase->purchase_number,
+                    // Session 6.6 — the supplier-money accrual this receipt booked.
+                    'accrued_cost' => $accruedCost,
+                    'supplier_id' => (int) $purchase->supplier_id,
+                    'supplier_outstanding_before' => $outstandingBefore,
+                    'supplier_outstanding_after' => $outstandingAfter,
                 ],
                 'reason' => __('Goods receipt :number created for purchase :purchase', [
                     'number' => $receiptNumber,
