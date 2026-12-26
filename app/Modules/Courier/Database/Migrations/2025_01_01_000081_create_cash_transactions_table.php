@@ -15,10 +15,10 @@ use Illuminate\Support\Facades\Schema;
  * is asserted by test: after settlement flows, NO transaction row of any
  * other type exists (CourierSettlementTest — the cash hand-off guard).
  *
- * The transaction_type CHECK carries the full docs/03 §3.13 enum (the
+ * The transaction_type CHECK carries the full docs/03 §3.10 enum (the
  * documented type vocabulary — known design, not speculative columns) so
  * Phase 6 never alters a CHECK to add its types; Phase 4's writers simply
- * never produce them. Columns are exactly docs/03 §3.13 — WF-16 needs
+ * never produce them. Columns are exactly docs/03 §3.10 — WF-16 needs
  * every one of them (amount signed: positive credit, negative debit;
  * balance_after the account mirror; reference_* the polymorphic link to
  * the settlement; performed_by explicit actor attribution).
@@ -48,7 +48,7 @@ return new class extends Migration
             $table->foreign('cash_account_id')->references('id')->on('cash_accounts')->restrictOnDelete();
             $table->foreign('performed_by')->references('id')->on('users')->restrictOnDelete();
 
-            // docs/03 §3.13 idx_cash_tx_account — the account ledger view
+            // docs/03 §3.10 idx_cash_tx_account — the account ledger view
             // (most recent first).
             $table->index(['cash_account_id', 'performed_at'], 'idx_cash_tx_account');
         });

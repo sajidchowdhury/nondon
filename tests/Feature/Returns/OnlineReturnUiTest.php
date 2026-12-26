@@ -59,7 +59,7 @@
 */
 
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Courier\Models\CashTransaction;
+use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\InventoryMovement;

@@ -3,8 +3,8 @@
 namespace App\Modules\Returns\Http\Livewire;
 
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Courier\Models\CashAccount;
-use App\Modules\Courier\Models\CashTransaction;
+use App\Modules\Cash\Models\CashAccount;
+use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\DamagedStock\Models\DamageReport;
 use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Returns\Models\SalesReturn;

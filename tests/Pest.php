@@ -1,7 +1,7 @@
 <?php
 
+use App\Modules\Cash\Models\CashAccount;
 use App\Modules\Catalog\Models\Product;
-use App\Modules\Courier\Models\CashAccount;
 use App\Modules\Courier\Services\CourierSettlementService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;

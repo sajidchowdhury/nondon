@@ -43,7 +43,7 @@
 */
 
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Courier\Models\CashTransaction;
+use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\DamagedStock\Models\DamageReport;
 use App\Modules\DamagedStock\Services\DamageService;
 use App\Modules\Inventory\Models\Garment;

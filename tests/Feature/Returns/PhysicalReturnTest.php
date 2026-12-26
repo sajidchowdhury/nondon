@@ -51,9 +51,9 @@
 */
 
 use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Cash\Models\CashAccount;
+use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\Catalog\Models\Product;
-use App\Modules\Courier\Models\CashAccount;
-use App\Modules\Courier\Models\CashTransaction;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\DamagedStock\Events\DamageReported;
 use App\Modules\DamagedStock\Models\DamageReport;

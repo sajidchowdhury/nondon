@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Schema;
  * migration with its own session's tests — never added speculatively here):
  *   - user_id + the UNIQUE(account_type, user_id) constraint — salesperson
  *     accounts do not exist until Phase 6's handover workflow needs them.
- *   - everything else in docs/03 §3.13's cash surface (cash_handovers,
+ *   - everything else in docs/03 §3.10's cash surface (cash_handovers,
  *     cash_closings, cash_discrepancies).
  *
  * current_balance is the fast-read mirror of the cash_transactions ledger
@@ -37,7 +37,7 @@ return new class extends Migration
         Schema::create('cash_accounts', function (Blueprint $table) {
             $table->id();
             // 'online_channel' now; 'salesperson' / 'branch' are Phase 6
-            // account types (docs/03 §3.13) — added to the CHECK when the
+            // account types (docs/03 §3.10) — added to the CHECK when the
             // first Phase 6 account kind lands (never before).
             $table->string('account_type', 20);
 
@@ -49,7 +49,7 @@ return new class extends Migration
 
             $table->foreign('branch_id')->references('id')->on('branches')->nullOnDelete();
 
-            // docs/03 §3.13 UNIQUE(account_type, branch_id): one account per
+            // docs/03 §3.10 UNIQUE(account_type, branch_id): one account per
             // (type, branch) — duplicate online-channel accounts are
             // structurally impossible.
             $table->unique(['account_type', 'branch_id'], 'cash_accounts_type_branch_unique');

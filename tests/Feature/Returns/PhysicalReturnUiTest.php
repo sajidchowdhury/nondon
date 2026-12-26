@@ -49,7 +49,7 @@
 */
 
 use App\Modules\Audit\Models\AuditLog;
-use App\Modules\Courier\Models\CashTransaction;
+use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Services\CustomerService;
 use App\Modules\DamagedStock\Models\DamageReport;

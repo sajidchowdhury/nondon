@@ -51,12 +51,12 @@
 */
 
 use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Cash\Models\CashAccount;
+use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductPrice;
 use App\Modules\Courier\Events\CourierSettlementReconciled;
 use App\Modules\Courier\Http\Livewire\Settlements\CourierSettlementList;
-use App\Modules\Courier\Models\CashAccount;
-use App\Modules\Courier\Models\CashTransaction;
 use App\Modules\Courier\Models\CourierSettlement;
 use App\Modules\Courier\Services\CourierSettlementService;
 use App\Modules\Identity\Models\User;

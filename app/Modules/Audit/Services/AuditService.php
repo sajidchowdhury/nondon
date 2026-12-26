@@ -208,7 +208,9 @@ class AuditService
             'fiscal.' => 'organization',
             'product.' => 'catalog',
             'price.' => 'catalog',
+            'payment_method.' => 'catalog', // Session 6.1 (docs/23 §3.5): payment methods are the POS payment catalog — configuration read by the POS surface, gated by system_settings.manage semantics (§3.7 decision 14); not a cash movement, not infrastructure.
             'purchase.' => 'purchasing',
+            'supplier.payment.' => 'purchasing', // Session 6.1 (docs/23 §3.4): MUST precede 'supplier.' — the insertion-order scan matches the FIRST matching prefix, and 'supplier.payment.*' actions need the purchasing category explicitly (the generic 'supplier.' prefix would otherwise also match, but the explicit entry keeps the Phase 6 verb list self-documenting).
             'supplier.' => 'purchasing',
             'garment.' => 'inventory',
             'inventory.' => 'inventory',
@@ -218,6 +220,7 @@ class AuditService
             'online.' => 'online',
             'courier.' => 'courier',
             'return.' => 'returns',
+            'handover.' => 'cash', // Session 6.1 (docs/23 §3.4): handover.initiate/complete/mismatch/mismatch.resolve — the WF-13/WF-15 verbs live in the cash category.
             'cash.' => 'cash',
             'expense.' => 'expenses',
             'stock_count' => 'stock_count',

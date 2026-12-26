@@ -1,0 +1,101 @@
+<?php
+
+namespace App\Modules\Purchasing\Models;
+
+use App\Modules\Identity\Models\User;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+/**
+ * SupplierPayment — the WF-23 payment document (docs/03 §3.15; data
+ * model created in Session 6.1, the flow lands in 6.6 — docs/23
+ * §Session 6.6). Lives in Purchasing: the token's own module — the
+ * supplier domain has lived here since Phase 2 (docs/23 §3.7 decision 2;
+ * there is no third module skeleton).
+ *
+ * Lifecycle (status CHECK enforced by the DB, migration 000098; docs/03
+ * DEFAULT 'draft'):
+ *
+ *   draft → confirmed  (the MONEY event — 6.6: outstanding_balance
+ *                       decrement + ONE `supplier_payment` debit on the
+ *                       MAIN branch cash account, docs/23 §3.7 decision 10)
+ *   confirmed → reversed (the append-only counter-row — a supplier_payment
+ *                         CREDIT referencing the reversed payment; the
+ *                         original row's status flips, NEVER deleted —
+ *                         WF-23 step 9)
+ *
+ * amount <> 0 is DB-ENFORCED (migration 000098): a NEGATIVE payment is
+ * the credit-note instrument (docs/23 §3.7 decision 11 — supplier-return
+ * settlement linked to a damage_report; confirm reduces outstanding by
+ * |amount| and writes NO cash row — no money physically moves); zero is
+ * structurally meaningless (the cash-ledger mirror rule).
+ *
+ * Duplicate detection (6.6) queries the PARTIAL index
+ * idx_supplier_payments_dup_check ((supplier_id, amount, payment_date)
+ * WHERE status='confirmed') and FLAGS same-day/same-amount payments for
+ * admin review — it never blocks (decision 10; legitimate same-day
+ * installments exist).
+ *
+ * Timestamps are APP-SIDE service stamps (docs/23 §3.7 decision 16);
+ * docs/03 §3.15 defines created_at only, so the model runs
+ * $timestamps = false.
+ */
+class SupplierPayment extends Model
+{
+    public const STATUS_DRAFT = 'draft';
+
+    public const STATUS_CONFIRMED = 'confirmed';
+
+    public const STATUS_REVERSED = 'reversed';
+
+    public $timestamps = false;
+
+    protected $fillable = [
+        'payment_number',
+        'supplier_id',
+        'purchase_id',
+        'amount',
+        'payment_method',
+        'reference_number',
+        'payment_date',
+        'recorded_by',
+        'confirmed_by',
+        'confirmed_at',
+        'status',
+        'notes',
+        'created_at',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'amount' => 'decimal:2',
+            'payment_date' => 'date',
+            'confirmed_at' => 'datetime',
+            'created_at' => 'datetime',
+        ];
+    }
+
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class);
+    }
+
+    /** The optional purchase link (a payment may settle across purchases). */
+    public function purchase(): BelongsTo
+    {
+        return $this->belongsTo(Purchase::class);
+    }
+
+    /** The admin who recorded the draft (WF-23 step 1). */
+    public function recorder(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'recorded_by');
+    }
+
+    /** The admin who confirmed — the money event's actor (WF-23 step 3). */
+    public function confirmer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'confirmed_by');
+    }
+}

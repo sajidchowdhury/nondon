@@ -3,6 +3,7 @@
 namespace App\Modules\Courier\Models;
 
 use App\Modules\Audit\Traits\Auditable;
+use App\Modules\Cash\Models\CashAccount; // Session 6.1 model move (Courier/Models → Cash/Models — the docblock's own instruction)
 use App\Modules\Identity\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;

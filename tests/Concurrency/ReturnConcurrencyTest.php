@@ -56,7 +56,7 @@
 | truncated in afterEach.
 */
 
-use App\Modules\Courier\Models\CashAccount;
+use App\Modules\Cash\Models\CashAccount;
 use App\Modules\DamagedStock\Models\DamageReport;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;

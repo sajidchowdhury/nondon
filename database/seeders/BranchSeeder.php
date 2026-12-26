@@ -2,7 +2,7 @@
 
 namespace Database\Seeders;
 
-use App\Modules\Courier\Models\CashAccount;
+use App\Modules\Cash\Models\CashAccount;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\StockLocation;
 use Illuminate\Database\Seeder;

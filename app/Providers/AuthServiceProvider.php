@@ -2,6 +2,12 @@
 
 namespace App\Providers;
 
+use App\Modules\Cash\Models\CashAccount;
+use App\Modules\Cash\Models\CashClosing;
+use App\Modules\Cash\Models\CashHandover;
+use App\Modules\Cash\Policies\CashAccountPolicy;
+use App\Modules\Cash\Policies\CashClosingPolicy;
+use App\Modules\Cash\Policies\CashHandoverPolicy;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductPrice;
 use App\Modules\Catalog\Models\ProductSize;
@@ -14,6 +20,8 @@ use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Policies\CustomerPolicy;
 use App\Modules\DamagedStock\Models\DamageReport;
 use App\Modules\DamagedStock\Policies\DamageReportPolicy;
+use App\Modules\Expenses\Models\Expense;
+use App\Modules\Expenses\Policies\ExpensePolicy;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Policies\UserPolicy;
 use App\Modules\Inventory\Models\Garment;
@@ -28,7 +36,9 @@ use App\Modules\Organization\Policies\FiscalYearPolicy;
 use App\Modules\Organization\Policies\StockLocationPolicy;
 use App\Modules\Purchasing\Models\Purchase;
 use App\Modules\Purchasing\Models\Supplier;
+use App\Modules\Purchasing\Models\SupplierPayment;
 use App\Modules\Purchasing\Policies\PurchasePolicy;
+use App\Modules\Purchasing\Policies\SupplierPaymentPolicy;
 use App\Modules\Purchasing\Policies\SupplierPolicy;
 use App\Modules\Returns\Models\SalesReturn;
 use App\Modules\Returns\Policies\ReturnPolicy;
@@ -64,6 +74,11 @@ class AuthServiceProvider extends ServiceProvider
         CourierSettlement::class => CourierSettlementPolicy::class,
         SalesReturn::class => ReturnPolicy::class,
         DamageReport::class => DamageReportPolicy::class,
+        CashAccount::class => CashAccountPolicy::class,       // Session 6.1 — the cash policy surface (docs/23 §3.5)
+        CashHandover::class => CashHandoverPolicy::class,     // Session 6.1
+        CashClosing::class => CashClosingPolicy::class,       // Session 6.1
+        Expense::class => ExpensePolicy::class,               // Session 6.1
+        SupplierPayment::class => SupplierPaymentPolicy::class, // Session 6.1 (Purchasing — decision 2)
     ];
 
     /**

@@ -3,8 +3,8 @@
 namespace App\Modules\Returns\Services;
 
 use App\Modules\Audit\Events\AuditableEvent;
-use App\Modules\Courier\Models\CashAccount;
-use App\Modules\Courier\Models\CashTransaction;
+use App\Modules\Cash\Models\CashAccount;
+use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Services\CustomerService;
 use App\Modules\DamagedStock\Events\DamageReported;

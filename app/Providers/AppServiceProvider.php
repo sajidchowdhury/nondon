@@ -3,10 +3,12 @@
 namespace App\Providers;
 
 use App\Modules\Audit\AuditServiceProvider;
+use App\Modules\Cash\CashServiceProvider;
 use App\Modules\Catalog\CatalogServiceProvider;
 use App\Modules\Courier\CourierServiceProvider;
 use App\Modules\Customers\CustomersServiceProvider;
 use App\Modules\DamagedStock\DamagedStockServiceProvider;
+use App\Modules\Expenses\ExpensesServiceProvider;
 use App\Modules\Identity\IdentityServiceProvider;
 use App\Modules\Inventory\InventoryServiceProvider;
 use App\Modules\Online\OnlineServiceProvider;
@@ -66,9 +68,13 @@ class AppServiceProvider extends ServiceProvider
             ReturnsServiceProvider::class,        // Session 5.1 — the Phase 5 module slot (anchor 11)
             DamagedStockServiceProvider::class,   // Session 5.1 — the Phase 5 module slot (anchor 11)
             // \App\Modules\StockCount\StockCountServiceProvider::class,
-            // \App\Modules\Cash\CashServiceProvider::class,
-            // \App\Modules\Expenses\ExpensesServiceProvider::class,
+            CashServiceProvider::class,      // Session 6.1 — the Phase 6 module slot (anchor 15) is LIVE
+            ExpensesServiceProvider::class,  // Session 6.1 — the Phase 6 module slot (anchor 15) is LIVE
             // \App\Modules\SupplierPayments\SupplierPaymentsServiceProvider::class,
+            //   ^ stays PARKED by decision: supplier payments live in the
+            //    Purchasing module (the token's own module — docs/23 §3.7
+            //    decision 2); the WF-23 service + screens join Purchasing
+            //    in 6.6/6.8, not a third module skeleton.
             // \App\Modules\Reporting\ReportingServiceProvider::class,
             // \App\Modules\Audit\AuditServiceProvider::class,
             // \App\Modules\Notifications\NotificationsServiceProvider::class,

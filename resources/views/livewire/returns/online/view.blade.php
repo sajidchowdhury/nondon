@@ -306,7 +306,7 @@
                     <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60" wire:key="cash-{{ $row->id }}">
                         <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $row->transaction_type }}</x-ui.table.td>
                         <x-ui.table.td class="text-gray-900! dark:text-white!">
-                            {{ $row->account?->account_type === \App\Modules\Courier\Models\CashAccount::TYPE_ONLINE_CHANNEL ? __('Online channel') : __('Branch #'.$row->account?->branch_id) }}
+                            {{ $row->account?->account_type === \App\Modules\Cash\Models\CashAccount::TYPE_ONLINE_CHANNEL ? __('Online channel') : __('Branch #'.$row->account?->branch_id) }}
                         </x-ui.table.td>
                         <x-ui.table.td numeric class="{{ (float) $row->amount < 0 ? 'text-red-600! dark:text-red-400!' : 'text-brand-700! dark:text-brand-400!' }}">{{ number_format((float) $row->amount, 2) }}</x-ui.table.td>
                         <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float) $row->balance_after, 2) }}</x-ui.table.td>

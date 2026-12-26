@@ -16,7 +16,7 @@
 | Session | Status | Commit |
 |---|---|---|
 | 6.0 Phase 6 Pre-Implementation Safety Review (GATE) | COMPLETE | e33104f (docs/24 — gate PASS 2026-12-26) |
-| 6.1 Cash & Expenses Module Skeletons — Cash Data Model, Ledger Writer & Policy Surface | PENDING | — |
+| 6.1 Cash & Expenses Module Skeletons — Cash Data Model, Ledger Writer & Policy Surface | COMPLETE | (hash recorded post-push) |
 | 6.2 Cash Handover Core — Initiate, Receive, Match/Mismatch, Money Movement (WF-13) | PENDING | — |
 | 6.3 Sale-Collection Writer + Daily Cash Closing Core (WF-14) | PENDING | — |
 | 6.4 Cash Discrepancy Resolution Core — Closings and Handover Mismatches (WF-15) | PENDING | — |
@@ -275,6 +275,14 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 - [ ] Full suite green on fresh PostgreSQL (1,621/7,649 baseline or better) + Pint clean — evidence quoted in docs/24.
 - [ ] No feature code, no schema change, no route change in this session's diff (docs-only: docs/24 new; docs/11 gate annotation; this tracker).
 - [ ] Committed AND pushed (`docs(phase-6): pre-implementation safety review — anchors evidenced, design cruxes decided`).
+
+**Session 6.1 execution notes — plan-vs-reality, recorded in the session commit (rule 2, never silent):**
+
+1. **The 6.1 ADR amends ADR-025 instead of opening a new number.** docs/23 pre-assigns ADR-027..030 to sessions 6.3/6.3/6.4/6.6 with content-specific pins (§6.3/§6.4/§6.6), and the phase adds "new ADR-027..030" (§5's reference table) — four numbers for five ADR-required decisions. The one-writer decision lands FIRST and completes ADR-025's own "Phase 6 Hand-off" subject, so it is recorded as ADR-025's Session 6.1 completion section; the later pins stay untouched.
+2. **`post()`'s reference parameter is nullable** — the plan's signature line said `int $referenceId`, but the `opening_balance` row kind is reference-less by definition (the docs/03 §3.10 schema has nullable reference columns); every flow-scoped type passes its document. The relaxation is the minimal one that keeps the service total.
+3. **The four document models (`CashHandover`, `CashClosing`, `Expense`, `SupplierPayment`) landed IN 6.1**, with their same-commit migrations — the data-model session's surface (the 5.1 precedent); the events are declared with PRIMITIVE payloads (ids/amounts — the `CourierSettlementReconciled` convention) so listeners never trigger lazy loads, and the policy matrix is asserted at the POLICY level (Session 6.1 adds no routes — the 200/403 route matrices arrive with the flow/UI sessions, rule 8).
+4. **The 23505 retry is classified by SQLSTATE only.** The race harness caught the plan-implied message-substring heuristic misreading the 55P03 lock_timeout (whose text contains the unique-index name "…_unique") as a benign duplicate — the service re-fetched inside its own aborted transaction (25P02). The regression-proof race is `CashLedgerConcurrencyTest` race B; the fix (SQLSTATE-only) is in the same commit (rule 6).
+5. **No config keys added** (deliverable 5: "only if needed" — nothing needed; the scheduled cash-report email is Phase 9).
 
 **Gate decisions carried into implementation:** (1) Sale collection → salesperson account (ADR in 6.3). (2) Expected cash from the ledger (ADR in 6.3). (3) Mismatch = counted moves + adjustment-as-admin-action (ADR in 6.2/6.4). (4) Supplier accrual at receiving + payment decrement + reversal counter-row + credit notes (ADR in 6.6). (5) One ledger writer + model move (ADR in 6.1). (6) `bank_deposit` re-deferred with semantics (docblock + roadmap update in 6.1).
 

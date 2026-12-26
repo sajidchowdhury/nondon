@@ -44,7 +44,7 @@
 | already define their prefixed names.
 */
 
-use App\Modules\Courier\Models\CashAccount;
+use App\Modules\Cash\Models\CashAccount;
 use App\Modules\DamagedStock\Services\DamageService;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\GarmentCurrentStock;

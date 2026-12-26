@@ -3,8 +3,8 @@
 namespace App\Modules\Returns\Services;
 
 use App\Modules\Audit\Events\AuditableEvent;
-use App\Modules\Courier\Models\CashAccount;
-use App\Modules\Courier\Models\CashTransaction;
+use App\Modules\Cash\Models\CashAccount;
+use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\DamagedStock\Events\DamageReported;
 use App\Modules\DamagedStock\Models\DamageReport;
 use App\Modules\DamagedStock\Services\DamageReportNumberService;
@@ -1273,10 +1273,13 @@ class OnlineReturnService
      *   2. the online-channel account: `advance_receipt` CREDIT (the
      *      reimbursement the branch sends back — the online channel made
      *      whole).
-     * `bank_deposit` is deliberately NOT used — its physical-wire
-     * semantics belong to Phase 6's inter-branch settlement instruments
-     * (@deferred(Phase 6)); the ledger records the CUSTODY facts of the
-     * two accounts. All involved account rows are locked TOGETHER in
+     * `bank_deposit` is deliberately NOT used — the Phase 6 gate RE-
+     * DEFERRED its physical-wire semantics to the Phase 9/10 planning
+     * surface with the semantics RECORDED (docs/24 §4.6 crux F: no Phase
+     * 6 workflow moves money between branch accounts; the instant
+     * electronic settlement IS the wire — ADR-026's two-legged custody
+     * entry is complete as-is); the ledger records the CUSTODY facts of
+     * the two accounts. All involved account rows are locked TOGETHER in
      * ascending account-id order (decision 4), after the document rows.
      * The hand-off guard test asserts the exact type set (ADR-026).
      *

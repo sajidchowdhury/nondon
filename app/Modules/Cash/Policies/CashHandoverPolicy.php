@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Modules\Cash\Policies;
+
+use App\Modules\Cash\Models\CashHandover;
+use App\Modules\Identity\Models\User;
+use Illuminate\Auth\Access\HandlesAuthorization;
+use Illuminate\Auth\Access\Response;
+
+/**
+ * CashHandover authorization policy (docs/23 §3.5 permission matrix,
+ * rows "Initiate cash handover" + "Receive/confirm handover") —
+ * Session 6.1.
+ *
+ * Pre-declared tokens (RolePermissionSeeder since Phase 1, docs/23 §3.6):
+ *
+ *  - cash.handover.initiate — main_branch_admin, branch_supervisor,
+ *    salesperson (the online channel does not run physical handovers:
+ *    online_team/online_supervisor hold NO initiate token).
+ *
+ *  - cash.handover.receive — main_branch_admin, branch_supervisor,
+ *    online_supervisor (branch-equivalent per the seeder). The matrix's
+ *    dual-confirmation rule (the receiver cannot be the initiator) is a
+ *    SERVICE state rule (6.2) verified under the row lock — the policy
+ *    owns the token only.
+ *
+ *  - cash.discrepancy.resolve — main_branch_admin ONLY (the WF-15
+ *    mismatch resolution arrives in 6.4; the method exists here so the
+ *    token wiring is testable from the moment the policy ships).
+ */
+class CashHandoverPolicy
+{
+    use HandlesAuthorization;
+
+    /** Initiate a handover (WF-13 step 1). Token: cash.handover.initiate. */
+    public function initiate(User $user): bool
+    {
+        return $user->can('cash.handover.initiate');
+    }
+
+    /** Receive + count a handover (WF-13 step 2). Token: cash.handover.receive. */
+    public function receive(User $user): bool
+    {
+        return $user->can('cash.handover.receive');
+    }
+
+    /**
+     * Resolve a handover mismatch (WF-15, 6.4). Token:
+     * cash.discrepancy.resolve — admin only.
+     */
+    public function resolveMismatch(User $user, ?CashHandover $handover = null): Response
+    {
+        if ($user->can('cash.discrepancy.resolve')) {
+            return Response::allow();
+        }
+
+        return Response::deny(__('Only the Main Branch Admin can resolve cash discrepancies.'));
+    }
+}
