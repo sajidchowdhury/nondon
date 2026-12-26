@@ -24,7 +24,7 @@
 | 5.6 Online Returns Core — Two Refund Paths, Garment Routing Back, Payment-Status Exits (WF-11) | COMPLETE | 4fbf131 |
 | 5.7 Online Returns UI — Receive, Path Determination, Refund Processing | COMPLETE | 92fa8a7 |
 | 5.8 Damaged Stock UI — Report Flow, Inspection Board, Disposition Console | COMPLETE | 9854f4c |
-| 5.9 Phase 5 Integration & Hardening | PENDING | — |
+| 5.9 Phase 5 Integration & Hardening | COMPLETE | 6e80acc (Phase5IntegrationTest 35 tests + Phase5CrossModuleContentionTest; suite 1,585/7,138 → 1,621/7,649 on fresh PostgreSQL; Pint 378 files PASS; route:list boots) |
 
 ---
 
