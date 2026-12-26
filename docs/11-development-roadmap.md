@@ -435,6 +435,8 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 - Expense approval flow tested.
 - Supplier payment with duplicate detection tested.
 
+**Progress (docs/23 tracker is the authoritative status):** 6.0 GATE PASS (docs/24, 2026-12-26) — the planning doc docs/23 delivered in the same commit: 10 sessions (6.0-6.9, ~37-45 hours), 18 `@deferred(Phase 6)` anchors evidenced at HEAD `779b0cc` (zero semantic drift; one comment-citation drift — "docs/03 §3.13" → §3.10 — assigned to 6.1), baseline re-proven **1,621/7,649 exact match** on fresh PostgreSQL 17.6 (PHP 8.4.23) with 13 named suites individually green, Pint 378 PASS, route:list 110 routes; the money-chain fact base mechanically extracted (live-DB CHECKs: no `salesperson` account type, no `user_id` column, all 11 ledger types already legal; `suppliers.outstanding_balance`/`purchases.total_cost`/`total_amount` proven never-written by full-scan); six design cruxes DECIDED in writing with rejected alternatives (sale-collection → salesperson account · expected-cash-from-ledger · mismatch/adjustment red line · the supplier-money loop incl. receiving-side accrual + credit notes · ONE CashLedgerService + the Courier→Cash model move · `bank_deposit` re-deferred with recorded semantics); ZERO new permission tokens (all seven pre-declared since Phase 1, bindings verified); ADR-027..030 assigned to their implementing sessions; index/performance/ADR-018 plans binding. Phase 6 implementation starts at Session 6.1.
+
 ---
 
 ### Phase 7: Stock Control (2-3 weeks)
