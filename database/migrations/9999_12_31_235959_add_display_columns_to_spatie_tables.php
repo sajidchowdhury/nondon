@@ -13,8 +13,10 @@ use Illuminate\Support\Facades\Schema;
  * permissions in the matrix), and description (for role/permission info).
  *
  * This migration uses a far-future timestamp (9999_12_31) to ensure it
- * runs AFTER the Spatie permission tables migration, which is published
- * at runtime with the current date as its timestamp.
+ * runs AFTER 2026_12_26_000001_create_spatie_permission_tables.php, which
+ * creates the five Spatie tables with the custom columns already baked in.
+ * This migration still matters for databases where an older runtime-published
+ * stub created the tables WITHOUT the custom columns: it patches them in.
  *
  * The ALTER TABLE statements use IF NOT EXISTS so this migration is
  * safe to rerun.

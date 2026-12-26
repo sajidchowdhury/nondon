@@ -25,7 +25,7 @@ echo "      Done."
 echo "[0b/8] Ensuring test database (nondon_test) exists..."
 php -r "
 \$pdo = new PDO('pgsql:host=db;port=5432;dbname=nondon', 'nondon_app', 'secret');
-\$result = \$pdo->query(\"SELECT 1 FROM pg_database WHERE datname = 'nondon_test'\");
+\$result = \$pdo->query("SELECT 1 FROM pg_database WHERE datname = 'nondon_test'");
 if (\$result->fetchColumn() === false) {
     \$pdo->exec('CREATE DATABASE nondon_test');
     \$pdo->exec('GRANT ALL PRIVILEGES ON DATABASE nondon_test TO nondon_app');
@@ -75,17 +75,24 @@ else
     echo "      Skipped: APP_KEY already set."
 fi
 
-# Step 4: Publish Spatie permission migrations ONLY when none exist yet.
-# Publishing with --force stamps a NEW timestamped copy of the stub into
-# database/migrations on every run; on a database that already ran the previous
-# copy, the next migrate then fails with "Duplicate table: permissions".
-# The repo already ships a real permission migration, so this is usually a skip.
-echo "[4/8] Publishing Spatie permission migrations..."
-if compgen -G "database/migrations/*create_permission_tables*" > /dev/null; then
-    echo "      Skipped: permission migration already present in database/migrations."
+# Step 4: Verify the Spatie permission tables migration is present.
+# The CREATE migration for the five Spatie tables is COMMITTED in the
+# repository (2026_12_26_000001_create_spatie_permission_tables.php) — it is
+# never published at runtime. A previous version of this script ran
+# `vendor:publish --tag="permission-migrations"` on every run, stamping a
+# freshly dated stub into database/migrations. That runtime copy was never
+# committed, so fresh clones/rebuilt containers had NO create migration at
+# all: the tables were never created, seeding failed with SQLSTATE[42P01]
+# ("relation permissions does not exist") and the admin account was never
+# initialized. Publishing at runtime is intentionally gone.
+echo "[4/8] Verifying Spatie permission tables migration..."
+if compgen -G "database/migrations/*create_spatie_permission_tables*" > /dev/null || \
+   compgen -G "database/migrations/*create_permission_tables*" > /dev/null; then
+    echo "      OK: committed permission tables migration found."
 else
-    php artisan vendor:publish --tag="permission-migrations" 2>/dev/null || true
-    echo "      Published (no copy existed yet)."
+    echo "      WARNING: no create-permission-tables migration in database/migrations."
+    echo "      The repository checkout looks incomplete — do NOT publish at runtime."
+    echo "      Re-checkout the repository (git status / git checkout main) and retry."
 fi
 
 # Step 5: Run database migrations
@@ -93,9 +100,11 @@ echo "[5/8] Running database migrations..."
 php artisan migrate --force
 echo "      Done."
 
-# Note: The 9999_12_31_235959 migration adds display_name, module, description
-# columns to the Spatie tables. It runs automatically as part of migrate.
-# No manual ALTER TABLE needed.
+# Note: 2026_12_26_000001_create_spatie_permission_tables.php creates the five
+# Spatie tables (with the application's custom columns baked in) and
+# 9999_12_31_235959_add_display_columns_to_spatie_tables.php patches columns on
+# tables created earlier by an older runtime stub. Both run automatically as
+# part of migrate. No manual ALTER TABLE needed.
 
 # Step 6: Run database seeders (idempotent — uses firstOrCreate)
 echo "[6/8] Running database seeders..."
