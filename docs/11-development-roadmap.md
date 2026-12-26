@@ -498,7 +498,9 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 - Freeze enforcement tested (POS sale blocked during freeze).
 - Discrepancy approval tested.
 - Missing garment recovery tested.
-- Alert pattern detection tested.
+- Alert pattern detection tested — **RE-SCOPED by the 7.0 gate (docs/26 §5.4): the alert RULES are Phase 9's notification surface; Phase 7's share is the per-discrepancy FACTS the count/adjustment documents carry (the `discrepancy_type` + reason on every line) — proven in 7.9.**
+
+**Progress (docs/25 tracker is the authoritative status):** **7.0 GATE PASS (docs/26, 2026-12-27)** — the planning doc `docs/25` delivered in the same commit (10 sessions 7.0-7.9, ~37-45 hours; 18 design decisions incl. the eight cruxes; the 16-anchor inventory), the gate re-proven at HEAD `657eb25`: baseline **1,923/10,919 exact match** on fresh PostgreSQL 17.6 (PHP 8.4.23), Pint 472 PASS, route:list 128; the stock-chain fact base mechanically extracted (the live schema carries NO movement-type CHECK and NO garment-status CHECK — the vocabulary is app-enforced; the three stock-control tables do not exist yet; the governed-type map has 14 entries with the four Phase 7 types absent; `transfer_discrepancies` carries the resolution columns since Phase 3; the online supervisor LACKS the `stock_count.initiate/freeze` grants docs/05 §4 promises — the 7.1 correction); eighteen decisions DECIDED with rejected alternatives (the STATUS-based freeze with a context-driven release · the freezable/expected sets · missing-at-submit · admin-only adjustments · proposed-then-decided adjustments (the docs/03 §3.12 amendment) · history-preserving recovery/misplaced · documentation-first discrepancy resolution · CNT numbering at offset 9000009 · FOUR new tokens + the grant correction · the registry from-sets · the projection migration + the measured index decision · bulk clearance campaigns re-deferred · no new disposition). Phase 7 implementation starts at Session 7.1.
 
 ---
 
