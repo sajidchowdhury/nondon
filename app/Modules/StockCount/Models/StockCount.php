@@ -112,6 +112,17 @@ class StockCount extends Model
 
     protected $casts = [
         'scope_filter' => 'array',
+        // Session 7.2: the document's app-side stamps (decision 13) read
+        // back as Carbon — isFrozen()/freeze_started_at comparisons and
+        // the 7.3/7.4 state checks compare datetimes, never raw strings.
+        'freeze_started_at' => 'datetime',
+        'freeze_released_at' => 'datetime',
+        'started_at' => 'datetime',
+        'completed_at' => 'datetime',
+        'submitted_at' => 'datetime',
+        'approved_at' => 'datetime',
+        'rejected_at' => 'datetime',
+        'created_at' => 'datetime',
     ];
 
     /**

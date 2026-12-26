@@ -350,7 +350,12 @@ class Checkout extends Component
             $this->cartItems = [];
             $this->dispatch('checkoutClosed', ['items' => []]);
         } catch (GarmentNotAvailableException $e) {
-            $this->completionError = __('Garment :id is no longer available. Remove it from the cart and retry.', ['id' => $e->garmentId]);
+            // Session 7.2 (docs/25 §3.7 decision 16): a garment frozen by a
+            // stock count mid-checkout is NAMED as frozen (WF-18 step 4);
+            // every other status keeps the generic copy.
+            $this->completionError = $e->currentStatus === Garment::STATUS_FROZEN
+                ? $e->getMessage()
+                : __('Garment :id is no longer available. Remove it from the cart and retry.', ['id' => $e->garmentId]);
         } catch (BelowMinimumPriceException $e) {
             $this->completionError = __('Discount on garment :id pushed the price below the minimum (:min). Adjust and retry.', [
                 'id' => $e->garmentId,

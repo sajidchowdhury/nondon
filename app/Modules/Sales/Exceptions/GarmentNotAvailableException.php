@@ -2,6 +2,7 @@
 
 namespace App\Modules\Sales\Exceptions;
 
+use App\Modules\Inventory\Models\Garment;
 use RuntimeException;
 
 /**
@@ -10,6 +11,11 @@ use RuntimeException;
  * or because it is not at the salesperson's branch, or because another
  * concurrent cashier locked and sold it first (the FOR UPDATE row-level lock
  * re-check inside the transaction catches this).
+ *
+ * Session 7.2 (docs/25 §3.7 decision 16): the DEFAULT message names a
+ * frozen garment as "frozen for stock count" (WF-18 step 4's "blocked with
+ * message") — the exception carries the status, and every catch site that
+ * shows the message (the POS checkout) names the freeze.
  *
  * Error shape (per doc 07 §6):
  *   code:    garment_not_available
@@ -25,7 +31,9 @@ class GarmentNotAvailableException extends RuntimeException
         parent::__construct(
             $message !== ''
                 ? $message
-                : __('Garment :id is no longer available for sale.', ['id' => $garmentId])
+                : ($currentStatus === Garment::STATUS_FROZEN
+                    ? __('Garment :id is frozen for stock count — the sale is blocked until the count is released.', ['id' => $garmentId])
+                    : __('Garment :id is no longer available for sale.', ['id' => $garmentId]))
         );
     }
 

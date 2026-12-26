@@ -12,6 +12,7 @@ use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Inventory\Services\InventoryMovementService;
+use App\Modules\Inventory\Support\FrozenGarmentRefusal;
 use App\Modules\Online\Models\OnlineOrder;
 use App\Modules\Online\Models\OnlineOrderItem;
 use App\Modules\Online\Services\OnlinePaymentService;
@@ -373,12 +374,15 @@ class OnlineReturnService
                     ]);
                 }
 
+                // Session 7.2 (docs/25 §3.7 decision 16): the frozen copy is
+                // named on every online-return garment check (WF-18 step 4).
                 if ($garment->current_status !== Garment::STATUS_SOLD) {
                     throw ValidationException::withMessages([
-                        'items' => __('Garment :barcode is not sold (status :status) — a return can only be initiated for a sold garment.', [
-                            'barcode' => $garment->barcode,
-                            'status' => $garment->current_status,
-                        ]),
+                        'items' => FrozenGarmentRefusal::copy($garment, 'initiating an online return')
+                            ?? __('Garment :barcode is not sold (status :status) — a return can only be initiated for a sold garment.', [
+                                'barcode' => $garment->barcode,
+                                'status' => $garment->current_status,
+                            ]),
                     ]);
                 }
 
@@ -767,11 +771,12 @@ class OnlineReturnService
 
                 if ($garment->current_status !== Garment::STATUS_SOLD) {
                     throw ValidationException::withMessages([
-                        'garments' => __('Garment :barcode is no longer sold (status :status) — the whole return :number fails; nothing was restored, nothing was refunded.', [
-                            'barcode' => $garment->barcode,
-                            'status' => $garment->current_status,
-                            'number' => $locked->return_number,
-                        ]),
+                        'garments' => FrozenGarmentRefusal::copy($garment, 'completing an online return')
+                            ?? __('Garment :barcode is no longer sold (status :status) — the whole return :number fails; nothing was restored, nothing was refunded.', [
+                                'barcode' => $garment->barcode,
+                                'status' => $garment->current_status,
+                                'number' => $locked->return_number,
+                            ]),
                     ]);
                 }
             }
@@ -1086,11 +1091,12 @@ class OnlineReturnService
 
                 if (! $garment || $garment->current_status !== Garment::STATUS_SOLD) {
                     throw ValidationException::withMessages([
-                        'garments' => __('Garment :barcode is no longer sold (status :status) — the whole routing for return :number fails; nothing was restored, nothing moved.', [
-                            'barcode' => $garment?->barcode ?? $item->garment_id,
-                            'status' => $garment?->current_status ?? 'missing',
-                            'number' => $locked->return_number,
-                        ]),
+                        'garments' => FrozenGarmentRefusal::copy($garment, 'routing an online return')
+                            ?? __('Garment :barcode is no longer sold (status :status) — the whole routing for return :number fails; nothing was restored, nothing moved.', [
+                                'barcode' => $garment?->barcode ?? $item->garment_id,
+                                'status' => $garment?->current_status ?? 'missing',
+                                'number' => $locked->return_number,
+                            ]),
                     ]);
                 }
             }
@@ -1411,12 +1417,13 @@ class OnlineReturnService
                     || $garment->current_status !== Garment::STATUS_AVAILABLE
                     || (int) $garment->current_branch_id !== $expectedBranchId) {
                     throw ValidationException::withMessages([
-                        'garments' => __('Garment :barcode has not arrived at its source branch yet (:status at branch :branch) — Path B refunds process AFTER the transfer receive (return :number stays approved).', [
-                            'barcode' => $garment?->barcode ?? $item->garment_id,
-                            'status' => $garment?->current_status ?? 'missing',
-                            'branch' => $expectedBranchId,
-                            'number' => $locked->return_number,
-                        ]),
+                        'garments' => FrozenGarmentRefusal::copy($garment, 'refunding an online return')
+                            ?? __('Garment :barcode has not arrived at its source branch yet (:status at branch :branch) — Path B refunds process AFTER the transfer receive (return :number stays approved).', [
+                                'barcode' => $garment?->barcode ?? $item->garment_id,
+                                'status' => $garment?->current_status ?? 'missing',
+                                'branch' => $expectedBranchId,
+                                'number' => $locked->return_number,
+                            ]),
                     ]);
                 }
             }

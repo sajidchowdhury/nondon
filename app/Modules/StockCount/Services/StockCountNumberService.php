@@ -61,9 +61,11 @@ class StockCountNumberService
 
     /**
      * The closed-FY refusal, named (decision 9 — the
-     * ExpenseNumberService precedent).
+     * ExpenseNumberService precedent). PUBLIC so the 7.2 initiate can fire
+     * it BEFORE its transaction (the ExpenseService pattern — the refusal
+     * lands before any row is written or any lock is taken).
      */
-    protected function assertOpen(FiscalYear $fiscalYear): void
+    public function assertOpen(FiscalYear $fiscalYear): void
     {
         if ($fiscalYear->is_closed) {
             throw ValidationException::withMessages([

@@ -30,8 +30,12 @@ use RuntimeException;
  *                              one count at a time per branch.
  *  - not_in_status           — the count document is not in the status the
  *                              action requires (the six-word state machine).
- *  - empty_scope             — a `selective` count's filter is empty or
- *                              resolves to zero garments.
+ *  - empty_scope             — the scope resolves to zero garments: a
+ *                              `selective` count's filter is empty or
+ *                              matches nothing, or a `full` count's branch
+ *                              holds no PRESENT garment.
+ *  - no_active_fiscal_year   — no fiscal year is flagged active (the CNT
+ *                              number is FY-scoped by the ACTIVE year).
  *  - reason_required         — a discrepancy line / a rejection carries no
  *                              reason (WF-17 step 5's mandatory reasons).
  *  - undecided_lines         — the count is submitted with discrepant
@@ -122,10 +126,24 @@ class StockCountException extends RuntimeException
     public static function emptyScope(string $countNumber = ''): self
     {
         return new self(sprintf(
-            'A selective count requires a non-empty filter (products / sizes / garment_ids) that '
-            .'resolves to at least one in-scope garment%s (docs/25 §Session 7.2).',
+            'The count scope resolves to no in-scope garment — a selective count requires a non-empty filter '
+            .'(products / sizes / garment_ids) matching at least one PRESENT garment at the branch, and a full '
+            .'count requires the branch to hold at least one%s (docs/25 §Session 7.2).',
             $countNumber !== '' ? " — count {$countNumber} resolved to none" : ''
         ));
+    }
+
+    /**
+     * Session 7.2: no fiscal year is flagged active — a count is a "now"
+     * document and its CNT number is FY-scoped by the ACTIVE year (decision
+     * 9); there is nothing to number it against.
+     */
+    public static function noActiveFiscalYear(): self
+    {
+        return new self(
+            'No fiscal year is active — a stock count is initiated in the ACTIVE fiscal year (its CNT number '
+            .'is FY-scoped, decision 9); activate a year first (docs/25 §3.7 decision 9).'
+        );
     }
 
     public static function reasonRequired(string $what): self

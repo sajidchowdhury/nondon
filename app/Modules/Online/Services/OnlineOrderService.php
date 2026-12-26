@@ -12,6 +12,7 @@ use App\Modules\Inventory\Models\GarmentCurrentStock;
 use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Inventory\Services\InventoryMovementService;
 use App\Modules\Inventory\Services\StockQueryService;
+use App\Modules\Inventory\Support\FrozenGarmentRefusal;
 use App\Modules\Online\Events\OnlineOrderCancelled;
 use App\Modules\Online\Events\OnlineOrderConfirmed;
 use App\Modules\Online\Events\OnlineOrderCreated;
@@ -551,12 +552,13 @@ class OnlineOrderService
 
                 if (! $garment || ! $garment->isAvailable()) {
                     throw ValidationException::withMessages([
-                        'items' => [__('Item :index (:product): garment :barcode is no longer available (current status: :status) — confirmation aborted, nothing was reserved.', [
-                            'index' => $claim['index'],
-                            'product' => $claim['label'],
-                            'barcode' => $garment?->barcode ?? ('#'.$claim['garmentId']),
-                            'status' => $garment?->current_status ?? 'unknown',
-                        ])],
+                        'items' => [FrozenGarmentRefusal::copy($garment, 'online order confirmation')
+                            ?? __('Item :index (:product): garment :barcode is no longer available (current status: :status) — confirmation aborted, nothing was reserved.', [
+                                'index' => $claim['index'],
+                                'product' => $claim['label'],
+                                'barcode' => $garment?->barcode ?? ('#'.$claim['garmentId']),
+                                'status' => $garment?->current_status ?? 'unknown',
+                            ])],
                     ]);
                 }
 
@@ -1167,12 +1169,13 @@ class OnlineOrderService
 
                 if (! $garment || $garment->current_status !== Garment::STATUS_AVAILABLE) {
                     throw ValidationException::withMessages([
-                        'items' => [__('Item :index (:product): garment :barcode is no longer available at the online channel (current status: :status) — dispatch aborted, nothing was sold.', [
-                            'index' => $item->id,
-                            'product' => $this->itemProductLabel($item),
-                            'barcode' => $garment?->barcode ?? ('#'.$item->garment_id),
-                            'status' => $garment?->current_status ?? 'unknown',
-                        ])],
+                        'items' => [FrozenGarmentRefusal::copy($garment, 'online order dispatch')
+                            ?? __('Item :index (:product): garment :barcode is no longer available at the online channel (current status: :status) — dispatch aborted, nothing was sold.', [
+                                'index' => $item->id,
+                                'product' => $this->itemProductLabel($item),
+                                'barcode' => $garment?->barcode ?? ('#'.$item->garment_id),
+                                'status' => $garment?->current_status ?? 'unknown',
+                            ])],
                     ]);
                 }
 
@@ -1999,6 +2002,31 @@ class OnlineOrderService
             ->first();
 
         if (! $garment) {
+            // Session 7.2 (docs/25 §3.7 decision 16 — WF-18 step 4): when
+            // the product's candidate garments exist but are frozen by a
+            // stock count, the pre-selection's refusal NAMES the freeze
+            // instead of the generic "no available garment" (failure path
+            // only — one extra query, zero cost on the happy path).
+            $frozen = Garment::query()
+                ->where('product_id', $item->product_id)
+                ->when($item->product_size_id !== null, fn ($query) => $query->where('product_size_id', $item->product_size_id))
+                ->where('current_status', Garment::STATUS_FROZEN)
+                ->whereNotNull('current_branch_id')
+                ->where('current_branch_id', '!=', $onlineBranch->id)
+                ->whereNotIn('id', $claimedGarmentIds)
+                ->orderBy('current_branch_id')
+                ->orderByDesc('id')
+                ->first();
+
+            if ($frozen !== null) {
+                return __('Item :index (:product): garment :barcode at branch :branch is frozen for stock count — confirmation is blocked until the count is released.', [
+                    'index' => $index,
+                    'product' => $label,
+                    'barcode' => $frozen->barcode,
+                    'branch' => $frozen->currentBranch?->code ?? ('#'.$frozen->current_branch_id),
+                ]);
+            }
+
             return __('Item :index (:product): no available garment in any branch.', [
                 'index' => $index,
                 'product' => $label,
@@ -2141,6 +2169,29 @@ class OnlineOrderService
         $byBranch = $this->stockQueryService->getStockForProduct($product, $size);
 
         if (($byBranch->get($branchId)?->count() ?? 0) === 0) {
+            // Session 7.2 (docs/25 §3.7 decision 16 — WF-18 step 4): when
+            // the branch's stock of the product/size exists but is frozen
+            // by a stock count, the creation form's refusal NAMES the
+            // freeze (failure path only — zero cost on the happy path).
+            $frozen = Garment::query()
+                ->where('product_id', $product->id)
+                ->when($sizeId !== null, fn ($query) => $query->where('product_size_id', $sizeId))
+                ->where('current_status', Garment::STATUS_FROZEN)
+                ->where('current_branch_id', $branchId)
+                ->orderByDesc('id')
+                ->first();
+
+            if ($frozen !== null) {
+                throw ValidationException::withMessages([
+                    'items' => __('Item :index (:product): garment :barcode at the selected source branch :code is frozen for stock count — online order confirmation is blocked until the count is released.', [
+                        'index' => $index + 1,
+                        'product' => $product->code.($size !== null ? ' / '.$size->size_label : ''),
+                        'barcode' => $frozen->barcode,
+                        'code' => $branch->code,
+                    ]),
+                ]);
+            }
+
             throw ValidationException::withMessages([
                 'items' => __('Item :index (:product): the selected source branch :code has no available stock of this product/size right now.', [
                     'index' => $index + 1,

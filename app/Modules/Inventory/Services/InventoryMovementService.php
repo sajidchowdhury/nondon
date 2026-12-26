@@ -479,12 +479,22 @@ class InventoryMovementService
      * attributes ARE the committed values. Each fresh() was an extra SELECT
      * per garment per movement (3 extra queries on every bulk receive /
      * dispatch / checkout).
+     *
+     * Session 7.2 (docs/06 budget): updateOrCreate (SELECT + UPDATE/INSERT)
+     * became ONE upsert — `INSERT ... ON CONFLICT (garment_id) DO UPDATE`,
+     * garment_id being the projection's primary key. The end state is
+     * identical (every column listed in both branches); the per-movement
+     * query count drops by one on every sale, transfer, receipt and the
+     * 7.2 freeze (1,000 freeze movements = 1,000 fewer round trips). The
+     * projection has no model events, so nothing is bypassed; the three-way
+     * consistency battery (tests/Feature/Inventory/ProjectionConsistency
+     * Test.php) is the safety net.
      */
     protected function updateProjection(Garment $garment, InventoryMovement $movement, array $context): void
     {
-        GarmentCurrentStock::updateOrCreate(
-            ['garment_id' => $garment->id],
-            [
+        GarmentCurrentStock::upsert(
+            [[
+                'garment_id' => $garment->id,
                 'current_status' => $garment->current_status,
                 'current_branch_id' => $garment->current_branch_id,
                 'current_location_id' => $garment->current_location_id,
@@ -494,7 +504,17 @@ class InventoryMovementService
                     ? ($context['reference_id'] ?? null) : null,
                 'last_movement_id' => $movement->id,
                 'updated_at' => now(),
-            ]
+            ]],
+            ['garment_id'],
+            [
+                'current_status',
+                'current_branch_id',
+                'current_location_id',
+                'reservation_reference_type',
+                'reservation_reference_id',
+                'last_movement_id',
+                'updated_at',
+            ],
         );
     }
 

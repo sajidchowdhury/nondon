@@ -10,6 +10,8 @@ use App\Modules\Sales\Http\Livewire\POS\PointOfSale;
 use App\Modules\Sales\Models\SaleInvoice;
 use App\Modules\Sales\Models\SaleInvoiceItem;
 use App\Modules\Sales\Models\SalePayment;
+use App\Modules\StockCount\Models\StockCount;
+use App\Modules\StockCount\Services\StockCountService;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
 use Database\Seeders\PaymentMethodsSeeder;
@@ -490,6 +492,50 @@ describe('atomic rollback on conflict', function () {
         expect($g1->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE, 'the other garment must remain available — no partial deduction');
         // g2 stays sold (by the other cashier).
         expect($g2->fresh()->current_status)->toBe(Garment::STATUS_SOLD);
+    });
+
+    it('names a garment FROZEN by a stock count between cart-build and checkout — "frozen for stock count" is shown, no invoice, nothing else touched (Session 7.2, WF-18 step 4)', function () {
+        $branch = Branch::where('code', 'B1')->first();
+        $salesperson = salesperson($branch);
+        [$product, $price] = productWithPrice(1000, 500);
+        $g1 = availableGarmentAtBranch($branch, $product);
+        $g2 = availableGarmentAtBranch($branch, $product);
+        $payload = cartPayload([
+            ['garment' => $g1, 'price' => $price],
+            ['garment' => $g2, 'price' => $price],
+        ]);
+
+        // A supervisor freezes the branch through the REAL stock-count
+        // initiate between cart-build and checkout — the governed freeze.
+        app(StockCountService::class)->initiate(
+            supervisor($branch),
+            $branch,
+            StockCount::SCOPE_FULL,
+            null,
+            StockCount::FREEZE_FULL_BRANCH,
+        );
+
+        expect($g1->fresh()->current_status)->toBe(Garment::STATUS_FROZEN);
+
+        $component = Livewire::actingAs($salesperson)
+            ->test(Checkout::class)
+            ->dispatch('openCheckout', $payload)
+            ->set('walkIn', true)
+            ->set('payments', [['method' => 'cash', 'amount' => '2000', 'reference' => null]])
+            ->call('completeSale');
+
+        // The frozen garment is NAMED as frozen (decision 16 — the exception
+        // carries the status and the checkout shows the named copy).
+        $component->assertSet('completedInvoiceId', null)
+            ->assertSee('frozen for stock count')
+            ->assertSee((string) $g1->id);
+
+        // Atomic rollback: NO invoice, NO items, NO payments; the freeze stands.
+        expect(SaleInvoice::count())->toBe(0)
+            ->and(SaleInvoiceItem::count())->toBe(0)
+            ->and(SalePayment::count())->toBe(0)
+            ->and($g1->fresh()->current_status)->toBe(Garment::STATUS_FROZEN)
+            ->and($g2->fresh()->current_status)->toBe(Garment::STATUS_FROZEN);
     });
 });
 

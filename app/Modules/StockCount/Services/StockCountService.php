@@ -1,0 +1,559 @@
+<?php
+
+namespace App\Modules\StockCount\Services;
+
+use App\Modules\Audit\Events\AuditableEvent;
+use App\Modules\Identity\Models\User;
+use App\Modules\Inventory\Models\Garment;
+use App\Modules\Inventory\Models\InventoryMovement;
+use App\Modules\Inventory\Services\InventoryMovementService;
+use App\Modules\Organization\Models\Branch;
+use App\Modules\Organization\Models\FiscalYear;
+use App\Modules\Organization\Services\FiscalYearService;
+use App\Modules\StockCount\Events\StockCountInitiated;
+use App\Modules\StockCount\Exceptions\StockCountException;
+use App\Modules\StockCount\Models\StockCount;
+use App\Modules\StockCount\Models\StockCountLine;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * StockCountService — WF-17/WF-18 as a service (docs/25 §Session 7.2).
+ *
+ * Session 7.2 delivers INITIATION: the scope resolution, the ONE-transaction
+ * expected snapshot written from the LOCKED truth, the freeze for the
+ * freezable set, the named refusals (an open count already at the branch,
+ * an empty scope, a branch mismatch, a closed FY), the audit inside, the
+ * event after. The count (7.3), the submission and the release (7.4) are
+ * later sessions' methods on this class.
+ *
+ * THE TRANSACTION (docs/25 §3.7 decision 1 — the phase's biggest single
+ * write, budgeted by docs/06 and measured by the budget test):
+ *
+ *   1. the BRANCH row locks (FOR NO KEY UPDATE) — the one-open-count-per-
+ *      branch guard's serialization point. Two concurrent initiates at one
+ *      branch serialize here; the second re-checks the guard under the lock
+ *      and finds the first's committed count (the named refusal). NO KEY
+ *      UPDATE rather than UPDATE: every sale / receipt / transfer at the
+ *      branch inserts FK rows that take a FOR KEY SHARE lock on the branch
+ *      row — the guard must serialize initiates, not block the branch's
+ *      trade for the length of the snapshot;
+ *   2. the open-count guard re-runs under that lock (the pre-transaction
+ *      check is a fail-fast UX copy — THIS one is authoritative);
+ *   3. the in-scope garment ids resolve INSIDE the transaction — full:
+ *      every PRESENT-set garment at the branch (decision 2); selective:
+ *      the filter ∩ the branch ∩ the PRESENT set — plus the freeze targets
+ *      (`full_branch`: every sellable garment at the branch; `selective`:
+ *      the in-scope sellables; `none`: nothing);
+ *   4. the union locks ascending in chunks of SNAPSHOT_CHUNK — ONE
+ *      transaction, deterministic order (ADR-020 lock discipline), so a
+ *      POS sale racing the freeze loses cleanly (55P03 → the named frozen
+ *      copy) or wins before the lock (the garment is then `sold`, re-read
+ *      as such under FOR UPDATE, and gets no line — the snapshot reads the
+ *      locked truth, never the pre-read);
+ *   5. the lines are written from the LOCKED truth (expected_status /
+ *      expected_branch_id / expected_location_id, was_found = false,
+ *      discrepancy_type = none) in bulk chunks of SNAPSHOT_CHUNK;
+ *   6. the count row is created with the EXACT expected_count (the CNT
+ *      number is taken inside the transaction — a rollback burns no serial)
+ *      with status in_progress, started_at, freeze_started_at;
+ *   7. every freezable target still sellable under the lock gets ONE
+ *      `stock_count_freeze` movement through InventoryMovementService::
+ *      record() (reference `stock_count` + the count id, performed_by the
+ *      initiator, notes = the freeze reason — WF-18 step 3's "reason");
+ *      present-but-not-freezable garments (reserved / damaged /
+ *      under_inspection / returned_to_supplier) get their line and NO
+ *      movement (decision 2 — a reserved garment belongs to its transfer);
+ *   8. the `stock_count.initiate` audit lands INSIDE (payload: scope,
+ *      expected / frozen / skipped-not-freezable counts).
+ *
+ * AFTER the commit: StockCountInitiated (ADR-021).
+ *
+ * THE NOTES are not a docs/03 column on `stock_counts`: they are the freeze
+ * movements' ledger notes (WF-18 step 3 "freeze record: initiator, scope,
+ * start time, reason") and the initiate audit's reason — the document's
+ * freeze record is the count row + its freeze movements.
+ *
+ * `freeze_type = full_branch` on a `selective` scope is LEGAL (docs/03
+ * defines the two vocabularies independently; WF-18 step 2 names "full
+ * branch or selective garments" as the freeze scope): the LINES cover the
+ * selective subset, the FREEZE covers every sellable garment at the branch.
+ * A `selective` freeze on a `full` scope is refused by name (there is no
+ * subset to freeze selectively). The 7.4 release drives every frozen
+ * garment from the count's `stock_count_freeze` movements (reference
+ * `stock_count` + the count id), so a frozen garment with no line releases
+ * correctly — recorded here so 7.4 does not re-derive the set from lines.
+ */
+class StockCountService
+{
+    /**
+     * The EXPECTED set (decision 2): every garment physically at the branch.
+     * `disposed` is gone, `missing` already flagged, `sold` belongs to a
+     * customer, `frozen` belongs to another open count, `in_transit` is at
+     * no branch — none is expected.
+     */
+    public const PRESENT_STATUSES = [
+        Garment::STATUS_AVAILABLE,
+        Garment::STATUS_CLEARANCE,
+        Garment::STATUS_RESERVED,
+        Garment::STATUS_DAMAGED,
+        Garment::STATUS_UNDER_INSPECTION,
+        Garment::STATUS_RETURNED_TO_SUPPLIER,
+    ];
+
+    /**
+     * The FREEZABLE set (decision 2): the sellable pair only.
+     */
+    public const FREEZABLE_STATUSES = [
+        Garment::STATUS_AVAILABLE,
+        Garment::STATUS_CLEARANCE,
+    ];
+
+    /**
+     * The lock-read and line-insert batch size (docs/26 §5.2 — 500 per
+     * batch inside the single lock transaction).
+     */
+    public const SNAPSHOT_CHUNK = 500;
+
+    /**
+     * The freeze's per-garment QUERY cost model — pinned by the 1,000-garment
+     * budget test (docs/06). Every frozen garment costs exactly five
+     * queries through InventoryMovementService::record(): the movement
+     * INSERT, the garment UPDATE, the garment.update audit INSERT (the
+     * Auditable trait), the projection UPSERT (7.2 — one query, was two)
+     * and the inventory.movement audit INSERT. The lines are bulk-inserted
+     * (two queries per 1,000). A per-garment re-read (a fresh(), a
+     * lock-per-line, an N+1) breaks this number and the test.
+     */
+    public const FREEZE_QUERIES_PER_GARMENT = 5;
+
+    /**
+     * The selective filter's accepted keys (docs/25 §Session 7.2 —
+     * products / sizes / garment_ids; the three lists are OR-ed, then
+     * intersected with the branch and the PRESENT set).
+     */
+    public const SCOPE_FILTER_KEYS = ['products', 'sizes', 'garment_ids'];
+
+    public function __construct(
+        protected StockCountNumberService $numbers,
+        protected FiscalYearService $fiscalYears,
+        protected InventoryMovementService $movements,
+    ) {}
+
+    /**
+     * WF-17 steps 1-2 + WF-18 — initiate a count at a branch: the expected
+     * snapshot from the locked truth, the freeze for the freezable set.
+     *
+     * Every validation runs BEFORE the transaction where it can (fail fast,
+     * zero rows); the open-count guard and the garment truths are re-read
+     * under their locks inside it (the authoritative copies).
+     *
+     * @param  array{products?: int|int[], sizes?: int|int[], garment_ids?: int|int[]}|null  $scopeFilter  required for a selective scope; ignored (stored null) for a full scope
+     *
+     * @throws StockCountException every named refusal (unauthorized / not_your_branch / invalid_scope / invalid_freeze_type / open_count_exists / empty_scope / no_active_fiscal_year)
+     * @throws ValidationException the closed-FY refusal (StockCountNumberService — the sales/EXP precedent)
+     */
+    public function initiate(
+        User $supervisor,
+        Branch $branch,
+        string $scopeType,
+        ?array $scopeFilter,
+        string $freezeType,
+        ?string $notes = null,
+    ): StockCount {
+        // ── Authority + validations BEFORE the transaction ───────────────
+        $this->authorize($supervisor, $branch, $freezeType);
+        $this->assertVocabulary($scopeType, $freezeType);
+
+        $filter = $scopeType === StockCount::SCOPE_SELECTIVE
+            ? $this->normalizeScopeFilter($scopeFilter)
+            : $this->emptyFilter();
+
+        if ($scopeType === StockCount::SCOPE_SELECTIVE && $this->filterIsEmpty($filter)) {
+            throw StockCountException::emptyScope();
+        }
+
+        // The fail-fast copy of the guard; the authoritative one runs under
+        // the branch lock inside the transaction.
+        $this->assertNoOpenCount($branch);
+
+        $fiscalYear = $this->activeFiscalYear();
+
+        $notes = trim((string) $notes);
+        $notes = $notes === '' ? null : $notes;
+
+        $count = DB::transaction(function () use ($supervisor, $branch, $scopeType, $filter, $freezeType, $notes, $fiscalYear) {
+            // 1. Serialize initiates at this branch (see the class docblock
+            //    for the FOR NO KEY UPDATE choice).
+            Branch::whereKey($branch->id)->lock('for no key update')->firstOrFail();
+
+            // 2. The authoritative open-count guard, under the lock.
+            $this->assertNoOpenCount($branch);
+
+            // 3. Resolve the scope + the freeze targets inside the transaction.
+            $scopeIds = $this->scopeGarmentIds($branch, $scopeType, $filter);
+
+            if ($scopeIds === []) {
+                throw StockCountException::emptyScope();
+            }
+
+            $freezeIds = $this->freezeGarmentIds($branch, $scopeType, $freezeType, $scopeIds);
+
+            $lockIds = array_values(array_unique(array_merge($scopeIds, $freezeIds)));
+            sort($lockIds);
+
+            $scopeSet = array_fill_keys($scopeIds, true);
+            $freezeSet = array_fill_keys($freezeIds, true);
+
+            // 4. Lock ascending in chunks and read the EXPECTED side from
+            //    the locked truth. A garment that left the PRESENT set
+            //    between the resolve and the lock (a sale that won the
+            //    race) is re-read as such here — no line, no freeze.
+            $lines = [];
+            $toFreeze = [];
+            $skippedNotFreezable = 0;
+            $now = now();
+            $freezing = $freezeType !== StockCount::FREEZE_NONE;
+
+            foreach (array_chunk($lockIds, self::SNAPSHOT_CHUNK) as $chunk) {
+                $garments = Garment::query()
+                    ->whereIn('id', $chunk)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                foreach ($garments as $garment) {
+                    $isPresent = in_array($garment->current_status, self::PRESENT_STATUSES, true)
+                        && (int) $garment->current_branch_id === (int) $branch->id;
+                    $inScope = isset($scopeSet[$garment->id]) && $isPresent;
+                    $freezable = in_array($garment->current_status, self::FREEZABLE_STATUSES, true)
+                        && (int) $garment->current_branch_id === (int) $branch->id;
+
+                    if ($inScope) {
+                        $lines[] = [
+                            'stock_count_id' => null, // filled once the count row exists
+                            'garment_id' => $garment->id,
+                            'expected_status' => $garment->current_status,
+                            'expected_branch_id' => $garment->current_branch_id,
+                            'expected_location_id' => $garment->current_location_id,
+                            'physical_status' => null,
+                            'physical_location_id' => null,
+                            'was_found' => false,
+                            'discrepancy_type' => StockCountLine::DISCREPANCY_NONE,
+                            'reason' => null,
+                            'evidence_path' => null,
+                            'created_at' => $now,
+                        ];
+
+                        if ($freezing && ! $freezable) {
+                            $skippedNotFreezable++;
+                        }
+                    }
+
+                    if (isset($freezeSet[$garment->id]) && $freezable) {
+                        $toFreeze[] = $garment;
+                    }
+                }
+            }
+
+            if ($lines === []) {
+                throw StockCountException::emptyScope();
+            }
+
+            // 5. The count row — the number inside the transaction (a
+            //    rollback burns no serial); the EXACT expected count from
+            //    the locked truth.
+            $number = $this->numbers->generateNextCountNumber($fiscalYear);
+
+            $count = StockCount::create([
+                'count_number' => $number,
+                'branch_id' => $branch->id,
+                'scope_type' => $scopeType,
+                'scope_filter' => $scopeType === StockCount::SCOPE_SELECTIVE ? $filter : null,
+                'freeze_type' => $freezeType,
+                'freeze_started_at' => $freezing ? $now : null,
+                'freeze_released_at' => null,
+                'expected_count' => count($lines),
+                'physical_count' => 0,
+                'discrepancy_count' => 0,
+                'status' => StockCount::STATUS_IN_PROGRESS,
+                'initiated_by' => $supervisor->id,
+                'started_at' => $now,
+                'created_at' => $now,
+            ]);
+
+            // 6. The lines, in bulk chunks.
+            foreach (array_chunk($lines, self::SNAPSHOT_CHUNK) as $chunk) {
+                $rows = array_map(function (array $line) use ($count) {
+                    $line['stock_count_id'] = $count->id;
+
+                    return $line;
+                }, $chunk);
+
+                StockCountLine::insert($rows);
+            }
+
+            // 7. The freeze — one governed movement per freezable target.
+            $frozen = 0;
+
+            foreach ($toFreeze as $garment) {
+                $this->movements->record(
+                    $garment,
+                    InventoryMovement::TYPE_STOCK_COUNT_FREEZE,
+                    [
+                        'reference_type' => StockCountNumberService::DOC_TYPE,
+                        'reference_id' => $count->id,
+                        'performed_by' => $supervisor->id,
+                        'notes' => $notes,
+                    ],
+                );
+                $frozen++;
+            }
+
+            // 8. Audit INSIDE the transaction (category stock_count — the
+            //    Phase 1 preset; reference stock_count + the id).
+            event(new AuditableEvent('stock_count.initiate', [
+                'category' => 'stock_count',
+                'reference_type' => StockCountNumberService::DOC_TYPE,
+                'reference_id' => $count->id,
+                'new_values' => [
+                    'count_number' => $number,
+                    'branch_id' => $branch->id,
+                    'scope_type' => $scopeType,
+                    'scope_filter' => $count->scope_filter,
+                    'freeze_type' => $freezeType,
+                    'fiscal_year_id' => $fiscalYear->id,
+                    'expected_count' => count($lines),
+                    'frozen_count' => $frozen,
+                    'skipped_not_freezable_count' => $skippedNotFreezable,
+                    'status' => StockCount::STATUS_IN_PROGRESS,
+                ],
+                'reason' => $notes,
+                'user_id' => $supervisor->id,
+                'branch_id' => $branch->id,
+            ]));
+
+            return $count;
+        });
+
+        // Domain event AFTER the commit only (ADR-021).
+        event(new StockCountInitiated(
+            countId: (int) $count->id,
+            branchId: (int) $branch->id,
+            scopeType: $scopeType,
+            freezeType: $freezeType,
+            initiatedBy: (int) $supervisor->id,
+        ));
+
+        return $count->fresh();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Pre-transaction validations
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * The initiate token + the own-branch rule (the policy is the branch
+     * authority — admin any branch, the online supervisor the channel), and
+     * — when a freeze is requested — the freeze token on the same surface.
+     */
+    protected function authorize(User $actor, Branch $branch, string $freezeType): void
+    {
+        if (! $actor->can('stock_count.initiate')) {
+            throw StockCountException::unauthorized($actor, 'stock_count.initiate', 'initiating a stock count');
+        }
+
+        if (! $actor->can('initiate', [StockCount::class, $branch])) {
+            throw StockCountException::notYourBranch($actor, $branch);
+        }
+
+        if ($freezeType !== StockCount::FREEZE_NONE) {
+            if (! $actor->can('stock_count.freeze')) {
+                throw StockCountException::unauthorized($actor, 'stock_count.freeze', 'freezing stock for a stock count');
+            }
+
+            if (! $actor->can('freeze', [StockCount::class, $branch])) {
+                throw StockCountException::notYourBranch($actor, $branch);
+            }
+        }
+    }
+
+    /**
+     * The scope / freeze vocabularies + the one cross-rule: a `selective`
+     * freeze needs a `selective` scope (a full count's in-scope set is the
+     * whole branch — there is no subset to freeze selectively).
+     */
+    protected function assertVocabulary(string $scopeType, string $freezeType): void
+    {
+        if (! in_array($scopeType, StockCount::SCOPE_TYPES, true)) {
+            throw StockCountException::invalidScope($scopeType);
+        }
+
+        if (! in_array($freezeType, StockCount::FREEZE_TYPES, true)) {
+            throw StockCountException::invalidFreezeType($freezeType);
+        }
+
+        if ($freezeType === StockCount::FREEZE_SELECTIVE && $scopeType !== StockCount::SCOPE_SELECTIVE) {
+            throw StockCountException::invalidFreezeType($freezeType);
+        }
+    }
+
+    /**
+     * One OPEN count per branch — the named refusal (docs/25 §3.7 decision
+     * 1: the snapshot would otherwise be ambiguous). Called twice per
+     * initiate: before the transaction (fail fast) and under the branch
+     * lock (authoritative).
+     */
+    protected function assertNoOpenCount(Branch $branch): void
+    {
+        $open = StockCount::query()
+            ->where('branch_id', $branch->id)
+            ->whereIn('status', StockCount::OPEN_STATUSES)
+            ->orderBy('id')
+            ->first();
+
+        if ($open !== null) {
+            throw StockCountException::openCountExists($branch, $open->count_number);
+        }
+    }
+
+    /**
+     * The ACTIVE fiscal year — a count is a "now" document (decision 9).
+     * Loaded by the is_active flag rather than the `active` scope so that
+     * a closed-but-still-flagged-active year reaches the NAMED closed-FY
+     * refusal (StockCountNumberService::assertOpen) instead of a
+     * misleading "no active year".
+     *
+     * @throws StockCountException when no fiscal year is active
+     * @throws ValidationException when the active year is closed
+     */
+    protected function activeFiscalYear(): FiscalYear
+    {
+        $fiscalYear = FiscalYear::query()
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->first();
+
+        if ($fiscalYear === null) {
+            throw StockCountException::noActiveFiscalYear();
+        }
+
+        $this->numbers->assertOpen($fiscalYear);
+
+        return $fiscalYear;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Scope + freeze resolution
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * The normalized three-list filter shape (every value a positive int,
+     * deduplicated, sorted; unknown keys dropped; scalars accepted).
+     *
+     * @return array{products: list<int>, sizes: list<int>, garment_ids: list<int>}
+     */
+    protected function normalizeScopeFilter(?array $filter): array
+    {
+        $normalized = $this->emptyFilter();
+
+        foreach (self::SCOPE_FILTER_KEYS as $key) {
+            $values = $filter[$key] ?? [];
+            $values = is_array($values) ? $values : [$values];
+
+            $ints = [];
+            foreach ($values as $value) {
+                $int = is_numeric($value) ? (int) $value : 0;
+                if ($int > 0) {
+                    $ints[$int] = $int;
+                }
+            }
+
+            $ints = array_values($ints);
+            sort($ints);
+            $normalized[$key] = $ints;
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @return array{products: list<int>, sizes: list<int>, garment_ids: list<int>}
+     */
+    protected function emptyFilter(): array
+    {
+        return ['products' => [], 'sizes' => [], 'garment_ids' => []];
+    }
+
+    /**
+     * @param  array{products: list<int>, sizes: list<int>, garment_ids: list<int>}  $filter
+     */
+    protected function filterIsEmpty(array $filter): bool
+    {
+        return $filter['products'] === [] && $filter['sizes'] === [] && $filter['garment_ids'] === [];
+    }
+
+    /**
+     * The in-scope garment ids — the branch ∩ the PRESENT set (full), or
+     * that set filtered by products ∪ sizes ∪ garment_ids (selective).
+     * Ascending id order (the lock order follows).
+     *
+     * @param  array{products: list<int>, sizes: list<int>, garment_ids: list<int>}  $filter
+     * @return list<int>
+     */
+    protected function scopeGarmentIds(Branch $branch, string $scopeType, array $filter): array
+    {
+        $query = Garment::query()
+            ->where('current_branch_id', $branch->id)
+            ->whereIn('current_status', self::PRESENT_STATUSES);
+
+        if ($scopeType === StockCount::SCOPE_SELECTIVE) {
+            $query->where(function (Builder $q) use ($filter) {
+                if ($filter['products'] !== []) {
+                    $q->orWhereIn('product_id', $filter['products']);
+                }
+                if ($filter['sizes'] !== []) {
+                    $q->orWhereIn('product_size_id', $filter['sizes']);
+                }
+                if ($filter['garment_ids'] !== []) {
+                    $q->orWhereIn('id', $filter['garment_ids']);
+                }
+            });
+        }
+
+        return $query->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    /**
+     * The freeze targets (WF-18 step 2 — "full branch or selective
+     * garments"): `none` → nothing; `selective` → the in-scope set (the
+     * freezable subset is decided under the lock); `full_branch` → every
+     * SELLABLE garment at the branch, whether or not the scope is full.
+     *
+     * @param  list<int>  $scopeIds
+     * @return list<int>
+     */
+    protected function freezeGarmentIds(Branch $branch, string $scopeType, string $freezeType, array $scopeIds): array
+    {
+        if ($freezeType === StockCount::FREEZE_NONE) {
+            return [];
+        }
+
+        if ($freezeType === StockCount::FREEZE_SELECTIVE || $scopeType === StockCount::SCOPE_FULL) {
+            return $scopeIds;
+        }
+
+        return Garment::query()
+            ->where('current_branch_id', $branch->id)
+            ->whereIn('current_status', self::FREEZABLE_STATUSES)
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+}

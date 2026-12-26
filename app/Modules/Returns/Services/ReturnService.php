@@ -14,6 +14,7 @@ use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Inventory\Services\InventoryMovementService;
+use App\Modules\Inventory\Support\FrozenGarmentRefusal;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\FiscalYear;
 use App\Modules\Returns\Events\ReturnCompleted;
@@ -913,13 +914,16 @@ class ReturnService
                         ]);
                     }
 
+                    // Session 7.2 (docs/25 §3.7 decision 16): a frozen garment
+                    // is named as such on the return path too (WF-18 step 4).
                     if ($garment->current_status !== Garment::STATUS_SOLD) {
                         throw ValidationException::withMessages([
-                            'garments' => __('Garment :barcode is no longer sold (status :status) — the whole return :number fails; nothing was restored, nothing was refunded.', [
-                                'barcode' => $garment->barcode,
-                                'status' => $garment->current_status,
-                                'number' => $locked->return_number,
-                            ]),
+                            'garments' => FrozenGarmentRefusal::copy($garment, 'completing a return')
+                                ?? __('Garment :barcode is no longer sold (status :status) — the whole return :number fails; nothing was restored, nothing was refunded.', [
+                                    'barcode' => $garment->barcode,
+                                    'status' => $garment->current_status,
+                                    'number' => $locked->return_number,
+                                ]),
                         ]);
                     }
                 }

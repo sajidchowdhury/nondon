@@ -967,6 +967,47 @@ Since Phase 2, `suppliers.outstanding_balance` has been read-only and never writ
 
 ---
 
+## ADR-031: The Stock-Control Garment Model — Status-Based Freeze, Context-Driven Release, the Governed Registry From-Sets, and the One-Open-Count Branch Lock (WF-17/WF-18)
+
+**Status:** Accepted
+**Date:** December 2026
+**Session:** Decided at the Phase 7 gate (docs/26 §4.1 crux A, §4.2 crux B; docs/25 §3.7 decisions 1-2, 11) and assigned to Session 7.1 — the registry half landed in 7.1 (`65b47be`) but the ADR was not recorded there; it is recorded here with Session 7.2's initiate decisions (the branch lock, the freeze-set semantics, the ledger-carried reason). Extends ADR-020's single-mutation-path discipline and ADR-004's ledger.
+
+### Context
+
+Phase 7 makes branch stock countable: a supervisor freezes the sellable stock, staff scan the floor, discrepancies are reasoned and the admin corrects inventory ONLY through approved adjustments. Four garment movement types had existed in the vocabulary since Phase 1 without a governing from-set (`stock_count_freeze`, `stock_count_release`, `stock_adjustment`, `recovery`), and `missing_report` was governed for the transfer-shortage path only. The garment model already had the `frozen` status, its non-saleable membership and the POS's refusal copy — but nothing wrote it. The design questions: what a freeze IS, which garments a count expects versus freezes, how the release knows its target, how two supervisors cannot count one branch at once, and where the WF-18 "freeze reason" lives.
+
+### Decision
+
+1. **The freeze is STATUS-based; the release is CONTEXT-driven.** A freeze writes one `stock_count_freeze` movement per freezable garment (`available|clearance → frozen`) through `InventoryMovementService::record()`; the snapshot and the freeze are ONE transaction (lock ascending → lines from the locked truth → freeze movements → CNT number → commit). A POS sale racing the freeze loses cleanly (55P03 → the named frozen copy) or wins before the lock (then the garment is `sold`, re-read as such under FOR UPDATE — no line, not frozen). The release (7.4) writes `stock_count_release` movements whose target is context-driven (`$context['to_status']`), validated to the sellable pair only — a release restores a garment to exactly where the freeze found it.
+2. **Two sets, deliberately different.** The EXPECTED set is every PRESENT garment at the branch (`available, clearance, reserved, damaged, under_inspection, returned_to_supplier`; `in_transit` is at no branch, `sold` belongs to a customer, `missing` is already flagged, `frozen` belongs to another open count, `disposed` is gone). The FREEZABLE set is the sellable pair only — a reserved garment belongs to its transfer, a damaged one to the damage flow; they get lines and no freeze movement (WF-18's "in-progress transactions complete or are abandoned" is honored by never touching them). Garments that become present during a freeze surface as `unexpected` lines — the count's own safety net. The freeze SCOPE follows WF-18 step 2: `selective` freezes the in-scope set (requires a selective scope — refused by name otherwise), `full_branch` freezes every sellable at the branch even on a selective scope (the lines cover the subset; the 7.4 release is driven from the count's freeze movements, so a frozen garment without a line releases correctly).
+3. **The registry from-sets (7.1):** `stock_count_freeze => [available, clearance]`, `stock_count_release => [frozen]`, `stock_adjustment => [available, clearance, missing, damaged]` (to_status from context, validated by the flow), `recovery => [missing]`, and `missing_report` WIDENED to `[in_transit, available, clearance, frozen]`. `GarmentWriterGuardTest`'s allow-list is unchanged — every garment write goes through `record()`; the type vocabulary stays the closed 19 (`assertKnownType` remains the gate; no DB CHECK on the 10⁶-row ledger).
+4. **One OPEN count per branch, serialized on the BRANCH row.** The guard (`planned|in_progress|counted|submitted` occupies the branch; `approved|rejected` free it) runs twice per initiate: a fail-fast pre-transaction check and the authoritative re-check under a `SELECT … FOR NO KEY UPDATE` on the branch row, taken FIRST in the transaction — before any garment lock. Two concurrent initiates serialize there; the loser finds the winner's committed count and refuses by name (its number). FOR NO KEY UPDATE rather than FOR UPDATE: every sale, receipt and transfer at the branch inserts FK rows that take `FOR KEY SHARE` on the branch row — the guard must serialize initiates, not block the branch's trade for the length of the snapshot. No other flow locks a branch row then a garment row, so the branch→garments order introduces no deadlock edge against ADR-020's ascending-garment discipline.
+5. **The initiate's cost model is pinned, not just timed.** The 1,000-garment snapshot + freeze issues exactly five queries per frozen garment (movement insert, garment update, its `garment.update` audit, the projection upsert, the `inventory.movement` audit) plus a constant — asserted by the budget test, so a per-garment re-read breaks the suite deterministically. The wall time is recorded (docs/06's 3 s target; the sandbox harness measures ~3.4 s at ~0.4 ms per query — the number is in the commit message). The projection sync became ONE upsert (`INSERT … ON CONFLICT (garment_id) DO UPDATE`) instead of a SELECT + UPDATE — one fewer query on every movement in the system, end state identical.
+6. **The freeze reason lives on the ledger and the audit, not a new column.** docs/03 §3.12 gives `stock_counts` no notes column; the initiate's notes are the freeze movements' `notes` (WF-18 step 3's "freeze record: initiator, scope, start time, reason") and the `stock_count.initiate` audit's reason — the document's freeze record is the count row plus its freeze movements.
+7. **The frozen refusal copy is named on EVERY path (decision 16).** One helper (`FrozenGarmentRefusal`) is consulted first wherever a service refuses a garment on its status — transfer request (both passes), transfer dispatch, online confirmation (pre-selection and under-lock), online creation's source-branch check, courier dispatch, physical and online returns; `GarmentNotAvailableException`'s default message names the freeze and the POS checkout shows it. WF-18's "blocked with message" holds everywhere, tested per path.
+
+### Rejected alternatives
+
+- **A `stock_freezes` table or a `frozen_at` flag:** docs/03 has neither; the `frozen` status is already refused by `canBeSold()`, by `reservation => [available]`, and by the POS copy since Phase 3 — every sale/transfer/online path would need a new guard branch.
+- **Freezing every present garment:** breaks in-flight transfers and the damage flow's custody.
+- **Excluding reserved garments from the expected set:** the counter would find a garment the count pretends does not exist.
+- **A hard-coded release target (`available`):** a clearance garment would come back as full-price stock.
+- **A DB CHECK on `inventory_movements.movement_type`:** a 10⁶-row rewrite for zero gain — the service refuses unknown types before any write.
+- **Serializing the open-count guard on an advisory lock:** a second lock namespace for what the branch row already provides; the branch lock also makes the guard's critical section cover the snapshot's start.
+- **A `notes` column on `stock_counts` (schema growth):** the ledger and the audit are the record.
+- **Refusing `full_branch` freeze on a selective scope:** WF-18 names both freeze scopes as independent choices; the release is driven from the ledger, so the combination is safe.
+
+### Consequences
+
+- Phase 7's count flows (7.3 count, 7.4 submit/adjust/release) build on a snapshot that is provably the locked truth and a freeze that is provably the sellable subset; every contention case has a two-connection test.
+- The projection upsert is a system-wide one-query saving per movement; the three-way consistency battery is unchanged and green.
+- The 7.4 release must iterate the count's `stock_count_freeze` movements (reference `stock_count` + the id), not the count lines, to release garments frozen by a full-branch freeze on a selective scope.
+- Any future writer of `stock_counts` must respect the branch lock discipline (branch row first) or re-derive the one-open-count guarantee; the concurrency test pins it.
+- ADR-032 (7.4 — adjustments as the admin's explicit per-line decisions), ADR-033 (7.5/7.6 — history-preserving recovery and the misplaced-garment model) and ADR-034 (7.6 — documentation-first discrepancy resolution) remain the gate's planned records.
+
+---
+
 ## Summary of ADRs
 
 
@@ -1002,6 +1043,7 @@ Since Phase 2, `suppliers.outstanding_balance` has been read-only and never writ
 | ADR-028 | Expected Closing Cash from the Ledger — the WF-14 Formula Mapping, the Day Window in Application Time, and the Double-Submit Backstop | Accepted |
 | ADR-029 | Cash Discrepancy Resolution — Documentation-First, the Adjustment as an Explicit Admin Action, and the No-Automatic-Deduction Red Line (WF-15) | Accepted |
 | ADR-030 | The Supplier-Money Model — Accrual at Receiving, Settlement at Payment Confirm, Append-Only Reversal, Credit Notes as Negative Payments (WF-23) | Accepted |
+| ADR-031 | The Stock-Control Garment Model — Status-Based Freeze, Context-Driven Release, the Governed Registry From-Sets, and the One-Open-Count Branch Lock (WF-17/WF-18) | Accepted |
 
 ---
 

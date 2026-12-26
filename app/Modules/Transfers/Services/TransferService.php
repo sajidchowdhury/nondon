@@ -8,6 +8,7 @@ use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\GarmentCurrentStock;
 use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Inventory\Services\InventoryMovementService;
+use App\Modules\Inventory\Support\FrozenGarmentRefusal;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\FiscalYear;
 use App\Modules\Organization\Services\FiscalYearService;
@@ -141,12 +142,15 @@ class TransferService
                     ]);
                 }
 
+                // Session 7.2 (docs/25 §3.7 decision 16 — WF-18 step 4): a
+                // garment frozen by a stock count is named as such.
                 if (! $garment->isAvailable()) {
                     throw ValidationException::withMessages([
-                        'garments' => __('Garment :barcode is not available for transfer (current status: :status).', [
-                            'barcode' => $garment->barcode,
-                            'status' => $garment->current_status,
-                        ]),
+                        'garments' => FrozenGarmentRefusal::copy($garment, 'a transfer request')
+                            ?? __('Garment :barcode is not available for transfer (current status: :status).', [
+                                'barcode' => $garment->barcode,
+                                'status' => $garment->current_status,
+                            ]),
                     ]);
                 }
 
@@ -353,10 +357,11 @@ class TransferService
                 if ($garment->current_status !== Garment::STATUS_RESERVED
                     || ! $this->isReservedForRequest($garment, $request->id)) {
                     throw ValidationException::withMessages([
-                        'request' => __('Garment :barcode is no longer reserved for this transfer (current status: :status). Dispatch cancelled.', [
-                            'barcode' => $garment->barcode,
-                            'status' => $garment->current_status,
-                        ]),
+                        'request' => FrozenGarmentRefusal::copy($garment, 'a transfer dispatch')
+                            ?? __('Garment :barcode is no longer reserved for this transfer (current status: :status). Dispatch cancelled.', [
+                                'barcode' => $garment->barcode,
+                                'status' => $garment->current_status,
+                            ]),
                     ]);
                 }
             }
@@ -743,12 +748,15 @@ class TransferService
                 ]);
             }
 
+            // Session 7.2 (decision 16): the frozen copy is named on the
+            // pre-transaction pass too — the same refusal either side of the lock.
             if (! $garment->isAvailable()) {
                 throw ValidationException::withMessages([
-                    'garments' => __('Garment :barcode is not available for transfer (current status: :status).', [
-                        'barcode' => $garment->barcode,
-                        'status' => $garment->current_status,
-                    ]),
+                    'garments' => FrozenGarmentRefusal::copy($garment, 'a transfer request')
+                        ?? __('Garment :barcode is not available for transfer (current status: :status).', [
+                            'barcode' => $garment->barcode,
+                            'status' => $garment->current_status,
+                        ]),
                 ]);
             }
 
