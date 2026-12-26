@@ -99,7 +99,12 @@ class CashTransaction extends Model
      * subset its flow writes):
      */
 
-    /** 6.3 — the SaleCompleted listener: one credit per cash-method payment row. */
+    /**
+     * 6.3 — SaleCollectionListener (ADR-027): one CREDIT per cash-method
+     * `sale_payments` row, on the completing user's salesperson account,
+     * reference `sale_invoice`, posted in the listener's own transaction
+     * after the sale's commit (idempotent per invoice).
+     */
     public const TYPE_SALE_COLLECTION = 'sale_collection';
 
     /** 6.2 — WF-13: the salesperson-account debit on handover completion. */

@@ -276,13 +276,20 @@ describe('physical return lifecycle E2E — WF-10 end to end', function () {
             ->and($return->items()->first()->disposition)->toBe(ReturnItem::DISPOSITION_RESTOCK)
             ->and($garments[0]->fresh()->current_status)->toBe(Garment::STATUS_SOLD, 'a pending return touches nothing');
 
-        // THE APPROVAL (within the 5000 default limit) — paper only.
+        // THE APPROVAL (within the 5000 default limit) — paper only. The
+        // cash ledger baseline is taken AFTER the sale: Session 6.3 (docs/23
+        // §3.7 decision 1, ADR-027) made a cash POS sale post its own
+        // `sale_collection` row on the SALESPERSON account — approval must
+        // leave the ledger EXACTLY as the sale left it.
+        $cashRowsBeforeApproval = CashTransaction::count();
+
         $this->returns->approveReturn($return->fresh(), supervisor($this->b1));
 
         expect($return->fresh()->refund_status)->toBe(SalesReturn::REFUND_STATUS_APPROVED)
             ->and($return->fresh()->approved_by)->not()->toBeNull()
             ->and($garments[0]->fresh()->current_status)->toBe(Garment::STATUS_SOLD, 'approval is paper state')
-            ->and(CashTransaction::count())->toBe(0, 'approval moved no money');
+            ->and(CashTransaction::count())->toBe($cashRowsBeforeApproval, 'approval moved no money')
+            ->and(CashTransaction::query()->distinct()->pluck('transaction_type')->all())->toBe([CashTransaction::TYPE_SALE_COLLECTION], 'the only cash row in the world is the sale\'s own collection — on the SALESPERSON account, never the branch');
 
         // THE COMPLETION — cash refund, branch debit exact, restore.
         $branchAccount = orpBranchAccount($this->b1->id);

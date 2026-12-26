@@ -12,8 +12,11 @@ use Illuminate\Support\Facades\Schema;
  * FK; validated in SaleService). `reference_number` is required for methods
  * where payment_methods.requires_reference = true (bkash, nagad, bank, card).
  *
- * The Phase 6 Cash module will add a listener on SaleCompleted that posts a
- * cash-transaction row for cash payments to the salesperson's cash account.
+ * The Phase 6 Cash module's listener on SaleCompleted posts a cash-transaction
+ * row for cash payments to the salesperson's cash account — landed in Session
+ * 6.3 as App\Modules\Cash\Listeners\SaleCollectionListener: ONE
+ * `sale_collection` credit per cash-method row here, on the completing
+ * user's salesperson account, after the sale's commit (ADR-027).
  */
 return new class extends Migration
 {

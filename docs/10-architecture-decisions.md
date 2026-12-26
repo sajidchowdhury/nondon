@@ -822,6 +822,78 @@ WF-11 (docs/04) routes returned garments back to their original physical branche
 
 ---
 
+## ADR-027: Sale Collection — the SaleCompleted Listener, the Salesperson-Account Credit, and the Post-Commit Money Rule (Phase 6)
+
+**Status:** Accepted
+**Date:** December 2026
+**Session:** Phase 6.3 (docs/23) — decided in writing at the Phase 6 gate (docs/24 §4.2 crux A, §3.7 decisions 1 + 4); landed in this session's commit per that binding.
+
+### Context
+
+Phase 3 opened a loop: POS sales take cash, but no cash ledger existed (the 000093 hand-off: branch mirrors "may sit below zero until Phase 6's sale_collection / handover writers record the cash a branch physically holds"). The gate decided that cash collected at POS credits the SALESPERSON's account, not the branch — WF-13's entire premise is coherent only if collections land on the per-user account first (decision 1) — and that the listener runs after the sale's commit in its own transaction, idempotent and failure-safe (decision 4). `SaleCompleted` had existed since Phase 3 with a slot for this listener (docs/23 §3.8 anchor 8), dispatched by `SaleService` — but INSIDE the sale's transaction: a latent ADR-021 mismatch that was harmless only while no listener existed.
+
+### Decision
+
+1. **ONE `sale_collection` credit per cash-method `sale_payments` row, on the COMPLETING USER's salesperson account** (reference `sale_invoice`, actor the completing user, `performed_at` stamped app-side by the ledger writer). Cash is `PaymentMethod.is_cash_method`, read at handling time (forward-only — decision 14), never the method NAME; a soft-deactivated method's row still resolves and still decides. Non-cash rails never post; a partial cash + bKash sale posts exactly its cash leg; a fully non-cash sale posts nothing AND provisions no account (decision 8: a touch that posts nothing is not a touch). Supervisor/admin sales credit THEIR accounts (every selling user is provisionable — BRD §4). Offline-synced invoices are skipped (`@deferred(Phase 8)` — the offline sync engine owns when offline cash is recognized). Online orders never reach the listener (they are `online_orders`; COD is recognized at courier settlement — the Phase 4 boundary that stands).
+2. **The dispatch moved AFTER the sale's transaction.** `SaleService::complete()` now captures `$invoice = DB::transaction(...)` and dispatches once it returns — the ADR-021 placement the event's own docblock had always claimed. A structural test pins the position and the capture (a `return DB::transaction(` would make everything after it unreachable dead code — a bug this session introduced live and caught with its own end-to-end test).
+3. **The listener opens its OWN transaction and never throws a ledger refusal into the POS flow.** The SALE stands (committed, immutable); a refusal — an INACTIVE salesperson account (the admin off-switch), or any typed `CashLedgerException` — rolls the listener's transaction back to zero rows, is logged with the invoice, the legs and the named reason (never silent), and is REPORTED through `SaleCollectionResult` (POSTED / ALREADY_RECORDED / NO_CASH / REFUSED / SKIPPED). The missing cash row is what the account-ledger reconciliation and the handover balance surface; a manual re-trigger of the event after the admin reactivates the account posts it (tested).
+4. **Idempotent per invoice under REAL contention.** The INVOICE row locks FOR UPDATE first (the `OnlinePaymentService` re-record-guard pattern: lock the document, re-verify INSIDE the lock), then the guard checks for existing `sale_collection` rows on the `sale_invoice` reference; a re-fired event or a concurrent double dispatch posts nothing twice — proven on the two-connection harness (`SaleCollectionConcurrencyTest` race A).
+5. **Money-only.** Zero garment movement, zero garment status change, the branch drawer NEVER credited by a sale (funded BY handovers — decision 1); the flow introduces exactly the `sale_collection` type (rule 11's type-set guard).
+6. Registered in `CashServiceProvider::boot()` by the module provider convention (the Online/Transfers pattern); `SaleService` imports nothing from the Cash module.
+
+### Rejected alternatives
+
+- **Crediting the branch account directly:** the gate's rejection — it makes WF-13's salesperson balance a fiction and breaks the two-leg handover honesty.
+- **Leaving the dispatch inside the sale transaction:** violates ADR-021 — a listener failure would roll a committed sale back, and the listener's writes would ride inside the sale's transaction.
+- **`ShouldDispatchAfterCommit` on the event:** defers the listeners to the outermost commit — under RefreshDatabase that is the test's own outer transaction, so the ledger rows would be unobservable to tests; the explicit after-transaction dispatch is deterministic in production and in tests alike.
+- **Throwing the refusal into the POS request** (the sale already committed; the cashier would see an error for a saved sale) **or silently skipping it** (the plan's named red line).
+- **A `sale_payment_id` column on the ledger for per-row uniqueness:** schema growth docs/03 does not define; all legs post in ONE transaction on ONE account (partial failure is impossible by construction), so the invoice-level guard is sufficient.
+
+### Consequences
+
+- WF-13's salesperson balance is real: cash in hand appears on the account the moment a sale commits; the handover custody rule and the closing's informational residue line read true numbers.
+- Phase 9's reporting listener can subscribe to the same after-commit event without touching `SaleService`.
+- The ledger may momentarily lag the sale (post-commit); the reconciliation surfaces a missing row, and the re-trigger repairs it.
+
+---
+
+## ADR-028: Expected Closing Cash from the Ledger — the WF-14 Formula Mapping, the Day Window in Application Time, and the Double-Submit Backstop
+
+**Status:** Accepted
+**Date:** December 2026
+**Session:** Phase 6.3 (docs/23) — decided at the Phase 6 gate (docs/24, §3.7 decision 5); landed here with the formula mapping and the timezone discipline the gate bound.
+
+### Context
+
+WF-14's formula is narrative (docs/04 and docs/03 §8.2: "Opening + Cash Sales Collections − Cash Refunds − Approved Cash Expenses − Cash Handovers to supervisor"). The gate decided the ledger is truth: expected cash is derived from the closing account's ledger rows, the opening is the previous closing's counted cash, the window is the Dhaka day, and the salesperson residue is informational only.
+
+### Decision
+
+1. **`CashClosingService::computeExpected(branch, closingDate)` returns a per-term breakdown**: `opening_cash` = the chronologically previous closing's `counted_cash` for the same branch (none → 0) — the counted truth carried forward, never the fast-read mirror; `credits`/`debits` grouped by ledger type inside the window; `handover_in`, `refunds` (`|refund_disbursement|`), `expenses` (`|expense|`) and `courier_settlement` as the named lines the 6.7 screen renders; `net_movements`; `expected_closing_cash = opening_cash + Σ credits − Σ debits`; `salesperson_residue` (Σ the branch's users' salesperson-account balances, via `CashQueryService`) returned ALONGSIDE — never mixed into expected.
+2. **The window is EVERY row on the account**: `[day 00:00, day 24:00)` in APPLICATION time (`config('app.timezone')` = Asia/Dhaka — the 5.9 lesson: boundaries are Carbon objects computed app-side and bound as app-time strings against the app-side `performed_at` stamps; never `DATE(performed_at)` in the DB session clock, which runs UTC while "today" is Dhaka). Every ledger row inside the window counts, with NO type filter: the narrative formula's named terms are today's rows (`handover_in` IS the "Cash Sales Collections" term — collections enter the branch drawer THROUGH handovers, decision 1; `refund_disbursement` and `expense` are the debits), and every later writer (`adjustment` 6.4, `opening_balance` 6.7, `supplier_payment` 6.6) is counted by construction — a closing that ignored a type would misstate the drawer the day that type's writer landed. Proven: a `supplier_payment` and an `adjustment` row in the window move expected by exactly their amounts.
+3. **The online channel closes on its `online_channel` account identically** — the channel's credit vocabulary is {`courier_settlement`, `advance_receipt`} (ADR-026's Path B reimbursement IS money into the channel's custody — the plan's "courier_settlement credits" read is completed here, recorded in docs/23's 6.3 execution notes) minus its `refund_disbursement` debits (Path A). No salesperson residue on the channel.
+4. **`submit()` computes UNDER the closing account lock** (decision 5: a concurrent handover/expense cannot skew the window mid-computation). There is no document row to lock first — the closing IS the document being created — so the account row is the single serialization point for every ledger writer on that drawer. One transaction: lock account → friendly same-day guard → compute → insert → audit.
+5. **Double-submit safety is TWO-LAYERED.** The friendly guard refuses a committed duplicate by name with zero writes; the DB backstop `UNIQUE(branch_id, closing_date)` catches a concurrent double-submit the guard never saw — its 23505 is converted to the SAME named refusal, naming the BACKSTOP as the layer that caught it. The insert runs in its own SAVEPOINT so the 23505 never poisons the enclosing transaction (the winner lookup needs a live transaction); the SQLSTATE is the only classifier (the 6.1 rule — a 55P03 lock timeout is rethrown, never read as a duplicate). Proven by a real race: a separate PHP process reaches the INSERT against an uncommitted competitor, waits on the reserved index entry, and takes the 23505.
+6. **Closings are immutable post-submit and write NO ledger row.** The three money facts are written ONCE; `discrepancy` is `GENERATED ALWAYS AS (counted − expected) STORED`; later ledger movements never re-derive the snapshot (the service exposes exactly `computeExpected` + `submit`); `REFERENCE_TYPE_CASH_CLOSING` is reserved and never written (6.4's explicit admin adjustment is the phase's only exception). Audit `cash.closing.submit` INSIDE the transaction (the full breakdown: terms, window + timezone, residue, previous closing, account); `CashClosingSubmitted` AFTER the commit.
+7. **Authority and validation (the §3.5 matrix row).** The `cash.closing.submit` token is required; a NON-admin must be assigned to the branch being closed (the admin may close any branch — "sees everything"); the closing account must exist and be active (a deactivated drawer is not closed); a malformed/overflow closing date, a FUTURE day (application time) and a negative count are refused by name; an EMPTY drawer (0.00) is a legitimate count.
+
+### Rejected alternatives
+
+- **A per-type formula (counting only handover_in/refund/expense):** misstates expected the moment another writer lands; the no-type-filter rule is what keeps the formula total.
+- **Omitting the online channel's `advance_receipt` credits:** a Path B day would show a false discrepancy.
+- **Reading `opening_cash` from `current_balance`:** the mirror is a fast-read of RECORDED flows, not of the physical drawer; the previous COUNTED truth is the only honest opening.
+- **DB-side day boundaries (`DATE(performed_at)` / the session timezone):** the 5.9 vanish-window bug applied to money — the Dhaka 00:10 row is UTC 18:10 of the previous UTC date.
+- **Catching the 23505 inside the outer transaction without a savepoint:** PostgreSQL aborts the transaction after the failed INSERT; the winner lookup would itself fail (25P02).
+- **A `cash_closing` ledger row to "record" the closing:** closings observe; they never move money.
+
+### Consequences
+
+- 6.4 resolves discrepancies against a stored, immutable, ledger-explained expected; 6.7 renders the breakdown term by term.
+- Every future cash writer on a closing account is automatically inside the formula — a writer's session needs no closing change and must never add a type filter.
+- The two-connection harness now covers the submit-vs-handover and double-submit classes; the backstop race needs a separate PHP process (a fork shares libpq sockets and its exit kills the parent's sessions).
+
+---
+
 ## Summary of ADRs
 
 
@@ -853,6 +925,8 @@ WF-11 (docs/04) routes returned garments back to their original physical branche
 | ADR-024 | Exchange Modeling — a Return Plus a Linked New Sale | Accepted |
 | ADR-025 | Refund Cash Boundary — the Branch Account and the refund_disbursement Writer (Phase 6 Hand-off) | Accepted |
 | ADR-026 | Online Returns (WF-11) — the Two Refund Paths, the COD-Settlement Gate, and the Inter-Account Reimbursement Pair | Accepted |
+| ADR-027 | Sale Collection — the SaleCompleted Listener, the Salesperson-Account Credit, and the Post-Commit Money Rule (Phase 6) | Accepted |
+| ADR-028 | Expected Closing Cash from the Ledger — the WF-14 Formula Mapping, the Day Window in Application Time, and the Double-Submit Backstop | Accepted |
 
 ---
 

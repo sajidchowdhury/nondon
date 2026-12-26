@@ -677,6 +677,11 @@ describe('routes — policy wiring end-to-end', function () {
             'payments' => [['method' => 'cash', 'amount' => 1000]],
         ]);
 
+        // Session 6.3 (docs/23 §3.7 decision 1, ADR-027): the cash sale posts
+        // its own `sale_collection` row — the initiation guard below reads a
+        // baseline taken AFTER the sale, so it asserts exactly the intent.
+        $cashRowsBeforeReturn = DB::table('cash_transactions')->count();
+
         $response = $this->postJson('/returns', [
             'original_sale_invoice_id' => $invoice->id,
             'garment_ids' => [$garment->id],
@@ -692,7 +697,7 @@ describe('routes — policy wiring end-to-end', function () {
             ->and((float) $return->total_refund_amount)->toBe(1000.0)
             ->and($garment->fresh()->current_status)->toBe(Garment::STATUS_SOLD, 'a pending return restores NOTHING')
             ->and(InventoryMovement::where('reference_type', 'return')->count())->toBe(0, 'no stock movement on initiation')
-            ->and(DB::table('cash_transactions')->count())->toBe(0, 'no cash movement on initiation')
+            ->and(DB::table('cash_transactions')->count())->toBe($cashRowsBeforeReturn, 'no cash movement on initiation — the sale\'s own sale_collection (Session 6.3) is untouched')
             ->and(GarmentCurrentStock::find($garment->id)->current_status)->toBe(Garment::STATUS_SOLD);
     });
 });

@@ -400,6 +400,12 @@ describe('initiatePhysicalReturn — the eligibility matrix (every rule named)',
         [$invoice, $garments] = retCompletedSale($this->b1, null, 2, 1000);
         $initiator = salesperson($this->b1);
 
+        // Session 6.3 (docs/23 §3.7 decision 1, ADR-027): the fixture's cash
+        // POS sale posts its own `sale_collection` row — the zero-cash guard
+        // below reads a baseline taken AFTER the sale (its row is legitimate
+        // and must stay untouched).
+        $cashRowsBefore = CashTransaction::count();
+
         $return = $this->service->initiatePhysicalReturn(
             $invoice,
             $garments->pluck('id')->all(),
@@ -425,7 +431,7 @@ describe('initiatePhysicalReturn — the eligibility matrix (every rule named)',
         }
 
         expect(InventoryMovement::where('movement_type', InventoryMovement::TYPE_RETURN_FROM_CUSTOMER)->count())->toBe(0)
-            ->and(CashTransaction::count())->toBe(0);
+            ->and(CashTransaction::count())->toBe($cashRowsBefore, 'initiation wrote no cash row — the ledger is exactly what the sale left it');
 
         // Audit inside the transaction (category returns).
         $log = AuditLog::where('action', 'return.initiate')->latest('id')->first();
@@ -637,14 +643,17 @@ describe('approve / reject — the refund approval state machine (decision 11)',
         $return = $this->service->initiatePhysicalReturn($invoice, $garments->pluck('id')->all(), 'reason', salesperson($this->b1));
         $approver = supervisor($this->b1);
 
+        $cashRowsBefore = CashTransaction::count();
+
         $approved = $this->service->approveReturn($return, $approver);
 
         expect($approved->refund_status)->toBe(SalesReturn::REFUND_STATUS_APPROVED)
             ->and($approved->approved_at)->not()->toBeNull();
 
-        // Zero cash/stock impact: approval is paper.
+        // Zero cash/stock impact: approval is paper — the ledger is exactly
+        // what the fixture sale left it (its own sale_collection, 6.3).
         expect($garments[0]->fresh()->current_status)->toBe(Garment::STATUS_SOLD)
-            ->and(CashTransaction::count())->toBe(0)
+            ->and(CashTransaction::count())->toBe($cashRowsBefore)
             ->and(InventoryMovement::where('movement_type', InventoryMovement::TYPE_RETURN_FROM_CUSTOMER)->count())->toBe(0);
 
         $log = AuditLog::where('action', 'return.approve')->latest('id')->first();
@@ -707,11 +716,13 @@ describe('approve / reject — the refund approval state machine (decision 11)',
         $return = $this->service->initiatePhysicalReturn($invoice, $garments->pluck('id')->all(), 'reason', salesperson($this->b1));
         $approver = supervisor($this->b1);
 
+        $cashRowsBefore = CashTransaction::count();
+
         $rejected = $this->service->rejectReturn($return, $approver, 'Garment worn, not resellable');
 
         expect($rejected->refund_status)->toBe(SalesReturn::REFUND_STATUS_REJECTED)
             ->and($garments[0]->fresh()->current_status)->toBe(Garment::STATUS_SOLD, 'a rejected return restores NOTHING')
-            ->and(CashTransaction::count())->toBe(0);
+            ->and(CashTransaction::count())->toBe($cashRowsBefore, 'a rejected return writes no cash row — the ledger is exactly what the sale left it');
 
         $log = AuditLog::where('action', 'return.reject')->latest('id')->first();
         expect($log)->not()->toBeNull()
@@ -783,7 +794,12 @@ describe('completePhysicalReturn — WF-10 step 5 (the atomic core)', function (
             ->and($completed->refund_reference)->toBeNull();
 
         // THE REFUND DEBIT: one append-only row, balance_after exact.
-        $cash = CashTransaction::first();
+        // The refund row by its OWN identity (Session 6.3: the fixture sale's
+        // sale_collection row precedes it in the ledger).
+        $cash = CashTransaction::where('transaction_type', CashTransaction::TYPE_REFUND_DISBURSEMENT)
+            ->where('reference_type', 'return')
+            ->where('reference_id', $return->id)
+            ->first();
         expect($cash)->not()->toBeNull()
             ->and($cash->transaction_type)->toBe(CashTransaction::TYPE_REFUND_DISBURSEMENT)
             ->and((float) $cash->amount)->toBe(-1000.0)
@@ -815,7 +831,11 @@ describe('completePhysicalReturn — WF-10 step 5 (the atomic core)', function (
     it('honors the refund-method rules — digital rails REQUIRE the reference, cash does not, invalid methods are named', function () {
         [$return, $garments] = retApprovedReturn($this->b1);
 
-        // bkash WITHOUT reference → named rejection, zero side effects.
+        // bkash WITHOUT reference → named rejection, zero side effects (the
+        // cash baseline is taken after the fixture sale — its own
+        // sale_collection row, Session 6.3, must stay untouched).
+        $cashRowsBefore = CashTransaction::count();
+
         try {
             $this->service->completePhysicalReturn($return->fresh(), salesperson($this->b1), 'bkash');
             $this->fail('bkash refunds require a reference');
@@ -825,7 +845,7 @@ describe('completePhysicalReturn — WF-10 step 5 (the atomic core)', function (
 
         expect($return->fresh()->refund_status)->toBe(SalesReturn::REFUND_STATUS_APPROVED)
             ->and($garments[0]->fresh()->current_status)->toBe(Garment::STATUS_SOLD)
-            ->and(CashTransaction::count())->toBe(0);
+            ->and(CashTransaction::count())->toBe($cashRowsBefore);
 
         // bkash WITH reference → completes; the reference is recorded (WF-10 5c).
         $completed = $this->service->completePhysicalReturn($return->fresh(), salesperson($this->b1), 'bkash', 'BKX-TRX-000111');
@@ -875,6 +895,7 @@ describe('completePhysicalReturn — WF-10 step 5 (the atomic core)', function (
         FiscalYear::where('is_active', true)->update(['is_closed' => true]);
 
         $beforeMovements = InventoryMovement::count();
+        $cashRowsBefore = CashTransaction::count();
 
         try {
             $this->service->completePhysicalReturn($return->fresh(), salesperson($this->b1), 'cash');
@@ -884,7 +905,7 @@ describe('completePhysicalReturn — WF-10 step 5 (the atomic core)', function (
         }
 
         expect(InventoryMovement::count())->toBe($beforeMovements)
-            ->and(CashTransaction::count())->toBe(0)
+            ->and(CashTransaction::count())->toBe($cashRowsBefore, 'no cash row — the ledger is exactly what the fixture sale left it')
             ->and($garments[0]->fresh()->current_status)->toBe(Garment::STATUS_SOLD)
             ->and($return->fresh()->refund_status)->toBe(SalesReturn::REFUND_STATUS_APPROVED);
     });
@@ -952,17 +973,29 @@ describe('completePhysicalReturn — WF-10 step 5 (the atomic core)', function (
 
     it('THE CASH HAND-OFF GUARD: the return path writes ONLY refund_disbursement cash rows (query-level, the 4.8 boundary pattern)', function () {
         [$return] = retApprovedReturn($this->b1);
+
+        // Session 6.3 (docs/23 §3.7 decision 1, ADR-027): the fixture's cash
+        // POS sale now legitimately posts its own `sale_collection` row, so
+        // the query-level guard reads the type set the RETURN PATH
+        // INTRODUCES (before/after the completion) — the ADR-025 boundary
+        // assertion, stated against today's ledger.
+        $typesBefore = DB::table('cash_transactions')->distinct()->pluck('transaction_type')->all();
+
         $this->service->completePhysicalReturn($return->fresh(), salesperson($this->b1), 'nagad', 'NG-REF-1');
 
-        $types = DB::table('cash_transactions')->distinct()->pluck('transaction_type')->all();
+        $typesAfter = DB::table('cash_transactions')->distinct()->pluck('transaction_type')->all();
+        $introduced = array_values(array_diff($typesAfter, $typesBefore));
 
-        expect($types)->toBe([CashTransaction::TYPE_REFUND_DISBURSEMENT], 'the refund path writes ONLY refund_disbursement rows')
+        expect($typesBefore)->toBe([CashTransaction::TYPE_SALE_COLLECTION], 'the only cash row before the completion is the fixture sale\'s own collection')
+            ->and($introduced)->toBe([CashTransaction::TYPE_REFUND_DISBURSEMENT], 'the return path INTRODUCES ONLY refund_disbursement rows — never a second type')
+            ->and(DB::table('cash_transactions')->where('transaction_type', CashTransaction::TYPE_REFUND_DISBURSEMENT)->count())->toBe(1)
             // And the 5.4 migration's hand-off: the branch account exists and took the debit.
             ->and(retBranchAccount($this->b1->id)->current_balance)->toBe('-1000.00');
     });
 
     it('a zero-amount refund completes with NO cash row (the amount <> 0 CHECK records only money that moved)', function () {
         [$invoice, $garments] = retCompletedSale($this->b1, null, 1, 500);
+        $cashRowsBefore = CashTransaction::count();
         $return = $this->service->initiatePhysicalReturn($invoice, $garments->pluck('id')->all(), 'reason', salesperson($this->b1));
         $this->service->approveReturn($return, supervisor($this->b1));
 
@@ -976,7 +1009,7 @@ describe('completePhysicalReturn — WF-10 step 5 (the atomic core)', function (
         $completed = $this->service->completePhysicalReturn($return->fresh(), salesperson($this->b1), 'cash');
 
         expect($completed->refund_status)->toBe(SalesReturn::REFUND_STATUS_COMPLETED)
-            ->and(CashTransaction::count())->toBe(0, 'no money moved — no ledger row')
+            ->and(CashTransaction::count())->toBe($cashRowsBefore, 'no money moved — NO refund row (the ledger is exactly what the fixture sale left it: its own collection)')
             ->and($garments[0]->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE, 'the restore still happened');
     });
 });
@@ -1113,6 +1146,7 @@ describe('the defective path — two governed movements, the auto-linked damage 
 describe('partial returns — any subset, across visits', function () {
     it('returns one of three items today and another next week — both succeed, totals per return exact', function () {
         [$invoice, $garments] = retCompletedSale($this->b1, null, 3, 1000);
+        $cashRowsBefore = CashTransaction::count();
         $initiator = salesperson($this->b1);
 
         // Visit 1: one item.
@@ -1138,7 +1172,10 @@ describe('partial returns — any subset, across visits', function () {
             ->and($garments[1]->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE)
             // Ledger + cash consistent across the two visits.
             ->and(InventoryMovement::where('movement_type', InventoryMovement::TYPE_RETURN_FROM_CUSTOMER)->count())->toBe(2)
-            ->and(CashTransaction::count())->toBe(2)
+            // The fixture sale's own sale_collection (Session 6.3) + exactly
+            // the two visit debits.
+            ->and(CashTransaction::count())->toBe($cashRowsBefore + 2)
+            ->and(CashTransaction::where('transaction_type', CashTransaction::TYPE_REFUND_DISBURSEMENT)->count())->toBe(2)
             ->and((float) retBranchAccount($this->b1->id)->current_balance)->toBe(-2000.0);
     });
 });

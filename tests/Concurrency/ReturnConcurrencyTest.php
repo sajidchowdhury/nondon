@@ -355,7 +355,10 @@ describe('return vs return of different items — both succeed, ledger + cash co
             ->and($garments[1]->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE);
 
         // Ledger + cash consistent: two debits, the chain exact.
-        $rows = DB::table('cash_transactions')->orderBy('id')->get();
+        // Scoped to the BRANCH account: the fixture sale's own
+        // sale_collection (Session 6.3, decision 1) sits on the salesperson
+        // account — the branch's chain is exactly the two debits.
+        $rows = DB::table('cash_transactions')->where('cash_account_id', $account->id)->orderBy('id')->get();
         expect($rows)->toHaveCount(2)
             ->and((float) $rows[0]->amount)->toBe(-1000.0)
             ->and((float) $rows[0]->balance_after)->toBe(1000.0)
@@ -463,7 +466,9 @@ describe('refund debit vs refund debit — the account lock serializes, the mirr
 
         expect($completed->refund_status)->toBe('completed');
 
-        $ledger = DB::table('cash_transactions')->orderBy('id')->get();
+        // Scoped to the BRANCH account (the fixture sale's sale_collection
+        // sits on the salesperson account — Session 6.3, decision 1).
+        $ledger = DB::table('cash_transactions')->where('cash_account_id', $account->id)->orderBy('id')->get();
         expect($ledger)->toHaveCount(3)
             ->and((float) $ledger[0]->amount)->toBe(1000.0) // the opening balance row
             ->and((float) $ledger[1]->amount)->toBe(-600.0)

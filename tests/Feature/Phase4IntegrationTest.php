@@ -1091,12 +1091,22 @@ describe('audit completeness — all Phase 4 actions', function () {
 
         $auditsBefore = AuditLog::count();
 
+        // Session 6.3 (docs/23 §3.7 decision 1, ADR-027): the cash POS sale
+        // above now legitimately posts its own `sale_collection` row, so the
+        // world count is no longer the constant 1. The assertion states the
+        // INTENT exactly: the rejected settlement wrote NO cash row — the
+        // ledger is exactly what it was (the sale's collection + the
+        // confirmed settlement's credit), by count AND by type set.
+        $cashRowsBefore = CashTransaction::count();
+
         expect(fn () => app(CourierSettlementService::class)->confirmSettlement($confirmedSettlement->setRelation('lines', $confirmedSettlement->lines()->get()), $retrySupervisor))
             ->toThrow(ValidationException::class);
 
         expect(AuditLog::count())->toBe($auditsBefore, 'the rejected settlement wrote no audit rows')
             ->and(CourierSettlement::count())->toBe(1)
-            ->and(CashTransaction::count())->toBe(1);
+            ->and(CashTransaction::count())->toBe($cashRowsBefore, 'the rejected settlement wrote no cash row')
+            ->and(CashTransaction::query()->distinct()->orderBy('transaction_type')->pluck('transaction_type')->all())
+            ->toBe([CashTransaction::TYPE_COURIER_SETTLEMENT, CashTransaction::TYPE_SALE_COLLECTION]);
     });
 });
 

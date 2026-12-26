@@ -28,10 +28,12 @@ use Illuminate\Validation\ValidationException;
  * The headline method is complete(): it locks every garment in the cart with
  * SELECT ... FOR UPDATE, re-verifies saleability inside the lock, records the
  * sale movement per garment, creates the invoice + items + payments, links
- * the customer, snapshots the return policy, dispatches SaleCompleted, and
- * audits sale.complete — all in a single DB transaction. If any garment
+ * the customer, snapshots the return policy, and audits sale.complete — all
+ * in a single DB transaction. If any garment
  * becomes unavailable between cart-build and completion (another cashier),
- * the specific garment is flagged and the whole transaction rolls back.
+ * the specific garment is flagged and the whole transaction rolls back. The
+ * SaleCompleted domain event is dispatched AFTER that transaction commits
+ * (ADR-021 — the Session 6.3 Cash listener runs in its own transaction).
  *
  * This mirrors the Phase 2 ReceivingService atomic-transaction + per-unit
  * InventoryMovementService::record + per-document AuditableEvent + domain
@@ -122,7 +124,7 @@ class SaleService
 
         // ── Transaction ────────────────────────────────────────────────────
 
-        return DB::transaction(function () use (
+        $invoice = DB::transaction(function () use (
             $salesperson, $branch, $fiscalYear, $resolvedItems,
             $paymentLines, $customerId, $subtotal, $totalDiscount,
             $totalAmount, $totalPaid, $saleType, $notes
@@ -247,11 +249,18 @@ class SaleService
                 'reason' => null,
             ]));
 
-            // Dispatch the SaleCompleted domain event (Phase 6 Cash will listen).
-            event(new SaleCompleted($invoice->fresh()));
-
             return $invoice->fresh();
         });
+
+        // Dispatch the SaleCompleted domain event AFTER the sale's commit
+        // (ADR-021). Session 6.3 moved this dispatch OUT of the transaction
+        // closure: the Phase 3 placement predated any listener; the Phase 6
+        // SaleCollectionListener runs in its OWN transaction and must never
+        // ride inside the sale's (a cash-posting failure can never roll a
+        // committed sale back — docs/23 §3.7 decision 4, ADR-027).
+        event(new SaleCompleted($invoice));
+
+        return $invoice;
     }
 
     /**
