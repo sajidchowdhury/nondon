@@ -241,7 +241,7 @@ Operational lists (open counts, the approval queue, the pending reports) pin non
 - [x] **Item 4** — Eighteen design decisions DECIDED in writing with rejected alternatives (§4 / docs/25 §3.7): the status-based freeze · the freezable/expected sets · missing-at-submit · admin-only adjustments · proposed-then-decided adjustments · history-preserving recovery/misplaced · documentation-first discrepancy resolution · numbering/tokens/registry/projection/deferrals.
 - [x] **Item 5** — Index plan + performance + ADR-018/timezone discipline binding on the implementing sessions (§5).
 - [x] **No feature code, no schema change, no route change in this session's diff** (docs-only: docs/25 new, docs/26 new, docs/11 gate annotation, docs/25 tracker row, CURRENT-STATUS next-actions).
-- [ ] **Committed AND pushed** (`docs(phase-7): session breakdown + pre-implementation safety review — gate PASS, anchors evidenced, cruxes decided`).
+- [x] **Committed AND pushed** (`docs(phase-7): session breakdown + pre-implementation safety review — gate PASS, anchors evidenced, cruxes decided` — `d441e85`).
 
 **GATE VERDICT: PASS. Session 7.1 (Stock-Control Data Model, Numbering, Policies + the Movement Registry) may begin.**
 

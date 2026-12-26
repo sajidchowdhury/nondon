@@ -15,7 +15,7 @@
 
 | Session | Status | Commit |
 |---|---|---|
-| 7.0 Phase 7 Pre-Implementation Safety Review (GATE) | COMPLETE | (hash recorded post-push) |
+| 7.0 Phase 7 Pre-Implementation Safety Review (GATE) | COMPLETE | d441e85 |
 | 7.1 Stock-Control Data Model, Numbering, Policies + the Movement Registry | PENDING | — |
 | 7.2 Stock Count Initiate — Expected Snapshot + Freeze (WF-17 steps 1-2, WF-18) | PENDING | — |
 | 7.3 Physical Count + Completion (WF-17 steps 3-4) | PENDING | — |
@@ -206,7 +206,7 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 - [x] All design cruxes decided in writing with the rejected alternatives documented (§3.7 decisions 1-18; the gate restates them binding).
 - [x] Full suite green on fresh PostgreSQL (1,923/10,919 exact — one uninterrupted run, 424.13s) + Pint 472 clean — evidence quoted in docs/26 §0/§2/§6.
 - [x] No feature code, no schema change, no route change in this session's diff (route:list 128 unchanged).
-- [ ] Committed AND pushed (`docs(phase-7): session breakdown + pre-implementation safety review — gate PASS, anchors evidenced, cruxes decided`).
+- [x] Committed AND pushed (`docs(phase-7): session breakdown + pre-implementation safety review — gate PASS, anchors evidenced, cruxes decided` — `d441e85`).
 
 ---
 
