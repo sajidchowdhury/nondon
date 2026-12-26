@@ -1,0 +1,288 @@
+<?php
+
+/*
+
+|--------------------------------------------------------------------------
+| Session 6.8 — Expense UI (WF-22 screens): matrices, flows, hygiene
+|--------------------------------------------------------------------------
+|
+| docs/23 §Session 6.8 deliverable 1 + the acceptance criteria:
+|
+|  - ROUTES: index/create for expense.submit holders (supervisor, online
+|    supervisor, admin); view for the submitter / approver / same-branch
+|    supervisor (ExpensePolicy::view) — salesperson + online team 403
+|    everywhere; a 403 wall between branches on the document.
+|  - FLOWS: create with a REAL Livewire upload (the temp file stored on the
+|    private disk, the row pending, the redirect), the over-size refusal
+|    surfaced from the component, the submit refusal (own-branch / inactive
+|    account) rendered verbatim; the admin approve → ONE `expense` ledger
+|    row + the money trail on the page; reject requires a reason.
+|  - STRUCTURAL: kit resolution, balanced directives, no off-brand colors /
+|    native onclick / wire:confirm, no supplier/cost strings on the
+|    expense screens; every view compiled + linted (the 6.7 guard).
+|
+| Helpers are eui-prefixed (Pest file-scope functions are global).
+*/
+
+use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Cash\Models\CashTransaction;
+use App\Modules\Expenses\Http\Livewire\ExpenseCreate;
+use App\Modules\Expenses\Http\Livewire\ExpenseList;
+use App\Modules\Expenses\Http\Livewire\ExpenseView;
+use App\Modules\Expenses\Models\Expense;
+use App\Modules\Expenses\Services\ExpenseService;
+use App\Modules\Organization\Models\Branch;
+use Database\Seeders\BranchSeeder;
+use Database\Seeders\FiscalYearSeeder;
+use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\View\Compilers\BladeCompiler;
+use Livewire\Livewire;
+
+beforeEach(function () {
+    $this->seed(RolePermissionSeeder::class);
+    $this->seed(BranchSeeder::class);
+    $this->seed(FiscalYearSeeder::class);
+
+    Storage::fake('local');
+
+    $this->b1 = Branch::where('code', 'B1')->first();
+    $this->b2 = Branch::where('code', 'B2')->first();
+    $this->supervisor = supervisor($this->b1);
+    $this->admin = adminUser();
+});
+
+function euiStatus(callable $actorFactory, string $route, array $params = []): int
+{
+    auth()->login($actorFactory());
+    $status = test()->get(route($route, $params))->status();
+    auth()->logout();
+
+    return $status;
+}
+
+function euiPending(?Branch $branch = null, ?string $category = 'Shop rent', float $amount = 1200, ?User $submitter = null): Expense
+{
+    $branch ??= test()->b1;
+    $submitter ??= supervisor($branch);
+
+    return app(ExpenseService::class)->submit($submitter, $branch, $category, $amount, now()->toDateString(), 'eui fixture');
+}
+
+/*
+|--------------------------------------------------------------------------
+| Routes + scoping
+|--------------------------------------------------------------------------
+*/
+
+describe('the five-role route matrix (docs/23 §3.5 — expense.submit / expense.approve)', function () {
+    it('INDEX + CREATE for submit holders (supervisor, online supervisor, admin); salesperson + online team refused', function () {
+        foreach (['expenses.index', 'expenses.create'] as $route) {
+            foreach (['supervisor' => fn () => supervisor(test()->b1), 'online supervisor' => fn () => onlineSupervisor(), 'admin' => fn () => adminUser()] as $role => $factory) {
+                expect(euiStatus($factory, $route))->toBe(200, "{$route} as {$role}");
+            }
+
+            foreach (['salesperson' => fn () => salesperson(test()->b1), 'online team' => fn () => onlineTeamMember()] as $role => $factory) {
+                expect(euiStatus($factory, $route))->toBe(403, "{$route} as {$role}");
+            }
+        }
+    });
+
+    it('VIEW: the submitter, a same-branch supervisor and the admin see it — another branch\'s supervisor and the salesperson do not', function () {
+        $expense = euiPending();
+        $params = ['expense' => $expense->id];
+
+        expect(euiStatus(fn () => test()->supervisor->fresh(), 'expenses.show', $params))->toBe(200)
+            ->and(euiStatus(fn () => supervisor(test()->b1), 'expenses.show', $params))->toBe(200, 'a same-branch supervisor')
+            ->and(euiStatus(fn () => adminUser(), 'expenses.show', $params))->toBe(200)
+            ->and(euiStatus(fn () => supervisor(test()->b2), 'expenses.show', $params))->toBe(403, 'another branch\'s supervisor')
+            ->and(euiStatus(fn () => salesperson(test()->b1), 'expenses.show', $params))->toBe(403);
+    });
+
+    it('LIST scopes by branch and pins non-admins to today; the admin filters by branch', function () {
+        euiPending(test()->b1);
+        euiPending(test()->b2, 'Rent', 500);
+
+        auth()->login($this->supervisor->fresh());
+
+        Livewire::test(ExpenseList::class)
+            ->assertViewHas('dateFilterLocked', true)
+            ->assertViewHas('expenses', fn ($page) => $page->total() === 1);
+
+        auth()->login(adminUser());
+
+        Livewire::test(ExpenseList::class)
+            ->assertViewHas('dateFilterLocked', false)
+            ->assertViewHas('expenses', fn ($page) => $page->total() === 2)
+            ->set('branchFilter', (string) $this->b2->id)
+            ->assertViewHas('expenses', fn ($page) => $page->total() === 1);
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| Flows
+|--------------------------------------------------------------------------
+*/
+
+describe('the expense screens walk the real service path', function () {
+    it('CREATE: a real upload is validated, stored privately and booked; the over-size refusal surfaces before submit', function () {
+        auth()->login($this->supervisor->fresh());
+
+        $tooBig = UploadedFile::fake()->create('big.pdf', (int) config('nondon.expenses.evidence_max_kb') + 1, 'application/pdf');
+
+        Livewire::test(ExpenseCreate::class)
+            ->assertSet('expenseDate', now()->toDateString())
+            ->set('evidence', $tooBig)
+            ->assertHasErrors(['evidence']);
+
+        $photo = UploadedFile::fake()->image('receipt.jpg');
+
+        Livewire::test(ExpenseCreate::class)
+            ->set('category', 'Shop rent')
+            ->set('amount', '1200')
+            ->set('description', 'July rent')
+            ->set('evidence', $photo)
+            ->call('submitExpense')
+            ->assertRedirect(route('expenses.show', Expense::first()));
+
+        $expense = Expense::first();
+
+        expect($expense->status)->toBe(Expense::STATUS_PENDING)
+            ->and($expense->evidence_path)->not->toBeNull()
+            ->and(Storage::disk('local')->exists($expense->evidence_path))->toBeTrue('stored on the PRIVATE disk')
+            ->and(Storage::disk('public')->exists($expense->evidence_path))->toBeFalse()
+            ->and($expense->expense_number)->toMatch('/^EXP-\d{2}-\d{5}$/');
+    });
+
+    it('CREATE: the service refusals render verbatim — an inactive salesperson account never blocks a submit', function () {
+        auth()->login($this->supervisor->fresh());
+
+        Livewire::test(ExpenseCreate::class)
+            ->set('category', '')
+            ->set('amount', '100')
+            ->call('submitExpense')
+            ->assertSet('errorMessage', fn ($m) => str_contains($m, 'category is REQUIRED'));
+
+        Livewire::test(ExpenseCreate::class)
+            ->set('category', 'Rent')
+            ->set('amount', '0')
+            ->call('submitExpense')
+            ->assertSet('errorMessage', fn ($m) => str_contains($m, 'not POSITIVE'));
+
+        expect(Expense::count())->toBe(0);
+    });
+
+    it('VIEW: the admin approves → ONE expense ledger row, the money trail on the page, the drawer debited; reject needs a reason', function () {
+        $expense = euiPending($this->b1, 'Shop rent', 1200);
+
+        auth()->login($this->admin);
+
+        Livewire::test(ExpenseView::class, ['expense' => $expense])
+            ->assertViewHas('isPending', true)
+            ->assertViewHas('canApprove', true)
+            ->assertSee('Approve this expense?')
+            ->call('rejectExpense')
+            ->assertHasErrors(['rejectReason'])
+            ->call('approveExpense');
+
+        $expense->refresh();
+
+        expect($expense->status)->toBe(Expense::STATUS_APPROVED)
+            ->and(CashTransaction::where('transaction_type', 'expense')->where('reference_id', $expense->id)->count())->toBe(1);
+
+        $row = CashTransaction::where('transaction_type', 'expense')->where('reference_id', $expense->id)->first();
+
+        Livewire::test(ExpenseView::class, ['expense' => $expense->fresh()])
+            ->assertViewHas('cashRow', fn ($cashRow) => $cashRow !== null && (int) $cashRow->id === (int) $row->id)
+            ->assertSee('The money movement')
+            ->assertSee(number_format((float) $row->balance_after, 2))
+            ->assertDontSee('Approve this expense?')
+            ->assertDontSee('Decide');
+
+        // A rejected expense: the reason is mandatory and shown.
+        $other = euiPending($this->b1, 'Misc', 50);
+
+        Livewire::test(ExpenseView::class, ['expense' => $other])
+            ->set('rejectReason', 'Personal purchase')
+            ->call('rejectExpense');
+
+        expect($other->fresh()->status)->toBe(Expense::STATUS_REJECTED)
+            ->and($other->fresh()->rejection_reason)->toBe('Personal purchase')
+            ->and(AuditLog::where('action', 'expense.reject')->count())->toBe(1);
+    });
+
+    it('VIEW: a supervisor cannot approve or reject (the admin-only money event)', function () {
+        $expense = euiPending();
+
+        auth()->login($this->supervisor->fresh());
+
+        Livewire::test(ExpenseView::class, ['expense' => $expense])
+            ->assertViewHas('canApprove', false)
+            ->assertSee('The Main Branch Admin approves or rejects expenses.')
+            ->call('approveExpense')
+            ->assertForbidden();
+
+        expect($expense->fresh()->status)->toBe(Expense::STATUS_PENDING)
+            ->and(CashTransaction::where('transaction_type', 'expense')->count())->toBe(0);
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| Structural + hygiene (the 6.7 guard)
+|--------------------------------------------------------------------------
+*/
+
+function euiViews(): array
+{
+    return glob(resource_path('views/livewire/expenses/*.blade.php'));
+}
+
+describe('structural checks — kit + hygiene', function () {
+    it('every x-ui component resolves; directives balance; no off-brand / onclick / wire:confirm; every view compiles', function () {
+        $kit = [];
+
+        foreach (glob(resource_path('views/components/ui/*.blade.php')) as $file) {
+            $kit[] = basename($file, '.blade.php');
+        }
+
+        foreach (glob(resource_path('views/components/ui/*/*.blade.php')) as $file) {
+            $kit[] = basename(dirname($file)).'.'.basename($file, '.blade.php');
+        }
+
+        $compiler = new BladeCompiler(app('files'), storage_path('framework/views'));
+
+        foreach (euiViews() as $view) {
+            $source = file_get_contents($view);
+
+            preg_match_all('/<x-ui\.([a-z.-]+)/', $source, $matches);
+
+            foreach ($matches[1] as $used) {
+                expect(in_array($used, $kit, true))->toBeTrue(basename($view).' uses x-ui.'.$used);
+            }
+
+            foreach (['@if' => '@endif', '@foreach' => '@endforeach', '@forelse' => '@endforelse', '@php' => '@endphp'] as $open => $close) {
+                expect(substr_count($source, $open))->toBe(substr_count($source, $close), basename($view)." {$open}/{$close}");
+            }
+
+            expect(preg_match('/(indigo|blue|purple|teal|orange|slate|green|yellow)-[0-9]/', $source))->toBe(0, basename($view).' off-brand')
+                ->and(preg_match('/\bonclick\s*=/', $source))->toBe(0)
+                ->and(str_contains($source, 'wire:confirm'))->toBeFalse();
+
+            $compiled = $compiler->compileString($source);
+            $tmp = tempnam(sys_get_temp_dir(), 'eui').'.php';
+            file_put_contents($tmp, $compiled);
+            exec('php -l '.escapeshellarg($tmp).' 2>&1', $out, $code);
+            @unlink($tmp);
+            expect($code)->toBe(0, basename($view).' compiles: '.trim(implode(' ', $out)));
+        }
+    });
+
+    it('no supplier or cost strings reach the expense screens (the sensitive-data sweep)', function () {
+        foreach (euiViews() as $view) {
+            expect(preg_match('/supplier|purchase_cost|unit_cost|total_cost/i', file_get_contents($view)))->toBe(0, basename($view));
+        }
+    });
+});

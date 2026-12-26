@@ -51,7 +51,7 @@ class CashClosingException extends RuntimeException
             .'daily closings are submitted by the branch supervisor, the online '
             .'supervisor (online channel) or the main branch admin (docs/23 §3.5).',
             $actor->id,
-            $actor->name
+            $actor->full_name ?? $actor->username
         ));
     }
 
@@ -62,7 +62,7 @@ class CashClosingException extends RuntimeException
             .'a non-admin supervisor closes ONLY their own branch\'s day (the §3.5 '
             .'same-branch rule); the main branch admin may close any branch.',
             $actor->id,
-            $actor->name,
+            $actor->full_name ?? $actor->username,
             $branch->id,
             $branch->name
         ));

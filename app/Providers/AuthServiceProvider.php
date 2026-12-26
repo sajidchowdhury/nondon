@@ -42,7 +42,9 @@ use App\Modules\Purchasing\Policies\SupplierPaymentPolicy;
 use App\Modules\Purchasing\Policies\SupplierPolicy;
 use App\Modules\Returns\Models\SalesReturn;
 use App\Modules\Returns\Policies\ReturnPolicy;
+use App\Modules\Sales\Models\PaymentMethod;
 use App\Modules\Sales\Models\SaleInvoice;
+use App\Modules\Sales\Policies\PaymentMethodPolicy;
 use App\Modules\Sales\Policies\SaleInvoicePolicy;
 use App\Modules\Transfers\Models\TransferRequest;
 use App\Modules\Transfers\Policies\TransferRequestPolicy;
@@ -69,6 +71,7 @@ class AuthServiceProvider extends ServiceProvider
         Purchase::class => PurchasePolicy::class,
         Customer::class => CustomerPolicy::class,
         SaleInvoice::class => SaleInvoicePolicy::class,
+        PaymentMethod::class => PaymentMethodPolicy::class,   // Session 6.8 — the payment-catalog settings surface (decision 14)
         TransferRequest::class => TransferRequestPolicy::class,
         OnlineOrder::class => OnlineOrderPolicy::class,
         CourierSettlement::class => CourierSettlementPolicy::class,

@@ -592,9 +592,22 @@ describe('immutability — approved/rejected rows have no edit or delete path', 
 
         expect($policyMethods)->not->toContain('update')->not->toContain('delete')->not->toContain('create');
 
-        $expenseRoutes = collect(Route::getRoutes())->filter(fn ($r) => str_starts_with($r->uri(), 'expenses'))->map(fn ($r) => $r->uri().' ['.implode('|', $r->methods()).']')->all();
+        $expenseRoutes = collect(Route::getRoutes())->filter(fn ($r) => str_starts_with($r->uri(), 'expenses'))->map(fn ($r) => $r->uri().' ['.implode('|', $r->methods()).']')->sort()->values()->all();
 
-        expect(array_values($expenseRoutes))->toBe(['expenses/{expense}/evidence [GET|HEAD]'], 'the ONLY expense route is the evidence download — no edit, no delete, no approve-by-route yet (6.8)');
+        // Session 6.8 added the screens: list / create / show + the evidence
+        // download — ALL GET, and still no edit, no delete: approve/reject
+        // are Livewire actions behind the policy on the show screen, never
+        // a mutation route (the 6.5 expectation updated, not weakened).
+        expect($expenseRoutes)->toBe([
+            'expenses [GET|HEAD]',
+            'expenses/new [GET|HEAD]',
+            'expenses/{expense} [GET|HEAD]',
+            'expenses/{expense}/evidence [GET|HEAD]',
+        ], 'the expense route surface is read-only screens + the evidence download — no edit, no delete');
+
+        foreach ($expenseRoutes as $route) {
+            expect($route)->toContain('[GET|HEAD]');
+        }
     });
 
     it('leaves an approved expense\'s facts untouched by later attempts (a fresh expense corrects a mistake)', function () {

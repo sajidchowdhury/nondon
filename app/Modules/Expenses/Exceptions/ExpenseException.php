@@ -53,7 +53,7 @@ class ExpenseException extends RuntimeException
             .'expenses are submitted by the branch supervisor (own branch), the online '
             .'supervisor or the main branch admin (docs/23 §3.5).',
             $actor->id,
-            $actor->name
+            $actor->full_name ?? $actor->username
         ));
     }
 
@@ -64,7 +64,7 @@ class ExpenseException extends RuntimeException
             .'expenses are approved or rejected by the Main Branch Admin ONLY (WF-22 step 6, '
             .'ADR-009 separation of duties).',
             $actor->id,
-            $actor->name
+            $actor->full_name ?? $actor->username
         ));
     }
 
@@ -74,7 +74,7 @@ class ExpenseException extends RuntimeException
             'Expense submission refused: user #%d (%s) is not assigned to branch #%d (%s) — '
             .'an expense is booked against the submitter\'s OWN branch (WF-22 step 2).',
             $actor->id,
-            $actor->name,
+            $actor->full_name ?? $actor->username,
             $branch->id,
             $branch->name
         ));

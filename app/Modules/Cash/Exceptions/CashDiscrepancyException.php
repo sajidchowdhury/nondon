@@ -49,7 +49,7 @@ class CashDiscrepancyException extends RuntimeException
             .'permission — WF-15 is the Main Branch Admin\'s (ADR-009: supervisors record the '
             .'factual count; the admin investigates and resolves).',
             $actor->id,
-            $actor->name
+            $actor->full_name ?? $actor->username
         ));
     }
 

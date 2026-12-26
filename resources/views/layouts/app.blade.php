@@ -93,6 +93,10 @@
                     @can('viewAny', \App\Modules\Cash\Models\CashAccount::class)
                     <x-ui.sidebar-item href="{{ route('cash.accounts.index') }}" icon="scroll-text" :label="__('Cash Accounts & Ledger')" :active="request()->routeIs('cash.accounts.*')" />
                     @endcan
+                    {{-- Session 6.8: the expense surfaces (expense.submit / approve holders). --}}
+                    @can('viewAny', \App\Modules\Expenses\Models\Expense::class)
+                    <x-ui.sidebar-item href="{{ route('expenses.index') }}" icon="package" label="{{ __('Expenses') }}" :active="request()->routeIs('expenses.*')" />
+                    @endcan
                 </x-ui.sidebar-group>
 
                 <x-ui.sidebar-group title="{{ __('Returns') }}">
@@ -182,6 +186,10 @@
                     @endif
                     @can('manage-printer-settings')
                     <x-ui.sidebar-item href="{{ route('settings.printers') }}" icon="printer" label="{{ __('Printer Settings') }}" :active="request()->routeIs('settings.printers')" />
+                    @endcan
+                    {{-- Session 6.8: the POS payment catalog (system_settings.manage holders). --}}
+                    @can('manage', \App\Modules\Sales\Models\PaymentMethod::class)
+                    <x-ui.sidebar-item href="{{ route('settings.payment-methods') }}" icon="repeat" label="{{ __('Payment Methods') }}" :active="request()->routeIs('settings.payment-methods')" />
                     @endcan
                 </x-ui.sidebar-group>
             </nav>

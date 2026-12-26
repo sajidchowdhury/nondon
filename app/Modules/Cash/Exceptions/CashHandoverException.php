@@ -66,7 +66,7 @@ class CashHandoverException extends RuntimeException
             .'a physical handover runs at a branch (WF-13 participants are '
             .'branch staff); a branch-less user cannot hold drawer cash.',
             $user->id,
-            $user->name
+            $user->full_name ?? $user->username
         ));
     }
 
@@ -143,7 +143,7 @@ class CashHandoverException extends RuntimeException
             .'(the §3.5 same-branch rule: the person counting belongs to the '
             .'branch whose drawer receives).',
             $supervisor->id,
-            $supervisor->name,
+            $supervisor->full_name ?? $supervisor->username,
             $branchId
         ));
     }

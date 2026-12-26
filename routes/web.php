@@ -33,6 +33,9 @@ use App\Modules\DamagedStock\Http\Livewire\DamageReportView;
 use App\Modules\DamagedStock\Http\Livewire\DispositionConsole;
 use App\Modules\DamagedStock\Http\Livewire\InspectionBoard;
 use App\Modules\Expenses\Http\Controllers\ExpenseEvidenceController;
+use App\Modules\Expenses\Http\Livewire\ExpenseCreate;
+use App\Modules\Expenses\Http\Livewire\ExpenseList;
+use App\Modules\Expenses\Http\Livewire\ExpenseView;
 use App\Modules\Identity\Http\Livewire\Auth\Dashboard;
 use App\Modules\Identity\Http\Livewire\Auth\Login;
 use App\Modules\Identity\Http\Livewire\Auth\RoleSwitcher;
@@ -65,6 +68,8 @@ use App\Modules\Organization\Http\Livewire\FiscalYears\FiscalYearList;
 use App\Modules\Organization\Http\Livewire\FiscalYears\FiscalYearView;
 use App\Modules\Purchasing\Http\Controllers\LabelPrintSheetController;
 use App\Modules\Purchasing\Http\Livewire\Labels\PrintLabels;
+use App\Modules\Purchasing\Http\Livewire\Payments\SupplierPaymentCreate;
+use App\Modules\Purchasing\Http\Livewire\Payments\SupplierPaymentView;
 use App\Modules\Purchasing\Http\Livewire\Purchases\PurchaseCreate;
 use App\Modules\Purchasing\Http\Livewire\Purchases\PurchaseEdit;
 use App\Modules\Purchasing\Http\Livewire\Purchases\PurchaseList;
@@ -88,6 +93,7 @@ use App\Modules\Returns\Http\Livewire\ReturnView;
 use App\Modules\Sales\Http\Controllers\ReceiptPrintController;
 use App\Modules\Sales\Http\Livewire\POS\PointOfSale;
 use App\Modules\Sales\Http\Livewire\POS\PrintReceipt;
+use App\Modules\Sales\Http\Livewire\Settings\PaymentMethodManager;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferCreate;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferList;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferReceive;
@@ -257,6 +263,11 @@ Route::middleware('auth')->group(function () {
     // Printer Settings route (Session 2.7)
     Route::get('/settings/printers', PrinterSettings::class)->name('settings.printers');
 
+    // Payment-method management (Session 6.8 — docs/23 §3.7 decision 14): the
+    // admin-only POS payment catalog — edit + deactivate only, the last
+    // active cash method guarded; gated by PaymentMethodPolicy::manage
+    // (system_settings.manage semantics).
+    Route::get('/settings/payment-methods', PaymentMethodManager::class)->name('settings.payment-methods');
     // Customer Management routes (Session 3.1 + 3.10)
     Route::prefix('customers')->name('customers.')->group(function () {
         Route::get('/', CustomerList::class)->name('index');
@@ -383,8 +394,23 @@ Route::middleware('auth')->group(function () {
     // own / admin / same-branch supervisor; everyone else 403). The file is
     // never web-reachable directly (no public symlink to storage/app/private).
     // Session 6.5's only route — the expense screens arrive in 6.8.
-    Route::get('/expenses/{expense}/evidence', ExpenseEvidenceController::class)->name('expenses.evidence');
+    // Expense screens (Session 6.8 — WF-22 UI): list + create (expense.submit
+    // holders: supervisor / online supervisor / admin; branch-scoped data,
+    // today-pinned for non-admins) + view with the admin's approve/reject
+    // (expense.approve) — gated inside the components by ExpensePolicy.
+    Route::prefix('expenses')->name('expenses.')->group(function () {
+        Route::get('/', ExpenseList::class)->name('index');
+        Route::get('/new', ExpenseCreate::class)->name('create');
+        Route::get('/{expense}', ExpenseView::class)->name('show');
+    });
 
+    // Supplier payments (Session 6.8 — WF-23 UI): the new-payment / credit-
+    // note form and the payment page with confirm + reversal. Admin-only by
+    // SupplierPaymentPolicy (supplier.payment.record) + SupplierPolicy::view.
+    Route::get('/suppliers/{supplier}/payments/new', SupplierPaymentCreate::class)->name('supplier-payments.create');
+    Route::get('/supplier-payments/{payment}', SupplierPaymentView::class)->name('supplier-payments.show');
+
+    Route::get('/expenses/{expense}/evidence', ExpenseEvidenceController::class)->name('expenses.evidence');
     // Cash routes (Session 6.7 — the WF-13/WF-14/WF-15 surfaces on the
     // component kit). Policy-gated inside every component's render()/mount()
     // (CashHandoverPolicy / CashClosingPolicy / CashAccountPolicy — the

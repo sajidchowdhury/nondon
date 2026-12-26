@@ -23,7 +23,7 @@
 | 6.5 Expense Core — Submission, Approval, Branch Debit, Evidence (WF-22) | COMPLETE | eddf5ed |
 | 6.6 Supplier Payment Core + Supplier-Money Accrual (WF-23) | COMPLETE | 3814737 |
 | 6.7 Cash UI I — Handovers, Closing, Discrepancy Queue, Accounts & Ledger Browser | COMPLETE | 275dfad |
-| 6.8 UI II — Expenses, Supplier Payments, Payment-Method Admin | PENDING | — |
+| 6.8 UI II — Expenses, Supplier Payments, Payment-Method Admin | COMPLETE | (hash recorded post-push) |
 | 6.9 Phase 6 Integration & Hardening | PENDING | — |
 
 ---
@@ -618,12 +618,23 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 
 **4. Kit + hygiene:** identical conventions to 6.7 (kit components, tokens, responsive probe, dark mode, ADR-018 pins, structural checks, build green). Evidence in `storage/app/public/scope-cash2/`.
 
+**Session 6.8 execution notes — plan-vs-reality, recorded in the session commit (rule 2, never silent):**
+
+1. **Six routes, five new components, two extended surfaces — zero business logic:** `/expenses` (list / create / view), `/suppliers/{supplier}/payments/new` (+ `?credit=1`), `/supplier-payments/{payment}`, `/settings/payment-methods`; the Phase 2 `SupplierView` gained the supplier-MONEY section (the live outstanding, the payment history with the duplicate flags and the credit-note badge, the received purchases with ordered vs accrued cost — the Phase 2 "Purchase History" placeholder replaced) and the two new-form buttons; the nav gains "Expenses" (Cash group) and "Payment Methods" (System group).
+2. **Policies:** `PaymentMethodPolicy` (manage / viewAny / update — the admin-only `system_settings.manage` semantics, the printer-settings precedent; registered in the policy map). The supplier surfaces stay admin-only through the EXISTING `SupplierPolicy::view` + `SupplierPaymentPolicy` — the docs/05 §4.1 wall holds by construction; the 403 body leaks no supplier field (tested with a poisoned supplier name and the outstanding figure).
+3. **`PaymentMethodService::update()`** (Sales module — the catalog's own): the editable set is `display_name / requires_reference / is_cash_method / sort_order / is_active`; `name` is IMMUTABLE (`sale_payments` references it by string); the LAST-CASH-METHOD GUARD refuses both deactivating the last active cash method AND stripping its cash flag — the refused FIELD is named; DEACTIVATE-ONLY (no delete path on the component, the service or the view — structural); the `payment_method.update` audit carries before/after of the CHANGED fields only (a no-change save writes an audit row with null values). POS END-TO-END: a deactivated method is refused by `SaleService` by name and returns on reactivation (tested).
+4. **The credit-note form defaults to the reference-less cash rail** — a credit note moves no cash, and a bank rail would demand a slip number that does not exist for a goods return; the admin types the magnitude, the sign is the instrument's (decision 11). The credit-note copy is direction-exact on both the form and the payment page ("reduces what we owe", "reverses the owed balance").
+5. **The payment page loads the supplier WITHOUT a column list** — the outstanding (hidden by default, revealed for the admin in render) must be present for the debit/reversal preview; a partial eager-load (`supplier:id,name,code`) nulled it — the 6.7 partial-eager-load lesson recurred and was caught by the component test.
+6. **The 6.5 immutability test's route-surface expectation was UPDATED, not weakened:** the expense routes are now exactly the four GET screens (list / new / show / evidence) and still no edit or delete route — approve/reject are Livewire actions behind the policy on the show screen.
+7. **A cosmetic correction spanning five exception classes:** the typed messages printed the actor as `user #N ()` — the User model has no `name` attribute; every `$actor->name` became `full_name ?? username` (Cash, Expenses, Purchasing exceptions + the new service).
+8. **Evidence** (the scope-G/H pattern, continuing 6.7): `storage/app/public/scope-cash2/` — 20 screenshots (light + dark at 1280 across the admin's expense / supplier / payment / payment-method screens and the supervisor's expense screens; 390 for the supervisor's list + create), ZERO overflow on all ten screens at 360 / 390 / 768 / 1024 / 1280 / 1920, produced by the committed `scripts/seed_cash_ui_evidence_2.php` + `scripts/cash_ui_evidence_2.sh`. The inline `@error` styling inside checkbox component tags was removed (the checkboxes stopped rendering under it — the error text renders below the row instead). `npm run build` green.
+
 ### Acceptance criteria — Session 6.8
-- [ ] All three surface groups live, routed, policy-gated (5-role matrices per §3.5 — supplier surfaces 403 for every non-admin).
-- [ ] The duplicate-warning banner, credit-note copy, reversal preview, and last-cash-method guard all have named tests + UI states.
-- [ ] Sensitive-data sweep: supplier contact/cost fields absent from non-admin responses (the 5.9 pattern re-run over the new surfaces).
-- [ ] Kit adoption + token sweep + responsive + dark-mode evidence; structural checks; build green.
-- [ ] Full suite green on fresh PostgreSQL, Pint clean, `route:list` verified. Committed AND pushed.
+- [x] All three surface groups live, routed, policy-gated (5-role matrices per §3.5 — supplier surfaces 403 for every non-admin, incl. the online supervisor).
+- [x] The duplicate-warning banner, credit-note copy, reversal preview, and last-cash-method guard all have named tests + UI states.
+- [x] Sensitive-data sweep: supplier contact/cost fields absent from non-admin responses (the 5.9 pattern re-run over the new surfaces — poisoned name + outstanding, every non-admin role, every new route).
+- [x] Kit adoption + token sweep + responsive + dark-mode evidence; structural checks (kit resolution, balanced directives, every view compiled + linted); build green.
+- [x] Full suite green on fresh PostgreSQL (1,901 passed / 10,532 assertions — up from 1,878 / 10,103: +23 tests, +429 assertions, zero failures), Pint 470 PASS, `route:list` 128 (+6). Committed AND pushed.
 
 ---
 

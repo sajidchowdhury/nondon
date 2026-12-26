@@ -49,7 +49,7 @@ class SupplierPaymentException extends RuntimeException
             .'payments are recorded, confirmed and reversed by the Main Branch Admin ONLY '
             .'(WF-23 participant; docs/23 §3.5).',
             $actor->id,
-            $actor->name
+            $actor->full_name ?? $actor->username
         ));
     }
 
