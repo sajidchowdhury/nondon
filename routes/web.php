@@ -21,6 +21,7 @@ use App\Modules\DamagedStock\Http\Livewire\DamageReportList;
 use App\Modules\DamagedStock\Http\Livewire\DamageReportView;
 use App\Modules\DamagedStock\Http\Livewire\DispositionConsole;
 use App\Modules\DamagedStock\Http\Livewire\InspectionBoard;
+use App\Modules\Expenses\Http\Controllers\ExpenseEvidenceController;
 use App\Modules\Identity\Http\Livewire\Auth\Dashboard;
 use App\Modules\Identity\Http\Livewire\Auth\Login;
 use App\Modules\Identity\Http\Livewire\Auth\RoleSwitcher;
@@ -365,6 +366,13 @@ Route::middleware('auth')->group(function () {
             return view('transfers.dispatch-note', ['transfer' => $transfer]);
         })->name('dispatch-note');
     });
+
+    // Expense evidence download (Session 6.5 — WF-22 step 3): the PRIVATE-disk
+    // file through an authorized controller — ExpensePolicy::view (submitter
+    // own / admin / same-branch supervisor; everyone else 403). The file is
+    // never web-reachable directly (no public symlink to storage/app/private).
+    // Session 6.5's only route — the expense screens arrive in 6.8.
+    Route::get('/expenses/{expense}/evidence', ExpenseEvidenceController::class)->name('expenses.evidence');
 });
 
 // Root redirect

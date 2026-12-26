@@ -20,7 +20,7 @@
 | 6.2 Cash Handover Core — Initiate, Receive, Match/Mismatch, Money Movement (WF-13) | COMPLETE | be541b2 |
 | 6.3 Sale-Collection Writer + Daily Cash Closing Core (WF-14) | COMPLETE | 10d18a1 |
 | 6.4 Cash Discrepancy Resolution Core — Closings and Handover Mismatches (WF-15) | COMPLETE | d059cb0 |
-| 6.5 Expense Core — Submission, Approval, Branch Debit, Evidence (WF-22) | PENDING | — |
+| 6.5 Expense Core — Submission, Approval, Branch Debit, Evidence (WF-22) | COMPLETE | (hash recorded post-push) |
 | 6.6 Supplier Payment Core + Supplier-Money Accrual (WF-23) | PENDING | — |
 | 6.7 Cash UI I — Handovers, Closing, Discrepancy Queue, Accounts & Ledger Browser | PENDING | — |
 | 6.8 UI II — Expenses, Supplier Payments, Payment-Method Admin | PENDING | — |
@@ -477,13 +477,23 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 
 **5. Contention:** expense-approve vs closing-submit on one branch (window stability — the expense debit either lands inside the closing's computed window or after it; both outcomes leave expected/counted coherent — asserted in the 6.3 contention style, extended here).
 
+**Session 6.5 execution notes — plan-vs-reality, recorded in the session commit (rule 2, never silent):**
+
+1. **The expense debit lands on the branch's CLOSING account** (`CashQueryService::closingAccountFor` — the 6.4 one definition): the 'branch' drawer for a physical branch, the 'online_channel' account for the online channel. The plan's "branch cash account" wording is completed for the online channel — an online-channel expense is paid from the channel's account, and the ADR-028 closing formula (every row on the closing account counts) sees every expense (the `expenses` term is now live — proven in the approve-vs-closing race).
+2. **Evidence lives on the `local` disk (root storage/app/private — the plan's path verbatim) under expenses/{FY prefix}/{branch code}/**, stored BEFORE the booking transaction and deleted again if the booking fails (no orphan file, no row pointing at nothing — tested with a simulated numberer failure). The validation is config-bounded (`nondon.expenses.evidence_max_kb` = 5120, `nondon.expenses.evidence_allowed_extensions` = jpg/jpeg/png/webp/pdf) and matched against the CONTENT-guessed extension, never the client name; each refusal is named.
+3. **Laravel 11's `serve => true` on the local disk registers `/storage/{path}` (`FilesystemServiceProvider::serveFiles`)** — on a PRIVATE disk it honours only SIGNED relative URLs: an unsigned request is refused (403 outside production, 404 in it) and the app never issues a signed URL for evidence. The ONLY way in is the authorized `ExpenseEvidenceController` (`ExpensePolicy::view`); the test proves the unsigned direct request never reaches the file (and that the public disk never holds a copy).
+4. **The closed-FY refusal fires BEFORE anything is stored or written** (`ExpenseNumberService::assertOpen()`, shared with the generator — one named message); a FUTURE expense date is refused by name; the fiscal year is resolved by the expense's BUSINESS date through the new `FiscalYearService::findContainingDate()` (the active year wins when it contains the date; ranges overlap only in test setups) — reusable by 6.6's `payment_date` resolution.
+5. **The session's ONLY route is the evidence download** (`GET /expenses/{expense}/evidence`, auth + `ExpensePolicy::view`) — rule 8's five-role matrix pinned: submitter own / same-branch supervisor / admin 200; other-branch supervisor / salesperson / online team / an online supervisor on a physical branch 403; an online supervisor on their OWN channel's expense 200. No-evidence and missing-file are 404.
+6. **The approval is NOT balance-gated** (ADR-025 — the branch mirror may go below zero, tested); **immutability** is structural: the service exposes exactly submit / approve / reject, the policy has no update/delete, no edit/delete route exists (tested); a fresh expense corrects a mistake.
+7. No ADR this session (docs/23 pre-assigns ADR-030 to 6.6; decision 9 is already decided — the two refinements above live here and in the service docblocks).
+
 ### Acceptance criteria — Session 6.5
-- [ ] WF-22 steps 1-8 literal: submission fields + evidence, approval = status + branch debit in one transaction, rejection = reason + no cash, immutability proven.
-- [ ] EXP numbering FY-scoped with the closed-FY refusal (named message + test).
-- [ ] Evidence: private storage, authorized download only (all five roles tested).
-- [ ] Guard test proves the exact type set; contention test green.
-- [ ] Audit inside transactions; events after commit (tested).
-- [ ] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+- [x] WF-22 steps 1-8 literal: submission fields + evidence, approval = status + branch debit in one transaction, rejection = reason + no cash, immutability proven.
+- [x] EXP numbering FY-scoped with the closed-FY refusal (named message + test).
+- [x] Evidence: private storage, authorized download only (all five roles tested).
+- [x] Guard test proves the exact type set; contention test green.
+- [x] Audit inside transactions; events after commit (tested).
+- [x] Full suite green on fresh PostgreSQL (1,828 passed / 9,360 assertions — up from 1,803 / 9,175: +25 tests, +185 assertions, zero failures), Pint clean. Committed AND pushed.
 
 ---
 

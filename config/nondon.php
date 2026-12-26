@@ -40,4 +40,25 @@ return [
 
     'refund_approval_limit' => 5000,
 
+    /*
+    |--------------------------------------------------------------------------
+    | Expense Evidence (Session 6.5 — WF-22 step 3, docs/23 §3.7 decision 9)
+    |--------------------------------------------------------------------------
+    |
+    | Expense evidence uploads to the PRIVATE disk (storage/app/private — never
+    | storage/app/public, never the public storage symlink); the download is an
+    | authorized controller route (ExpensePolicy::view). These bounds are the
+    | config-backed validation the service enforces with NAMED messages.
+    |
+    | evidence_max_kb: the per-file ceiling (default 5 MB).
+    | evidence_allowed_extensions: the accepted file kinds (photos + PDF) —
+    |   matched against the CONTENT-guessed extension, never the client name.
+    |
+    */
+
+    'expenses' => [
+        'evidence_max_kb' => (int) env('NONDON_EXPENSE_EVIDENCE_MAX_KB', 5120),
+        'evidence_allowed_extensions' => ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
+    ],
+
 ];

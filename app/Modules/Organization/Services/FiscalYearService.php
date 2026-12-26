@@ -171,6 +171,32 @@ class FiscalYearService
     }
 
     /**
+     * The fiscal year containing a BUSINESS date (Session 6.5 — expense
+     * numbering resolves its FY by `expense_date`; 6.6's supplier payments
+     * by `payment_date`, docs/23 §3.7 decision 15). The ACTIVE year wins when
+     * it contains the date (the production case: one active year); otherwise
+     * the chronologically first containing year (ranges may overlap only in
+     * test setups — migration 000002). NULL when no year covers the date —
+     * the caller names it.
+     */
+    public function findContainingDate(\DateTimeInterface|string $date): ?FiscalYear
+    {
+        $date = Carbon::parse($date)->startOfDay();
+
+        $containing = FiscalYear::query()
+            ->whereDate('start_date', '<=', $date->toDateString())
+            ->whereDate('end_date', '>=', $date->toDateString())
+            ->chronological()
+            ->get();
+
+        if ($containing->isEmpty()) {
+            return null;
+        }
+
+        return $containing->firstWhere('is_active', true) ?? $containing->first();
+    }
+
+    /**
      * Get all fiscal years ordered chronologically.
      */
     public function getAll(): Collection
