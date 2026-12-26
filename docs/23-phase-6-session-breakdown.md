@@ -22,7 +22,7 @@
 | 6.4 Cash Discrepancy Resolution Core — Closings and Handover Mismatches (WF-15) | COMPLETE | d059cb0 |
 | 6.5 Expense Core — Submission, Approval, Branch Debit, Evidence (WF-22) | COMPLETE | eddf5ed |
 | 6.6 Supplier Payment Core + Supplier-Money Accrual (WF-23) | COMPLETE | 3814737 |
-| 6.7 Cash UI I — Handovers, Closing, Discrepancy Queue, Accounts & Ledger Browser | COMPLETE | (hash recorded post-push) |
+| 6.7 Cash UI I — Handovers, Closing, Discrepancy Queue, Accounts & Ledger Browser | COMPLETE | 275dfad |
 | 6.8 UI II — Expenses, Supplier Payments, Payment-Method Admin | PENDING | — |
 | 6.9 Phase 6 Integration & Hardening | PENDING | — |
 
@@ -588,7 +588,7 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 - [x] Every service rule surfaced honestly (balance display, counted-amount movement, residue note, expected breakdown, immutability, resolution copy — the Livewire flow tests assert the copy and the service outcomes).
 - [x] Kit adoption + token sweep + responsive probe + dark-mode pass (evidence in `storage/app/public/scope-cash1/`; 241 kit tags, 0 off-brand colors, 0 native onclick, 0 wire:confirm; zero overflow at six widths).
 - [x] Structural checks (balanced directives, kit resolution, every view compiled + linted; the layout's gate delta +4 documented) + `npm run build` green.
-- [ ] Full suite green on fresh PostgreSQL, Pint clean, `route:list` verified. Committed AND pushed.
+- [x] Full suite green on fresh PostgreSQL (1,878 passed / 10,103 assertions — up from 1,853 / 9,577: +25 tests, zero failures), Pint 458 PASS, `route:list` 122 (+11 cash routes + 1 evidence seeder script). Committed AND pushed.
 
 ---
 
