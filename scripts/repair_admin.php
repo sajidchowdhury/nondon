@@ -18,11 +18,12 @@
 require __DIR__.'/../vendor/autoload.php';
 
 use App\Modules\Identity\Models\User;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
 
 $app = require __DIR__.'/../bootstrap/app.php';
-$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+$app->make(Kernel::class)->bootstrap();
 
 $password = $argv[1] ?? null;
 

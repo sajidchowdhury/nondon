@@ -272,7 +272,15 @@ class DamageService
 
             // 4. Create the report row — branch_id is the garment's CURRENT
             //    branch under the lock (custody reality, not the caller's
-            //    assumption).
+            //    assumption). reported_at is stamped APP-SIDE (now()) and NOT
+            //    left to the column's useCurrent() default: the DB clock runs
+            //    in the DB session timezone (Etc/UTC on the docker/test DBs)
+            //    while every list/board today-pin computes dates in the app
+            //    timezone (Asia/Dhaka). During the UTC 18:00-24:00 window a
+            //    DB-stamped report carried the PREVIOUS app date and vanished
+            //    from today-pinned lists (Session 5.9 debt — now closed, and
+            //    consistent with the auto-linked reports ReturnService and
+            //    OnlineReturnService have always stamped this way).
             $report = DamageReport::create([
                 'report_number' => $reportNumber,
                 'garment_id' => $locked->id,
@@ -282,6 +290,7 @@ class DamageService
                 'evidence_path' => $evidencePath,
                 'status' => DamageReport::STATUS_PENDING,
                 'disposition' => DamageReport::DISPOSITION_PENDING,
+                'reported_at' => now(),
             ]);
 
             // 5. THE IMMEDIATE SALE BLOCK. The widened damage_report movement

@@ -220,8 +220,6 @@ return new class extends Migration
      * Guarded closure keeps the Schema::table call a no-op when nothing is
      * missing.
      *
-     * @param  string  $table
-     * @param  string  $column
      * @param  callable(Blueprint $table): void  $definition
      */
     protected function addColumnIfMissing(string $table, string $column, callable $definition): void
