@@ -214,6 +214,13 @@ class AuditService
             'supplier.' => 'purchasing',
             'garment.' => 'inventory',
             'inventory.' => 'inventory',
+            // Session 7.1: the disposition verbs (investigate/resolve) ride
+            // the TRANSFERS category — the rows are the Transfers module's
+            // (docs/25 §3.7 decision 8). MUST precede the generic 'transfer.'
+            // entry — the insertion-order scan returns the FIRST matching
+            // prefix, and 'transfer.discrepancy.*' needs the explicit entry
+            // to stay self-documenting (the 'supplier.payment.' precedent).
+            'transfer.discrepancy' => 'transfers',
             'transfer.' => 'transfers',
             'sale.' => 'sales',
             'pos.' => 'sales',
@@ -223,7 +230,16 @@ class AuditService
             'handover.' => 'cash', // Session 6.1 (docs/23 §3.4): handover.initiate/complete/mismatch/mismatch.resolve — the WF-13/WF-15 verbs live in the cash category.
             'cash.' => 'cash',
             'expense.' => 'expenses',
+            // Session 7.1 execution note (docs/25 §2 rule 9 / docs/26 §5.1):
+            // `stock_count` is the PHASE 1 preset category (an audit category
+            // distinct from the module token namespace) — the count verbs
+            // (stock_count.initiate/count/complete/submit/approve/reject)
+            // land there. The adjustment verbs (stock.adjustment.approve /
+            // stock.adjustment.reject) share the count category: the
+            // adjustment IS the count's decision document (decision 5) and
+            // the recovery/misplaced reports are its out-of-count reports.
             'stock_count' => 'stock_count',
+            'stock.adjustment' => 'stock_count', // docs/25 §3.4 verb list: stock.adjustment.approve / stock.adjustment.reject (dots, not underscores)
             'damage.' => 'damaged_stock',
             'report.' => 'reporting',
             'system.' => 'system',

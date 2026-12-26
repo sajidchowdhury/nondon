@@ -12,18 +12,22 @@
 |
 | These tests pin the ALLOWED_FROM_STATUSES map for every movement type
 | governed by an implemented workflow (goods receipt, sale, reservation,
-| release, dispatch, receive, missing report, damage report — the latter
-| widened to [available, clearance] in Phase 5 Session 5.2 and to include
-| returned_to_supplier in Session 5.3 (the supplier-rejection loop's
-| re-entry, written ONLY by DamageService::recordSupplierRejection);
+| release, dispatch, receive, missing report — the latter widened to
+| [available, clearance] in Phase 5 Session 5.2, to returned_to_supplier
+| in Session 5.3 (the supplier-rejection loop's re-entry), and to
+| [in_transit, available, clearance, frozen] in Session 7.1 — the
+| stock-control widening, docs/25 §3.7 decision 11; damage report,
 | inspection_start/inspection_complete/return_to_supplier/clearance_mark/
 | disposal joined the map in Session 5.3 — their transition coverage lives
-| in tests/Feature/Damage/DispositionTest.php) and verify:
+| in tests/Feature/Damage/DispositionTest.php; the four stock-control
+| types joined in Session 7.1 — their FULL transition battery lives in
+| tests/Feature/StockCount/MovementRegistryTest.php) and verify:
 |   1. Illegal transitions are rejected BEFORE anything is written —
 |      no movement row, no garment change, no projection change, no audit.
 |   2. The legal real-workflow paths still pass (positive controls).
-|   3. Types not yet governed by a workflow (Phase 5–8) remain
-|      unrestricted, so this validation never blocks future phases.
+|   3. Types not yet governed by a workflow (after 7.1 exactly ONE:
+|      sale_offline — Phase 8) remain unrestricted, so this validation
+|      never blocks future phases.
 |   4. Session R2 (docs/16): types that are not even KNOWN (outside
 |      InventoryMovement::TYPES) are rejected outright — an unknown type
 |      never silently writes a meaningless ledger row + no-op projection
@@ -76,7 +80,17 @@ describe('illegal transitions are rejected before any write', function () {
         'dispatch of an in_transit garment (double dispatch)' => [InventoryMovement::TYPE_TRANSFER_DISPATCH, Garment::STATUS_IN_TRANSIT],
         'receive of an available garment (never dispatched)' => [InventoryMovement::TYPE_TRANSFER_RECEIVE, Garment::STATUS_AVAILABLE],
         'receive of a sold garment' => [InventoryMovement::TYPE_TRANSFER_RECEIVE, Garment::STATUS_SOLD],
-        'missing report on an available garment' => [InventoryMovement::TYPE_MISSING_REPORT, Garment::STATUS_AVAILABLE],
+        // NOTE (Session 7.1): 'missing report on an available garment' was
+        // REMOVED from this illegal list — the governance was WIDENED to
+        // include available (and clearance, frozen) for the stock-control
+        // paths: the count's submission applies its reasoned missing lines
+        // and the misplaced report files a garment from any sellable or
+        // frozen state (docs/25 §3.7 decision 11; the transfer path keeps
+        // its in_transit membership). The full widened battery — every
+        // legal from-status proven, every illegal one refused with zero
+        // side effects — lives in tests/Feature/StockCount/
+        // MovementRegistryTest.php (the Phase 5 DamageReportTest
+        // drift-guard precedent for superseded cases).
         'damage report on a sold garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_SOLD],
         'damage report on a reserved garment (it belongs to a transfer)' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_RESERVED],
         'damage report on an in_transit garment' => [InventoryMovement::TYPE_DAMAGE_REPORT, Garment::STATUS_IN_TRANSIT],
@@ -183,28 +197,43 @@ describe('legal workflow paths still pass (positive controls)', function () {
     });
 });
 
-describe('types not yet governed by a workflow stay unrestricted', function () {
-    it('allows stock_adjustment from any status (Phase 7 will govern it)', function () {
-        $garment = movementGarment(Garment::STATUS_SOLD);
-        $service = app(InventoryMovementService::class);
+describe('the stock-control types are now GOVERNED (Session 7.1 — docs/25 §3.7 decision 11)', function () {
+    // REPLACEMENT TEST (docs/25 rule 7): the pre-7.1 test "allows
+    // stock_adjustment from any status (Phase 7 will govern it)" recorded a
+    // stock_adjustment on a SOLD garment — sold is NOT a legal from-status
+    // anymore ([available, clearance, missing, damaged]), so that test's
+    // behavior is superseded. Its replacement is the FULL transition
+    // battery in tests/Feature/StockCount/MovementRegistryTest.php (every
+    // legal from-status proven, every illegal one refused with zero side
+    // effects); this file keeps the positive control at the phase boundary.
+    it('records stock_adjustment on an AVAILABLE garment (the legal admin-correction surface — the battery lives in MovementRegistryTest)', function () {
+        $garment = movementGarment(Garment::STATUS_AVAILABLE);
 
-        // Unmapped types pass without a state error — but note the stock
-        // adjustment's to-status is still whatever it was, so nothing here
-        // fabricates an illegal state.
-        $movement = $service->record($garment, InventoryMovement::TYPE_STOCK_ADJUSTMENT, [
-            'to_status' => Garment::STATUS_AVAILABLE,
+        $movement = app(InventoryMovementService::class)->record($garment, InventoryMovement::TYPE_STOCK_ADJUSTMENT, [
+            'to_status' => Garment::STATUS_CLEARANCE,
         ]);
 
-        expect($movement->from_status)->toBe(Garment::STATUS_SOLD)
-            ->and($movement->to_status)->toBe(Garment::STATUS_AVAILABLE);
+        expect($movement->from_status)->toBe(Garment::STATUS_AVAILABLE)
+            ->and($movement->to_status)->toBe(Garment::STATUS_CLEARANCE);
     });
 
-    it('allows recovery of a missing garment (Phase 7 workflow)', function () {
+    it('still allows recovery of a missing garment (the WF-20 path — legal since the map gained recovery => [missing])', function () {
         $garment = movementGarment(Garment::STATUS_MISSING);
 
         $movement = app(InventoryMovementService::class)->record($garment, InventoryMovement::TYPE_RECOVERY);
 
         expect($movement->to_status)->toBe(Garment::STATUS_AVAILABLE);
+    });
+
+    it('refuses the pre-7.1 ungoverned shape — a stock_adjustment on a SOLD garment is now illegal (the superseded test\'s negative)', function () {
+        $garment = movementGarment(Garment::STATUS_SOLD);
+        $service = app(InventoryMovementService::class);
+
+        expect(fn () => $service->record($garment, InventoryMovement::TYPE_STOCK_ADJUSTMENT, [
+            'to_status' => Garment::STATUS_AVAILABLE,
+        ]))->toThrow(ValidationException::class);
+
+        expect($garment->fresh()->current_status)->toBe(Garment::STATUS_SOLD);
     });
 });
 
@@ -260,7 +289,8 @@ describe('known-but-ungoverned types still pass the known-type guard (extension 
     // Derived from the REAL state-machine map via reflection, so this test
     // self-maintains: when a phase registers a type in ALLOWED_FROM_STATUSES
     // it automatically leaves this list, and the state machine's own test
-    // coverage takes over.
+    // coverage takes over. After Session 7.1 the list is exactly
+    // [sale_offline] — Phase 8's extension point.
     $ungoverned = (function () {
         $map = (new ReflectionClass(InventoryMovementService::class))
             ->getConstant('ALLOWED_FROM_STATUSES');
@@ -268,8 +298,9 @@ describe('known-but-ungoverned types still pass the known-type guard (extension 
         return array_values(array_diff(InventoryMovement::TYPES, array_keys($map)));
     })();
 
-    it('has ungoverned types to protect (the Phase 5–8 extension point is real)', function () use ($ungoverned) {
-        expect(count($ungoverned))->toBeGreaterThan(0);
+    it('has ungoverned types to protect (the extension point is real — after 7.1 exactly sale_offline remains)', function () use ($ungoverned) {
+        expect(count($ungoverned))->toBeGreaterThan(0)
+            ->and($ungoverned)->toContain(InventoryMovement::TYPE_SALE_OFFLINE);
     });
 
     foreach ($ungoverned as $type) {

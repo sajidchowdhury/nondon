@@ -16,6 +16,7 @@ use App\Modules\Organization\OrganizationServiceProvider;
 use App\Modules\Purchasing\PurchasingServiceProvider;
 use App\Modules\Returns\ReturnsServiceProvider;
 use App\Modules\Sales\SalesServiceProvider;
+use App\Modules\StockCount\StockCountServiceProvider;
 use App\Modules\Transfers\TransfersServiceProvider;
 use Illuminate\Support\ServiceProvider;
 
@@ -67,7 +68,7 @@ class AppServiceProvider extends ServiceProvider
             CourierServiceProvider::class,
             ReturnsServiceProvider::class,        // Session 5.1 — the Phase 5 module slot (anchor 11)
             DamagedStockServiceProvider::class,   // Session 5.1 — the Phase 5 module slot (anchor 11)
-            // \App\Modules\StockCount\StockCountServiceProvider::class,
+            StockCountServiceProvider::class,    // Session 7.1 — the Phase 7 module slot (anchor 11) is LIVE
             CashServiceProvider::class,      // Session 6.1 — the Phase 6 module slot (anchor 15) is LIVE
             ExpensesServiceProvider::class,  // Session 6.1 — the Phase 6 module slot (anchor 15) is LIVE
             // \App\Modules\SupplierPayments\SupplierPaymentsServiceProvider::class,

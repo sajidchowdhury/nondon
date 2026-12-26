@@ -126,6 +126,16 @@ class RolePermissionSeeder extends Seeder
             // Stock Count
             ['name' => 'stock_count.initiate', 'module' => 'stock_count', 'display_name' => 'Initiate Stock Count'],
             ['name' => 'stock_count.freeze', 'module' => 'stock_count', 'display_name' => 'Apply Stock Count Freeze'],
+            // Session 7.1 (docs/25 §3.6): the four NEW count/garment tokens —
+            // a genuine docs/05 §4 matrix hole amended openly (token list +
+            // matrix rows + grants + matrix tests in the SAME commit). A
+            // salesperson counts but must not initiate; a supervisor submits
+            // but the admin approves; the misplaced report is every staff
+            // member's; the recovery submission is supervisor+.
+            ['name' => 'stock_count.count', 'module' => 'stock_count', 'display_name' => 'Count Stock (scan / record findings)'],
+            ['name' => 'stock_count.submit', 'module' => 'stock_count', 'display_name' => 'Submit Stock Count'],
+            ['name' => 'garment.missing.report', 'module' => 'inventory', 'display_name' => 'Report Garment Missing / Misplaced'],
+            ['name' => 'garment.recovery.submit', 'module' => 'inventory', 'display_name' => 'Submit Recovery Report'],
 
             // Reporting
             ['name' => 'report.view.own_today', 'module' => 'reporting', 'display_name' => 'View Own Today Activity'],
@@ -177,6 +187,11 @@ class RolePermissionSeeder extends Seeder
                     'customer.create',
                     // Stock count
                     'stock_count.initiate', 'stock_count.freeze',
+                    // Stock control (Session 7.1 — docs/25 §3.5 matrix: the
+                    // supervisor counts, submits, reports misplaced and
+                    // files recovery reports on their own branch)
+                    'stock_count.count', 'stock_count.submit',
+                    'garment.missing.report', 'garment.recovery.submit',
                     // Expenses
                     'expense.submit',
                     // Reporting (own branch, today only)
@@ -203,6 +218,10 @@ class RolePermissionSeeder extends Seeder
                     'return.initiate',
                     // Damaged stock (floor-level reporting — all roles)
                     'damage.report',
+                    // Stock control (Session 7.1 — docs/25 §3.5: a
+                    // salesperson COUNTS (own branch) but never initiates,
+                    // and reports a misplaced garment — any staff member can)
+                    'stock_count.count', 'garment.missing.report',
                     // Reporting (own today only)
                     'report.view.own_today',
                 ],
@@ -229,6 +248,9 @@ class RolePermissionSeeder extends Seeder
                     // Damaged stock (floor-level reporting — all roles; the
                     // online channel reports damage on garments in its custody)
                     'damage.report',
+                    // Stock control (Session 7.1 — docs/25 §3.5: the channel
+                    // counts its stock and reports misplaced garments)
+                    'stock_count.count', 'garment.missing.report',
                     // Reporting (own today only)
                     'report.view.own_today',
                 ],
@@ -267,6 +289,20 @@ class RolePermissionSeeder extends Seeder
                     'transfer.approve', 'transfer.dispatch', 'transfer.receive',
                     // Damaged stock (floor-level reporting — all roles)
                     'damage.report',
+                    // Stock control (Session 7.1 — TWO corrections, docs/25
+                    // §3.6): (1) the SEEDED-GRANT DRIFT — docs/05 §4 has
+                    // granted the online supervisor `stock_count.initiate` /
+                    // `stock_count.freeze` since Phase 1, but the seeder
+                    // granted them only to admin + branch supervisor (the
+                    // 7.1 correction; the matrix is the authority, the 5.7
+                    // precedent for grant corrections landing with the
+                    // session that first operates the flow); (2) the four
+                    // new tokens — the channel counts (count), submits its
+                    // counts (submit), reports misplaced garments and files
+                    // recovery reports (online channel, docs/25 §3.5).
+                    'stock_count.initiate', 'stock_count.freeze',
+                    'stock_count.count', 'stock_count.submit',
+                    'garment.missing.report', 'garment.recovery.submit',
                     // Inventory
                     'inventory.view.all_branches',
                     // Customers

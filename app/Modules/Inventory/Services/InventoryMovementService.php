@@ -21,12 +21,18 @@ class InventoryMovementService
      * For each movement type governed by an IMPLEMENTED workflow, this maps
      * the garment from-statuses the movement may legally start from. A
      * movement whose type is absent from the map is NOT yet governed by any
-     * implemented workflow (stock counts, adjustments — Phases 7–8) and
-     * stays unrestricted until its owning phase defines its rules.
+     * implemented workflow and stays unrestricted until its owning phase
+     * defines its rules — after Session 7.1 exactly ONE known type remains
+     * ungoverned: `sale_offline` (the Phase 8 offline-POS sync; every
+     * Phase 7 type was governed by Session 7.1, docs/25 §3.7 decision 11).
      *
      * Sources: every caller in app/ (ReceivingService, SaleService,
-     * TransferService, DamageService, ReturnService) + the garment status
-     * machine in doc 03 §3.5 / doc 04 WF-3/WF-6/WF-7/WF-10/WF-12.
+     * TransferService, DamageService, ReturnService; from Phase 7 the
+     * stock-control flows registered here by Session 7.1 — the count's
+     * freeze/release/missing lines and the admin's adjustment/recovery
+     * decisions, StockCountService 7.2-7.4 / StockAdjustmentService
+     * 7.4-7.6) + the garment status machine in doc 03 §3.5 / doc 04
+     * WF-3/WF-6/WF-7/WF-10/WF-12/WF-17/WF-19/WF-20/WF-21.
      */
     protected const ALLOWED_FROM_STATUSES = [
         // Garments are created 'available' by GarmentIdentityService; the
@@ -43,9 +49,23 @@ class InventoryMovementService
         // WF-7: dispatch moves reserved → in_transit.
         InventoryMovement::TYPE_TRANSFER_DISPATCH => [Garment::STATUS_RESERVED],
 
-        // WF-7: receive/missing act on in-transit garments only.
+        // WF-7: receive/missing act on in-transit garments only — the
+        // TRANSFER path (TransferService, Phase 3). Session 7.1 (docs/25
+        // §3.7 decision 11) WIDENS missing_report to the stock-control
+        // paths below: the count's submission applies its reasoned missing
+        // lines from the SELLABLE and FROZEN statuses (a present garment
+        // the counter could not find is missing the moment the count says
+        // so), and the misplaced report files a garment from any sellable
+        // or frozen state. The union is pinned by the drift guard in
+        // tests/Feature/StockCount/MovementRegistryTest.php — the transfer
+        // path keeps its in_transit membership unchanged.
         InventoryMovement::TYPE_TRANSFER_RECEIVE => [Garment::STATUS_IN_TRANSIT],
-        InventoryMovement::TYPE_MISSING_REPORT => [Garment::STATUS_IN_TRANSIT],
+        InventoryMovement::TYPE_MISSING_REPORT => [
+            Garment::STATUS_IN_TRANSIT,   // WF-7 transfer shortage (Phase 3)
+            Garment::STATUS_AVAILABLE,    // WF-17 submission / WF-21 misplaced (Session 7.1)
+            Garment::STATUS_CLEARANCE,    // Session 7.1 widening
+            Garment::STATUS_FROZEN,       // a frozen garment the count cannot find (Session 7.1)
+        ],
 
         // WF-12 step 1 (Phase 5, Session 5.2 — the roadmap's mandatory
         // registration rule, docs/11 §Phase 5): floor damage reports AND
@@ -121,11 +141,17 @@ class InventoryMovementService
         // return_to_supplier. NOTE: an already-`clearance` garment is NOT a
         // legal from-status — clearance marking is the disposition's act,
         // applied once to a damaged-flow garment, never a re-mark of
-        // existing clearance stock (bulk clearance campaigns are Phase 7).
-        // The `is_clearance` flag is written by THIS service as a
-        // context-driven field of the clearance_mark movement — the guard
-        // allow-list constraint (GarmentWriterGuardTest green with NO
-        // allow-list change; docs/19 §Session 5.3 deliverable 2).
+        // existing clearance stock. The `is_clearance` flag is written by
+        // THIS service as a context-driven field of the clearance_mark
+        // movement — the guard allow-list constraint (GarmentWriterGuardTest
+        // green with NO allow-list change; docs/19 §Session 5.3 deliverable 2).
+        // Session 7.1 (docs/25 §3.7 decision 17): the "bulk clearance
+        // campaigns are Phase 7" note was RE-DEFERRED — a bulk clearance
+        // campaign is a pricing/catalog campaign, not a stock-control
+        // workflow; the per-garment damaged-stock marking from Phase 5
+        // stays the ONLY clearance_mark writer until the Phase 9/10
+        // planning surface claims it (honest deferral with a paper trail —
+        // the roadmap anchor in docs/11 Phase 9/10).
         InventoryMovement::TYPE_CLEARANCE_MARK => [Garment::STATUS_UNDER_INSPECTION, Garment::STATUS_DAMAGED],
 
         // WF-12 step 5 (Phase 5, Session 5.3): the disposal outcome —
@@ -134,6 +160,67 @@ class InventoryMovementService
         // from-status list anywhere in this map — a disposed garment can
         // never re-enter any workflow (the terminality test pins it).
         InventoryMovement::TYPE_DISPOSAL => [Garment::STATUS_DAMAGED, Garment::STATUS_UNDER_INSPECTION],
+
+        /*
+         * ─── Session 7.1 (docs/25 §3.7 decision 11): the stock-control
+         * ─── types. Four previously ungoverned types become governed; the
+         * ─── full transition battery (every legal from-status proven, every
+         * ─── illegal one refused with zero side effects) lives in
+         * ─── tests/Feature/StockCount/MovementRegistryTest.php.
+         */
+
+        // WF-18 (Session 7.1; the freeze flow is 7.2): the count freeze —
+        // `available|clearance → frozen` (docs/25 §3.7 decision 1). Only
+        // the SELLABLE in-scope garments freeze (decision 2): a `reserved`
+        // garment belongs to a transfer and is never touched (in-flight
+        // transactions complete or are abandoned — they surface as wrong_
+        // status lines at count time); a POS sale racing the freeze loses
+        // (55P03 → the frozen copy) or wins before the lock (then the
+        // garment is `sold`, not in the freezable set).
+        InventoryMovement::TYPE_STOCK_COUNT_FREEZE => [
+            Garment::STATUS_AVAILABLE,
+            Garment::STATUS_CLEARANCE,
+        ],
+
+        // WF-17 step 6 (Session 7.1; the release flow is 7.4): the count
+        // release — `frozen → available|clearance` (decision 1). The ONLY
+        // legal from-status is `frozen`: a garment being released is held
+        // by THIS count's freeze. The TARGET is context-driven —
+        // determineToStatus reads the line's recorded expected_status
+        // (releaseTarget(): available|clearance ONLY — a release may not
+        // smuggle a garment into any other status; the StockCountException::
+        // releaseTargetInvalid mirror).
+        InventoryMovement::TYPE_STOCK_COUNT_RELEASE => [Garment::STATUS_FROZEN],
+
+        // WF-19 (Session 7.1; the decision flow is 7.4): the admin's
+        // approved correction — from the statuses a count can legitimately
+        // propose a correction for (docs/25 §3.7 decision 4): the sellable
+        // pair (a status_change to clearance or back, a location_change,
+        // a write_off of shrunken stock), `missing` (a location correction
+        // — "found in the back room" — before a recovery is filed) and
+        // `damaged` (a wrong_status correction that does not ride the
+        // damage flow). `to_status` comes from context, validated by the
+        // flow against the adjustment type's legal targets (7.4). RESERVED/
+        // sold/in-transit/returned_to_supplier are NOT correctable here:
+        // a reserved garment belongs to a transfer, a sold one to a
+        // customer, an in-transit one to WF-7, a supplier-returned one to
+        // the Phase 5 loop.
+        InventoryMovement::TYPE_STOCK_ADJUSTMENT => [
+            Garment::STATUS_AVAILABLE,
+            Garment::STATUS_CLEARANCE,
+            Garment::STATUS_MISSING,
+            Garment::STATUS_DAMAGED,
+        ],
+
+        // WF-20 step 4 (Session 7.1; the recovery flow is 7.5): the
+        // admin-approved recovery — `missing → available`, to_branch =
+        // where the garment was found (docs/25 §3.7 decision 6). The ONLY
+        // legal from-status is `missing`: a recovered garment was reported
+        // missing (a count submission or a transfer shortage wrote the
+        // missing_report); the recovery's `restore` adjustment references
+        // that movement via missing_movement_id — the ledger shows BOTH
+        // rows forever, nothing deleted or overwritten.
+        InventoryMovement::TYPE_RECOVERY => [Garment::STATUS_MISSING],
     ];
 
     /**
@@ -186,12 +273,13 @@ class InventoryMovementService
      */
     public function record(Garment $garment, string $movementType, array $context = []): InventoryMovement
     {
-        // Unknown-type guard FIRST (Session R2, docs/16): a movement type
+        // State-machine guard FIRST (Session R2, docs/16): a movement type
         // outside InventoryMovement::TYPES is a programmer error, not a
         // business rule violation — reject it loudly instead of silently
         // writing a meaningless ledger row and a no-op projection update.
-        // Known-but-ungoverned types (Phases 5–8, see ALLOWED_FROM_STATUSES)
-        // continue to pass until their owning phase maps them.
+        // Known-but-ungoverned types continue to pass until their owning
+        // phase maps them — after Session 7.1 exactly ONE remains:
+        // `sale_offline` (the Phase 8 offline-POS sync).
         $this->assertKnownType($movementType);
 
         // State-machine guard — an invalid transition never writes a
@@ -347,9 +435,39 @@ class InventoryMovementService
             InventoryMovement::TYPE_DISPOSAL => Garment::STATUS_DISPOSED,
             InventoryMovement::TYPE_STOCK_ADJUSTMENT => $context['to_status'] ?? $garment->current_status,
             InventoryMovement::TYPE_STOCK_COUNT_FREEZE => Garment::STATUS_FROZEN,
-            InventoryMovement::TYPE_STOCK_COUNT_RELEASE => Garment::STATUS_AVAILABLE,
+            // Session 7.1 (decision 1): the release target is CONTEXT-driven
+            // — the count line's recorded expected_status — validated to a
+            // SELLABLE status only (releaseTarget below).
+            InventoryMovement::TYPE_STOCK_COUNT_RELEASE => $this->releaseTarget($context),
             default => $garment->current_status,
         };
+    }
+
+    /**
+     * The stock-count release's CONTEXT-driven target (Session 7.1 —
+     * docs/25 §3.7 decision 1): the caller passes the count line's recorded
+     * expected_status as context['to_status']; the default restores to
+     * `available`. A release may not smuggle a garment into any other
+     * status — anything outside available|clearance (the SELLABLE pair) is
+     * a ValidationException BEFORE any write (the named refusal the 7.4
+     * flow surfaces; StockCountException::releaseTargetInvalid is the
+     * typed mirror).
+     *
+     * @throws ValidationException on a non-sellable target
+     */
+    protected function releaseTarget(array $context): string
+    {
+        $target = $context['to_status'] ?? Garment::STATUS_AVAILABLE;
+
+        if (! in_array($target, [Garment::STATUS_AVAILABLE, Garment::STATUS_CLEARANCE], true)) {
+            throw ValidationException::withMessages([
+                'movement' => __('Invalid stock count release target ":target" — a release restores a garment to available or clearance only (docs/25 §3.7 decision 1).', [
+                    'target' => $target,
+                ]),
+            ]);
+        }
+
+        return $target;
     }
 
     /**

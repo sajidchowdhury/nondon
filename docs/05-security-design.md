@@ -182,6 +182,10 @@ Permissions follow a `{module}.{action}.{scope}` pattern:
 | `reservation.release.manual` | Manually release a reservation |
 | `stock_count.initiate` | Initiate stock count |
 | `stock_count.freeze` | Apply stock count freeze |
+| `stock_count.count` | Count stock — scan / record findings (ALL roles; Session 7.1 amendment) |
+| `stock_count.submit` | Submit a completed stock count with reasons (Session 7.1 amendment) |
+| `garment.missing.report` | Report a garment missing / misplaced (any staff; Session 7.1 amendment) |
+| `garment.recovery.submit` | Submit a verified recovery report (supervisor+; Session 7.1 amendment) |
 | `fiscal_year.manage` | Manage fiscal years (admin) |
 | `system_settings.manage` | Manage system settings (admin) |
 
@@ -232,6 +236,10 @@ Permissions follow a `{module}.{action}.{scope}` pattern:
 | Approve stock adjustment | Yes | No | No | No | No |
 | Initiate stock count | Yes | Yes (own branch) | No | No | Yes |
 | Apply stock count freeze | Yes | Yes (own branch) | No | No | Yes |
+| Count stock (scan / record findings) | Yes | Yes (own branch) | Yes (own branch) | Yes (online channel) | Yes (online channel) |
+| Submit count with reasons | Yes | Yes (own branch) | No | No | Yes (online channel) |
+| Report a misplaced garment | Yes | Yes | Yes | Yes | Yes |
+| Submit a recovery report | Yes | Yes (own branch) | No | No | Yes (online channel) |
 | Report damaged garment | Yes | Yes | Yes | Yes | Yes |
 | Approve damage disposition | Yes | No | No | No | No |
 | **Catalog & Pricing** | | | | | |

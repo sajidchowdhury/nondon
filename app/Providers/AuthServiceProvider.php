@@ -46,7 +46,13 @@ use App\Modules\Sales\Models\PaymentMethod;
 use App\Modules\Sales\Models\SaleInvoice;
 use App\Modules\Sales\Policies\PaymentMethodPolicy;
 use App\Modules\Sales\Policies\SaleInvoicePolicy;
+use App\Modules\StockCount\Models\StockAdjustment;
+use App\Modules\StockCount\Models\StockCount;
+use App\Modules\StockCount\Policies\StockAdjustmentPolicy;
+use App\Modules\StockCount\Policies\StockCountPolicy;
+use App\Modules\Transfers\Models\TransferDiscrepancy;
 use App\Modules\Transfers\Models\TransferRequest;
+use App\Modules\Transfers\Policies\TransferDiscrepancyPolicy;
 use App\Modules\Transfers\Policies\TransferRequestPolicy;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
 use Illuminate\Support\Facades\Gate;
@@ -82,6 +88,9 @@ class AuthServiceProvider extends ServiceProvider
         CashClosing::class => CashClosingPolicy::class,       // Session 6.1
         Expense::class => ExpensePolicy::class,               // Session 6.1
         SupplierPayment::class => SupplierPaymentPolicy::class, // Session 6.1 (Purchasing — decision 2)
+        StockCount::class => StockCountPolicy::class,         // Session 7.1 — the stock-count policy surface (docs/25 §3.5)
+        StockAdjustment::class => StockAdjustmentPolicy::class, // Session 7.1 — the adjustment/recovery/misplaced policy surface
+        TransferDiscrepancy::class => TransferDiscrepancyPolicy::class, // Session 7.1 — the Phase 3 hand-off's resolution surface (decision 8)
     ];
 
     /**

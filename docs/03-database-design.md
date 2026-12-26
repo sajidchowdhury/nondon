@@ -859,9 +859,17 @@ CREATE TABLE stock_counts (
     completed_at TIMESTAMPTZ,
     submitted_at TIMESTAMPTZ,
     approved_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    created_at TIMESTAMPTZ,
+    -- Session 7.1 extension columns (docs/25 §3.7 decision 5 — a whole-count
+    -- rejection or the initiator's cancellation; "cancelled" is `rejected`
+    -- with a mandatory reason):
+    rejected_by BIGINT REFERENCES users(id),
+    rejected_at TIMESTAMPTZ,
+    rejection_reason VARCHAR(255)
 );
-```
+-- NOTE (Session 7.1, decision 16): the migration applies NO DEFAULT NOW()
+-- on created_at — every timestamp is stamped app-side now(); the DEFAULT
+-- in this reference block is documentation of intent, not a live default.
 
 #### `stock_count_lines`
 ```sql
@@ -871,14 +879,23 @@ CREATE TABLE stock_count_lines (
     garment_id BIGINT REFERENCES garments(id),
     expected_status VARCHAR(30),
     expected_branch_id BIGINT REFERENCES branches(id),
+    -- Session 7.1 extension (docs/25 §Session 7.1 deliverable 1): WF-17's
+    -- snapshot records where the garment is EXPECTED to sit, so a
+    -- wrong_location discrepancy names both ends:
+    expected_location_id BIGINT REFERENCES stock_locations(id),
     physical_status VARCHAR(30),
     physical_location_id BIGINT REFERENCES stock_locations(id),
     was_found BOOLEAN DEFAULT FALSE,
     discrepancy_type VARCHAR(20) CHECK (discrepancy_type IN ('none', 'missing', 'unexpected', 'wrong_location', 'wrong_status')),
     reason VARCHAR(255),
     evidence_path TEXT,
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    created_at TIMESTAMPTZ,
+    -- docs/26 §5.1: one line per garment per count — the idempotent-scan
+    -- backstop (a line with expected_status NULL marks "unexpected"; docs/25 §3.4):
+    UNIQUE (stock_count_id, garment_id)
 );
+-- NOTE (Session 7.1, decision 16): created_at carries NO DEFAULT NOW() —
+-- app-side stamping only.
 ```
 
 #### `stock_adjustments`
@@ -892,12 +909,37 @@ CREATE TABLE stock_adjustments (
     to_status VARCHAR(30),
     from_branch_id BIGINT REFERENCES branches(id),
     to_branch_id BIGINT REFERENCES branches(id),
+    -- Session 7.1 extension: the location half of a location_change
+    -- (docs/03 originally carried the branch halves only):
+    from_location_id BIGINT REFERENCES stock_locations(id),
+    to_location_id BIGINT REFERENCES stock_locations(id),
     reason VARCHAR(255) NOT NULL,
     submitted_by BIGINT REFERENCES users(id),
-    approved_by BIGINT NOT NULL REFERENCES users(id),
-    approved_at TIMESTAMPTZ DEFAULT NOW(),
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    -- Session 7.1 AMENDMENT (docs/25 §3.7 decision 5): was NOT NULL —
+    -- impossible for a PROPOSED-then-DECIDED adjustment. The recovery
+    -- report (WF-20 step 3d) and the misplaced report (WF-21 step 3a) are
+    -- adjustment rows that exist BEFORE the admin decides them; a pending
+    -- row has submitted_by but no approver yet. A docs/03 amendment lands
+    -- in the 7.1 commit (the Phase 6 extension-column precedent):
+    approved_by BIGINT REFERENCES users(id),
+    approved_at TIMESTAMPTZ, -- DEFAULT NOW() NOT applied (decision 16); nullable with approved_by
+    created_at TIMESTAMPTZ,
+    -- Session 7.1 extension columns (docs/25 §3.7 decision 5 — the
+    -- PROPOSED-then-DECIDED decision surface):
+    status VARCHAR(20) CHECK (status IN ('pending', 'approved', 'rejected')),
+    submitted_at TIMESTAMPTZ,
+    rejected_by BIGINT REFERENCES users(id),
+    rejected_at TIMESTAMPTZ,
+    rejection_reason VARCHAR(255),
+    stock_count_line_id BIGINT REFERENCES stock_count_lines(id), -- the exact line a count-driven adjustment decides (UNIQUE WHERE NOT NULL — decided once, docs/26 §5.1)
+    evidence_path TEXT,
+    missing_movement_id BIGINT REFERENCES inventory_movements(id) -- the original missing report a `restore` recovers FROM (append-only; referenced forever, decision 6)
 );
+-- docs/26 §5.1 backstops:
+--   UNIQUE (stock_count_line_id) WHERE stock_count_line_id IS NOT NULL
+--   UNIQUE (garment_id) WHERE status = 'pending' AND stock_count_id IS NULL
+-- NOTE (Session 7.1, decision 16): created_at/approved_at carry NO
+-- DEFAULT NOW() — app-side stamping only.
 ```
 
 ---
