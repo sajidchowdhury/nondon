@@ -17,7 +17,7 @@
 |---|---|---|
 | 6.0 Phase 6 Pre-Implementation Safety Review (GATE) | COMPLETE | e33104f (docs/24 — gate PASS 2026-12-26) |
 | 6.1 Cash & Expenses Module Skeletons — Cash Data Model, Ledger Writer & Policy Surface | COMPLETE | 2fa3519 |
-| 6.2 Cash Handover Core — Initiate, Receive, Match/Mismatch, Money Movement (WF-13) | PENDING | — |
+| 6.2 Cash Handover Core — Initiate, Receive, Match/Mismatch, Money Movement (WF-13) | COMPLETE | be541b2 |
 | 6.3 Sale-Collection Writer + Daily Cash Closing Core (WF-14) | PENDING | — |
 | 6.4 Cash Discrepancy Resolution Core — Closings and Handover Mismatches (WF-15) | PENDING | — |
 | 6.5 Expense Core — Submission, Approval, Branch Debit, Evidence (WF-22) | PENDING | — |
