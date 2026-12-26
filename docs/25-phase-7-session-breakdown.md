@@ -4,7 +4,7 @@
 **Project:** Nondon
 **Version:** 1.0
 **Date:** 27 December 2026
-**Status:** Implementation underway — 7.1 COMPLETE (commit `65b47be`, suite 2,001/12,105). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
+**Status:** Implementation underway — 7.2 COMPLETE (commit `24c5138`, suite 2,049/12,472). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
 **Phase:** 7 of 10 (Stock Control)
 **Estimated duration:** 2-3 weeks (10 sessions)
 **Depends on:** Phases 1–6 — COMPLETE (Phase 6 closed at `657eb25` with **1,923 tests / 10,919 assertions**; the money chain is closed end to end — stock control never touches money)
@@ -17,7 +17,7 @@
 |---|---|---|
 | 7.0 Phase 7 Pre-Implementation Safety Review (GATE) | COMPLETE | d441e85 |
 | 7.1 Stock-Control Data Model, Numbering, Policies + the Movement Registry | COMPLETE | 65b47be |
-| 7.2 Stock Count Initiate — Expected Snapshot + Freeze (WF-17 steps 1-2, WF-18) | PENDING | — |
+| 7.2 Stock Count Initiate — Expected Snapshot + Freeze (WF-17 steps 1-2, WF-18) | COMPLETE | 24c5138 |
 | 7.3 Physical Count + Completion (WF-17 steps 3-4) | PENDING | — |
 | 7.4 Submission, Adjustment Approval + Freeze Release (WF-17 steps 5-6, WF-19) | PENDING | — |
 | 7.5 Missing Garment Report + Recovery (WF-20) | PENDING | — |
@@ -272,12 +272,12 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **4. Performance (docs/06):** the snapshot + freeze of 1,000 garments completes under a measured, recorded budget (target < 3 s on the harness; the number recorded in the commit message) and the scan-side lookups stay < 200 ms (7.3).
 
 ### Acceptance criteria — Session 7.2
-- [ ] Full + selective counts produce exact expected lines from the locked truth; the PRESENT-set rule and the freezable rule proven line by line (reserved/damaged present-not-frozen; in_transit excluded; sold/missing/frozen excluded).
-- [ ] The freeze blocks a POS sale by status with the named copy; the release path (7.4) restores `clearance` as `clearance` (the battery in 7.1 pins the mechanism; 7.2 proves the count lines carry the expected status).
-- [ ] One open count per branch (the named refusal, contention-proven).
-- [ ] Audit inside / event after; a failed initiate (an exception mid-transaction) leaves ZERO lines, ZERO freeze movements, ZERO audit rows.
-- [ ] The 1,000-garment budget measured and recorded.
-- [ ] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+- [x] Full + selective counts produce exact expected lines from the locked truth; the PRESENT-set rule and the freezable rule proven line by line (reserved/damaged present-not-frozen; in_transit excluded; sold/missing/frozen excluded).
+- [x] The freeze blocks a POS sale by status with the named copy; the release path (7.4) restores `clearance` as `clearance` (the battery in 7.1 pins the mechanism; 7.2 proves the count lines carry the expected status).
+- [x] One open count per branch (the named refusal, contention-proven).
+- [x] Audit inside / event after; a failed initiate (an exception mid-transaction) leaves ZERO lines, ZERO freeze movements, ZERO audit rows.
+- [x] The 1,000-garment budget measured and recorded.
+- [x] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
 
 ### Execution notes — Session 7.2 (recorded with the implementation, 27 December 2026)
 
