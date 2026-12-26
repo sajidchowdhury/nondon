@@ -23,7 +23,7 @@
 | 6.5 Expense Core — Submission, Approval, Branch Debit, Evidence (WF-22) | COMPLETE | eddf5ed |
 | 6.6 Supplier Payment Core + Supplier-Money Accrual (WF-23) | COMPLETE | 3814737 |
 | 6.7 Cash UI I — Handovers, Closing, Discrepancy Queue, Accounts & Ledger Browser | COMPLETE | 275dfad |
-| 6.8 UI II — Expenses, Supplier Payments, Payment-Method Admin | COMPLETE | (hash recorded post-push) |
+| 6.8 UI II — Expenses, Supplier Payments, Payment-Method Admin | COMPLETE | 7839854 |
 | 6.9 Phase 6 Integration & Hardening | PENDING | — |
 
 ---
