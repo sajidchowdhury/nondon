@@ -44,7 +44,7 @@ if [ ! -f ".env" ]; then
     sed -i 's/DB_HOST=127.0.0.1/DB_HOST=db/' .env
     echo "      Done. .env created with Docker settings (DB_HOST=db)."
 else
-    echo "[1/7] .env already exists. Verifying DB_HOST..."
+    echo "[1/8] .env already exists. Verifying DB_HOST..."
     # Ensure DB_HOST points to the db container
     if grep -q "DB_HOST=127.0.0.1" .env; then
         sed -i 's/DB_HOST=127.0.0.1/DB_HOST=db/' .env
@@ -64,7 +64,10 @@ echo "[3/8] Generating application key..."
 # Check the APP_KEY value directly — a bare `grep -q | grep -v` pipeline is
 # always false (grep -q produces no output), which made the skip/generate
 # decision unreliable. Value-based check handles both "APP_KEY=" and missing key.
-APP_KEY_VALUE=$(grep "^APP_KEY=" .env | cut -d'=' -f2)
+# Strip CR and whitespace: on Windows checkouts the file may use CRLF endings,
+# and a trailing \r would make an EMPTY key look non-empty ("already set"),
+# silently skipping key:generate.
+APP_KEY_VALUE=$(grep "^APP_KEY=" .env | cut -d'=' -f2 | tr -d '\r[:space:]')
 if [ -z "$APP_KEY_VALUE" ]; then
     php artisan key:generate --force
     echo "      Done."
@@ -72,10 +75,18 @@ else
     echo "      Skipped: APP_KEY already set."
 fi
 
-# Step 4: Publish Spatie permission migrations (if not already published)
+# Step 4: Publish Spatie permission migrations ONLY when none exist yet.
+# Publishing with --force stamps a NEW timestamped copy of the stub into
+# database/migrations on every run; on a database that already ran the previous
+# copy, the next migrate then fails with "Duplicate table: permissions".
+# The repo already ships a real permission migration, so this is usually a skip.
 echo "[4/8] Publishing Spatie permission migrations..."
-php artisan vendor:publish --tag="permission-migrations" --force 2>/dev/null || true
-echo "      Done."
+if compgen -G "database/migrations/*create_permission_tables*" > /dev/null; then
+    echo "      Skipped: permission migration already present in database/migrations."
+else
+    php artisan vendor:publish --tag="permission-migrations" 2>/dev/null || true
+    echo "      Published (no copy existed yet)."
+fi
 
 # Step 5: Run database migrations
 echo "[5/8] Running database migrations..."
