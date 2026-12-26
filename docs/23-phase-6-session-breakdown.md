@@ -4,7 +4,7 @@
 **Project:** Nondon
 **Version:** 1.0
 **Date:** 26 December 2026
-**Status:** Planning complete — ready for implementation (implementation starts ONLY after Session 6.0 passes the gate)
+**Status:** IMPLEMENTATION COMPLETE — Sessions 6.0–6.9 all done (26 December 2026; the Progress Tracker below is the record; the phase closed at 1,923 tests / 10,919 assertions, commit `95ad1b0`)
 **Phase:** 6 of 10 (Cash & Finance)
 **Estimated duration:** 3-4 weeks (10 sessions)
 **Depends on:** Phase 1 (Foundation) — COMPLETE, Phase 2 (Purchasing & Barcode) — COMPLETE, Phase 3 (Sales & Transfers, incl. 3.12 hardening) — COMPLETE, Phase 4 (Online Orders & Courier, incl. 4.0 gate docs/18) — COMPLETE, Phase 5 (Returns & Damaged Stock, incl. 5.0 gate docs/20 and 5.9 hardening) — COMPLETE (final suite 1,621 tests / 7,649 assertions at `6e80acc`, pushed at `779b0cc`)
@@ -24,7 +24,7 @@
 | 6.6 Supplier Payment Core + Supplier-Money Accrual (WF-23) | COMPLETE | 3814737 |
 | 6.7 Cash UI I — Handovers, Closing, Discrepancy Queue, Accounts & Ledger Browser | COMPLETE | 275dfad |
 | 6.8 UI II — Expenses, Supplier Payments, Payment-Method Admin | COMPLETE | 7839854 |
-| 6.9 Phase 6 Integration & Hardening | PENDING | — |
+| 6.9 Phase 6 Integration & Hardening | COMPLETE | 95ad1b0 |
 
 ---
 
@@ -270,11 +270,13 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **3. Roadmap update:** `docs/11-development-roadmap.md` Phase 6 section annotated with the docs/24 delivery (the docs/18/20 pattern).
 
 ### Acceptance criteria — Session 6.0
-- [ ] `docs/24` exists with all five items checked, each carrying a code reference and named passing tests (all 18 anchors re-verified against HEAD with zero uncorrected drift).
-- [ ] All design cruxes are decided in writing with the rejected alternatives documented.
-- [ ] Full suite green on fresh PostgreSQL (1,621/7,649 baseline or better) + Pint clean — evidence quoted in docs/24.
-- [ ] No feature code, no schema change, no route change in this session's diff (docs-only: docs/24 new; docs/11 gate annotation; this tracker).
-- [ ] Committed AND pushed (`docs(phase-6): pre-implementation safety review — anchors evidenced, design cruxes decided`).
+
+_Boxes ticked retroactively at the 6.9 phase close (26 December 2026): the earlier sessions recorded completion through the Progress Tracker, their commits and CURRENT-STATUS; every item's evidence lives there — 6.0: `e33104f` (docs/24, all five items + 18 anchors), 6.1: `2fa3519`, 6.2: `be541b2`._
+- [x] `docs/24` exists with all five items checked, each carrying a code reference and named passing tests (all 18 anchors re-verified against HEAD with zero uncorrected drift).
+- [x] All design cruxes are decided in writing with the rejected alternatives documented.
+- [x] Full suite green on fresh PostgreSQL (1,621/7,649 baseline or better) + Pint clean — evidence quoted in docs/24.
+- [x] No feature code, no schema change, no route change in this session's diff (docs-only: docs/24 new; docs/11 gate annotation; this tracker).
+- [x] Committed AND pushed (`docs(phase-6): pre-implementation safety review — anchors evidenced, design cruxes decided`).
 
 **Session 6.1 execution notes — plan-vs-reality, recorded in the session commit (rule 2, never silent):**
 
@@ -320,12 +322,14 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **5. Config:** `config/nondon.php` gains `cash.closing.report_recipients_note` docblock placeholder ONLY if needed — otherwise nothing (the scheduled email is Phase 9; no config for it now — speculative keys rejected).
 
 ### Acceptance criteria — Session 6.1
-- [ ] Migrations match docs/03 §3.10/§3.14/§3.15 column-for-column (a schema diff test asserts the GENERATED columns and CHECKs exist — the `sqlite`-free PostgreSQL-native assertions).
-- [ ] `CashLedgerService` is the only new `cash_transactions`/`current_balance` mutator — proven by a structural test scanning for direct writes outside the sanctioned services (the GarmentWriterGuard pattern applied to cash).
-- [ ] Model move complete with zero behavioral change (full suite green; no `App\Modules\Courier\Models\CashAccount` references remain).
-- [ ] Policies return correct 200/403 per the §3.5 matrix (5 roles, every method).
-- [ ] Audit categories land correctly (the mapping test).
-- [ ] Full suite green on fresh PostgreSQL (counts in commit message), Pint clean, `route:list` boots. Committed AND pushed.
+
+_Boxes ticked retroactively at the 6.9 phase close (26 December 2026): the earlier sessions recorded completion through the Progress Tracker, their commits and CURRENT-STATUS; every item's evidence lives there — 6.0: `e33104f` (docs/24, all five items + 18 anchors), 6.1: `2fa3519`, 6.2: `be541b2`._
+- [x] Migrations match docs/03 §3.10/§3.14/§3.15 column-for-column (a schema diff test asserts the GENERATED columns and CHECKs exist — the `sqlite`-free PostgreSQL-native assertions).
+- [x] `CashLedgerService` is the only new `cash_transactions`/`current_balance` mutator — proven by a structural test scanning for direct writes outside the sanctioned services (the GarmentWriterGuard pattern applied to cash).
+- [x] Model move complete with zero behavioral change (full suite green; no `App\Modules\Courier\Models\CashAccount` references remain).
+- [x] Policies return correct 200/403 per the §3.5 matrix (5 roles, every method).
+- [x] Audit categories land correctly (the mapping test).
+- [x] Full suite green on fresh PostgreSQL (counts in commit message), Pint clean, `route:list` boots. Committed AND pushed.
 
 ---
 
@@ -353,11 +357,13 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **4. Salesperson balance display support:** `CashQueryService::salespersonBalance(User)` + `branchAccountsSummary(Branch)` — the read surface 6.3's closing and 6.7's screens consume (scoped queries per §3.5; no sensitive cross-branch leakage — tested).
 
 ### Acceptance criteria — Session 6.2
-- [ ] WF-13 steps 1-4 implemented literally: initiate shows balance and validates; receive compares; match moves money; mismatch moves the COUNTED amount and flags (the residue asserted).
-- [ ] Every acceptance-named behavior has a test: initiate-over-balance refusal, concurrent over-handover refusal under lock, two-leg ledger exactness (types + amounts + references + balance_after), mismatch residue, dual-confirmation guard (self-receive refused), state-machine guards.
-- [ ] Contention suite green (real 55P03 races, exactly-one-winner, mirror/ledger agreement).
-- [ ] Audit rows: `handover.initiate`/`complete`/`mismatch` inside transactions; events after commit (tested with the dispatched-event pattern).
-- [ ] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+
+_Boxes ticked retroactively at the 6.9 phase close (26 December 2026): the earlier sessions recorded completion through the Progress Tracker, their commits and CURRENT-STATUS; every item's evidence lives there — 6.0: `e33104f` (docs/24, all five items + 18 anchors), 6.1: `2fa3519`, 6.2: `be541b2`._
+- [x] WF-13 steps 1-4 implemented literally: initiate shows balance and validates; receive compares; match moves money; mismatch moves the COUNTED amount and flags (the residue asserted).
+- [x] Every acceptance-named behavior has a test: initiate-over-balance refusal, concurrent over-handover refusal under lock, two-leg ledger exactness (types + amounts + references + balance_after), mismatch residue, dual-confirmation guard (self-receive refused), state-machine guards.
+- [x] Contention suite green (real 55P03 races, exactly-one-winner, mirror/ledger agreement).
+- [x] Audit rows: `handover.initiate`/`complete`/`mismatch` inside transactions; events after commit (tested with the dispatched-event pattern).
+- [x] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
 
 ---
 
@@ -667,12 +673,21 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 
 **4. Roadmap + tracker + docs closure** (`docs/11` Phase 6 → implementation complete; this file's tracker; docs/16 §3 Phase 6 rows marked delivered; the `bank_deposit` re-deference + Phase 9 email anchor restated in the roadmap; `CURRENT-STATUS.md` phase board 6 → DONE, next actions → Phase 7 planning gate).
 
+**Session 6.9 execution notes — recorded in the session commit (rule 2):**
+
+1. **The lifecycle E2E runs across TWO REAL DAYS via `Carbon::setTestNow()`** — every `performed_at` / `submitted_at` is stamped app-side by the services (decision 16), so time travel produces genuine day windows and the closing's opening/previous-closing logic is exercised for real (no back-dated inserts in the lifecycle test; the 1,000-row performance fixture is the one honest exception, built with explicit app-time stamps).
+2. **The three-connection race proves the ADR-027 promise literally:** the POS sale COMMITS while the collection listener's posting blocks on the salesperson account (55P03) — the ledger momentarily lags the sale with zero partial credit, exactly as decided; the manual re-trigger posts once the receive releases the lock; the closing submit and the expense approve block on the branch account and land on their retries; mirror == Σ ledger on both accounts; exactly one pair of legs.
+3. **The phase exit criteria, proven:** the 5-role matrix over all 19 Phase 6 routes (incl. the evidence download and the payment-method screen); 13 audit actions with category + actor attribution and rollback atomicity (a refused closing / approval / reversal writes no audit row); the sensitive-data sweep (a poisoned supplier name + contact, the 777.77 cost, the private evidence path, cross-branch balances — nothing reaches a non-admin Phase 6 screen); ADR-018 (the handover list's server-side today pin; the closing history + the ledger replay as transactional searches; the UTC-evening window through the REAL services with the DB session in UTC); the FY gates (closed-FY EXP/SPAY refusals); ZERO garment movements across the whole vertical; docs/06 performance (balance + queue lookups < 200 ms, the 1,000-row closing computation + submit < 500 ms each, both lists < 40 queries, the seven binding indexes present); the contention consolidation (eight Phase 6 race suites registered, each on the real harness with the 55P03 proof); ADR-027..030 cited from the implementing code + present in the ADR summary.
+4. **Two harness findings, recorded honestly:** (a) the integration test's FIRST full run collided with the still-running baseline suite on the SAME `nondon_test` database — two Pest processes racing `migrate:fresh` produced 30 spurious failures in the baseline log; a harness mistake, not a product defect. The rule, now in `CURRENT-STATUS` known debt: never run two Pest processes against `nondon_test` concurrently. (b) Pest's `toContain()` is variadic — a second argument is a NEEDLE, never a message; seven message-carrying `toContain` slips across the 6.x test files were corrected to `toBeTrue(str_contains(…))` / `in_array` (the 6.3 session caught the same trap in its own tests).
+5. **No product code changed in 6.9** beyond Pint formatting of the new tests — the phase closes on the 6.1–6.8 implementation exactly as the per-session suites left it.
+6. **Docs closure:** `docs/11` Phase 6 → implementation complete with the 6.2–6.9 summary + the two re-deferred anchors restated (`bank_deposit`, the Phase 9 cash-report email); `docs/16 §3` type-registration row — Phase 6's share NONE by design, proven; `CURRENT-STATUS` phase board 6 → DONE, next actions → the Phase 7 planning gate.
+
 ### Acceptance criteria — Session 6.9
-- [ ] `Phase6IntegrationTest` green with every describe block listed in the commit message.
-- [ ] `Phase6CrossModuleContentionTest` green (the real races, the exactly-one-winner proofs, zero drift).
-- [ ] Full suite green on fresh PostgreSQL (counts in commit message), Pint clean, `route:list` boots.
-- [ ] Docs closure complete (roadmap, tracker, ADRs cross-referenced, anchors re-deferred explicitly).
-- [ ] Committed AND pushed (`test(phase-6): integration & hardening — full lifecycle, permissions, audit`).
+- [x] `Phase6IntegrationTest` green with every describe block listed in the commit message (12 describe blocks / 21 tests).
+- [x] `Phase6CrossModuleContentionTest` green (the real three-connection race, the exactly-one-winner proof, zero drift).
+- [x] Full suite green on fresh PostgreSQL (1,923 passed / 10,919 assertions — up from 1,901 / 10,532: +22 tests, zero failures), Pint 472 PASS, `route:list` 128.
+- [x] Docs closure complete (roadmap, tracker, ADRs cross-referenced, anchors re-deferred explicitly).
+- [x] Committed AND pushed (`test(phase-6): integration & hardening — full lifecycle, permissions, audit` — `95ad1b0`).
 
 ---
 
