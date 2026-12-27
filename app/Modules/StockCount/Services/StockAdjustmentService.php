@@ -67,6 +67,10 @@ use Illuminate\Validation\ValidationException;
  * shape; decide() here takes the count LINE — the plan's union signature
  * was split so each path's state guards stay legible (docs/25 execution
  * notes).
+ *
+ * ADR-032 is this file's record: the admin's explicit per-line decisions
+ * (WF-19), the registry as the authority under the lock, and the ONE shared
+ * decidePending path the out-of-count reports ride.
  */
 class StockAdjustmentService
 {

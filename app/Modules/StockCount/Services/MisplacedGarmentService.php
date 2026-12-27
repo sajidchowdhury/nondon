@@ -59,7 +59,8 @@ use Throwable;
  * `GarmentReportedMisplaced` AFTER the commit only (ADR-021).
  *
  * THE DECISION (WF-21 steps 4-5) is NOT this service's — it rides the
- * shared StockAdjustmentService::decidePending() (ADR-032's ONE decision
+ * shared StockAdjustmentService::decidePending() (ADR-033's misplaced
+ * addendum completes the pair with ADR-032's ONE decision
  * code path for every adjustment): approve → the `stock_adjustment`
  * movement `missing → available|clearance` at the found branch (+ the
  * location the row carries); reject → the garment STAYS missing at the

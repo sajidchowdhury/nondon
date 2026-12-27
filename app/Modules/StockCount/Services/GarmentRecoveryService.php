@@ -17,8 +17,9 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * GarmentRecoveryService — WF-20 as a service (docs/25 §Session 7.5;
- * decisions 5/6): the lifecycle's last open loop — a `missing` garment (a
+ * GarmentRecoveryService — WF-20 as a service (docs/25 §Session 7.5,
+ * decisions 5/6; ADR-033's record): the lifecycle's last open loop — a
+ * `missing` garment (a
  * count's submission or a WF-7 transfer shortage wrote the missing report)
  * is FOUND, verified by a supervisor, and restored ONLY by the admin's
  * approval through a `recovery` movement. The original missing report is

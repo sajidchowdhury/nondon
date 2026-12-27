@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * TransferDiscrepancyService — the Phase 3 hand-off closed (docs/25
+ * TransferDiscrepancyService — the documentation-first disposition (ADR-034's
+ * record): the investigate/resolve pair on the pre-carried columns — the Phase 3 hand-off closed (docs/25
  * §Session 7.6 deliverable 3; docs/26 §4.7 crux G; decision 8): WF-7's
  * receive-time discrepancy rows (`open` since Phase 3) get their
  * investigation and their disposition — DOCUMENTATION-FIRST.

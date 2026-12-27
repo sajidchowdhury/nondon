@@ -29,6 +29,9 @@ use Throwable;
 
 /**
  * StockCountService — WF-17/WF-18 as a service (docs/25 §Session 7.2).
+ * ADR-031 is this file's record: the status-based freeze, the context-driven
+ * release and the governed registry from-sets; ADR-032's missing flag and
+ * movement-driven release ride the submit/finalize halves below.
  *
  * Session 7.2 delivers INITIATION: the scope resolution, the ONE-transaction
  * expected snapshot written from the LOCKED truth, the freeze for the

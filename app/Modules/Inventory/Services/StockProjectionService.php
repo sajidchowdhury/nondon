@@ -12,6 +12,13 @@ use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
+/**
+ * StockProjectionService — the garment_current_stock mirror writer. ADR-035's
+ * read-side record (docs/25 §Session 7.7): the browser aggregate and the
+ * availability read drive from this table under the extended three-way
+ * battery; this service stays the single projection writer the movements
+ * update in-transaction.
+ */
 class StockProjectionService
 {
     /**
