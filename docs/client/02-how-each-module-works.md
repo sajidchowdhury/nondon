@@ -1,0 +1,63 @@
+# Nondon ERP Client Guide — Part 2 — How each part of the business works in the system
+
+> Getting started  ·  How each module works  ·  The complete operating manual
+> Edition: December 2026  —  system status: Phases 0 to 7 complete. Written for business readers.
+
+## 2.1 The four ideas behind everything
+
+1. **Every piece is an individual.** A dress is not a quantity; it is one garment with its own barcode and a serial number in the form 25-00001 (year 25, piece 00001). The system therefore knows the exact piece a customer is buying or returning.
+2. **Every branch is a boundary.** A piece belongs to one branch at a time. Moving it to another branch is a transfer with a request, an approval, a dispatch and a receiving step. The online shop is treated as its own branch.
+3. **Rules are enforced, not remembered.** The system refuses a sale below the minimum price, a sale of a piece that is reserved, damaged, missing, in transit or frozen for a stock count, and a sale for a branch the user does not belong to.
+4. **Everything important is written down.** Sales, returns, cash closings, approvals, price changes and permission changes go to the audit log with who, when and what.
+
+## 2.2 Products, sizes and prices
+
+A product is the design — for example a kurti in a certain colour. Each product has sizes. For each product, or for each size if sizes are priced differently, you record a standard price and a minimum price. The minimum price is the floor: a discount is welcome, but the counter cannot accept less than the floor. Price changes do not erase history — the old price stays with the invoices that used it.
+
+## 2.3 Purchasing, receiving and labels
+
+A purchase records what you ordered from a supplier and at what cost. When the goods arrive, the receiving step registers the pieces one by one: the system creates the garment record, generates its barcode and fiscal-year serial, and prints the labels. The purchase cost is confidential: only the admin sees it; the other screens show the selling price only. Supplier payments are recorded against the supplier so that you always know what is owed.
+
+## 2.4 Stock: what is where, and whether it can be sold
+
+Each piece has a status. **Available** means it can be sold. **Reserved** means it is promised to a transfer or an online order. **In transit** means it is travelling between branches. **Sold** means a customer owns it. **Damaged**, **missing** and **frozen** mean it cannot be sold until the situation is resolved. **Clearance** pieces can still be sold at the counter. The Stock screen shows what is at your branch; the All-Branch Stock screen shows every branch, so staff can tell a customer where to find a size.
+
+## 2.5 The Point of Sale — the counter
+
+The salesperson opens the POS screen. The lookup bar has two modes, switched with one click, the F2 key or a swipe: **Scan** for the barcode gun, and **Search** to type a product name, code or barcode and pick from the list of pieces available at this branch. Every scan adds the piece to the cart on the right; scanning the same piece twice is refused with a reason.
+
+A discount can be entered per piece. The system blocks any discount that takes the price below the minimum. When the cart is complete the salesperson presses Checkout. The checkout sheet asks for the customer — a phone number (existing customers are found, new ones are created automatically) or a walk-in sale without a record — and for the payment. Several payment methods can be split across one sale, for example part cash and part bKash. bKash, Nagad, bank transfer and card ask for the transaction reference.
+
+While the salesperson types the amount received, the sheet shows the **change to return** immediately — a bill of Tk 2,500 paid with Tk 3,000 shows Tk 500 to hand back — and offers quick cash buttons (exact amount, next round notes). Pressing Enter completes the sale. The system then, in one atomic step: writes the invoice with its INV-YY-NNNNN number, marks each piece as sold, records the payments, updates the customer record and the cash account, and writes the audit entry. The receipt prints in 58 mm, 80 mm or A4. If another cashier sold one of the pieces a second earlier, the sale is refused and names the piece — nothing is charged, nothing is half-done.
+
+## 2.6 Branch transfers
+
+When Branch 2 needs a size that Branch 1 holds, Branch 2 raises a transfer request naming the pieces. The source branch's supervisor approves it; the pieces become reserved. At dispatch the pieces are marked in transit; at receiving the destination branch confirms what arrived. If something is missing or damaged on the way, the shortage is recorded as a transfer discrepancy, investigated and resolved with a reason — the piece is never simply "lost".
+
+## 2.7 Online orders and the courier
+
+An online order is checked against stock first. The system finds which branch holds each piece and raises the transfer requests from those branches; the pieces travel to the Online Sales Channel, are received there and the order becomes ready for the courier. When the courier collects the parcel, the order is dispatched and the cash-on-delivery amount is recorded against the courier. The courier settlement screen reconciles the money the courier actually hands over with the deliveries: parcels delivered, returned or cancelled each have their own status, and the difference is visible immediately.
+
+## 2.8 Returns — in the shop and online
+
+A return starts from the original invoice. The salesperson picks the pieces the customer brings back, the system calculates the refund and asks for an approval. A branch supervisor can approve refunds up to the company limit; larger refunds go to the admin. After approval the money is refunded, the pieces become available again (unless they are damaged) and a return receipt is printed. Online returns arrive back through the courier: the online team receives the parcel, checks it, and the refund is released once the piece is physically back. Some online returns are processed through the original branch — the system keeps the two paths separate so that no refund is paid twice.
+
+## 2.9 Damaged pieces
+
+Anyone who finds a damaged piece reports it. The piece is blocked immediately — it cannot be sold while the report is open. A supervisor verifies the damage and the admin decides the outcome — repair, return to the supplier, sell at clearance, keep as damaged, or dispose. Until then the piece sits on the inspection board as a reminder.
+
+## 2.10 Cash: handover, daily closing, discrepancies
+
+Cash is checked three times a day. At the **handover** the salesperson counts the till and hands it to the supervisor; the supervisor counts as well. If the two amounts match, the handover is complete. If they differ, the difference is recorded and must be explained. At the **daily closing** the supervisor enters the cash counted in the drawer; the system compares it with the cash it expected from the day's sales, refunds and expenses. A perfect match closes the day. Any difference opens a discrepancy that only the admin can resolve with a written reason — small or large, nothing is ignored. The **cash accounts and ledger** screens show, for each account, every rupee in and out. **Expenses** are submitted by supervisors and approved by the admin; the approval is the moment the money leaves the account.
+
+## 2.11 Stock counts and corrections
+
+A stock count can cover the whole branch or only chosen products. Starting a count **freezes** the pieces being counted: while the count is open, the counter refuses to sell a frozen piece and says so by name. The staff count the pieces piece by piece; every difference between expected and counted needs a reason. The supervisor reviews, the admin approves, and only then does the stock change — as an adjustment with a type, a reason and a reference to the count. A piece that cannot be found is reported missing; if it turns up later, the recovery is recorded. A piece found in the wrong branch or without a readable identity is handled through the misplaced-garment procedure so that the inventory stays truthful.
+
+## 2.12 Customers, users and permissions
+
+Customers are recognised by phone number. A salesperson can look up a customer at the counter, and a new customer is created with one tap while the sale is completed. Users are your employees. Each user has a branch and a role; the role decides which screens open and which actions are allowed. The **Permissions** screen shows the whole matrix of roles and abilities so that the admin can give a supervisor one more right — or take one away — without calling anyone. The **audit log** records who did what, when, to which record.
+
+## 2.13 Fiscal year and numbering
+
+The fiscal year runs from 1 July to 30 June. Garment serial numbers, invoice numbers, return numbers and transfer numbers all follow the year, so a number such as INV-25-00142 tells you the fiscal year at a glance. Closing a fiscal year is an admin action; the year must be closed before the next one's numbers continue cleanly.
