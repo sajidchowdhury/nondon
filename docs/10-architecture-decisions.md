@@ -1100,6 +1100,55 @@ A `missing` garment (a count's submission, or a WF-7 transfer shortage — both 
 - Session 7.6's misplaced flow lands on the same pending path (`location_change`), completing this ADR; the `uq_stock_adjustments_one_pending_report` backstop covers both report kinds.
 - The 7.8 UI renders the supervisor's recovery report and the admin's pending-report queue from these services; the scan entry (a missing garment's barcode) is the GarmentLookup path.
 
+### The misplaced-garment addendum (Session 7.6 — the decision-7 half of the pair)
+
+WF-21's misplaced report is the MIRROR IMAGE of the recovery: the recovery starts from a garment already `missing` (the ledger wrote the missing report) and restores it; the misplaced report starts from a garment physically found where the ledger says it is NOT (the recorded branch differs from the reporter's branch) and WRITES the missing report itself.
+
+1. **The report is ONE transaction with three ordered writes**: the PENDING `location_change` adjustment first (from_branch = the recorded branch, to_branch = the found branch — where the reporter stands), the `missing_report` movement second (`available|clearance → missing` AT THE RECORDED BRANCH — the branch never moves on the report; the notes name the found branch; the movement's reference is `stock_adjustment` + the row), and the row's `missing_movement_id` set third — decision 6's link shape, BORN in the transaction rather than looked up (the recovery looks up an existing missing report; the misplaced report creates its own). The garment is `missing` at the recorded branch the moment the report lands — the WF-21 principle that the same garment must never appear available at two branches, proven on the row, the garment and the projection.
+2. **The row's from_status = to_status = the pre-report sellable status.** A `location_change` approves NO status change: the report's `missing` is the investigation state, not a business status, and the approval restores EXACTLY the status the report found — a `clearance` garment comes back clearance, never silently upgraded (the pricing category is the garment's own, set by its clearance_mark movement). The approval's movement is `missing → to_status` at the found branch (`record()` captures the actual from under the lock).
+3. **The status vocabulary is the misplaced flow's OWN**: `available|clearance` only. A misplaced `reserved`/`in_transit` garment belongs to its transfer (WF-7's shortage path already writes the missing report at receive), a `damaged`/`under_inspection` one to the damage flow (WF-12), a `frozen` one to the count that froze it (WF-18), a `missing` one to the recovery flow (WF-20) — refused BY NAME with the pointer to the owning flow (`garment_not_misplaceable`); a garment recorded at the reporter's own branch refuses with `garment_not_misplaced` (a garment at its home branch is not misplaced).
+4. **The one-pending mirror runs BEFORE the status check.** The garment the report made missing is missing BECAUSE of the pending row — for a second report the truthful refusal is the one-pending one, not the status pointer to the recovery flow. The order is deliberate and pinned by test; the `uq_stock_adjustments_one_pending_report` backstop covers both report kinds (a recovery and a misplaced report cannot co-exist pending on one garment).
+5. **The decision rides the shared decidePending** — the location_change mapping (the `stock_adjustment` movement, the WF-19 verbs, category `stock_count`) was pre-built in 7.5; 7.6 proved it through the shared path: approve → the correction TO the found branch (+ the location the row carries); reject → the garment STAYS missing at the recorded branch (the physical handling is offline). The registry remains the authority at decision time — a garment that left `missing` (written off, for instance) between report and decision refuses the correction by name.
+6. **Authority `garment.missing.report` — ALL FIVE roles** (docs/25 §3.5): any staff member who scans a barcode at a branch that is not the garment's recorded branch reports it; the found branch is where the REPORTER stands (own branch; the admin names it with `foundAtBranchId` — the 7.5 parameter shape; a branchless reporter refuses by name).
+
+---
+
+## ADR-034: The Transfer-Discrepancy Disposition — Documentation-First Resolution on the Pre-Carried Surface (WF-7 step 2e, WF-21; decision 8)
+
+**Status:** Accepted
+**Date:** December 2026
+**Session:** Phase 7.6 (docs/25 §Session 7.6 deliverable 3; docs/26 §4.7 crux G). Decided at the gate (docs/25 §3.7 decision 8) and landed here with the implementation refinements. Completes the Phase 3 hand-off anchor the roadmap re-deferred twice (docs/11, docs/16).
+
+### Context
+
+Phase 3's WF-7 receive already records `transfer_discrepancies` rows — shortage (expected-but-not-received), excess (received-but-not-expected), wrong_item — with `missing_garment_ids` / `excess_garment_ids` JSON lists, the `status` default `open`, and the pre-carried resolution columns (`investigated_by`, `resolved_by`, `resolution_notes`). The roadmap deferred the INVESTIGATION and the DISPOSITION twice; the garments themselves were never left ambiguous: the shortage garments went `missing` at receive (the Phase 3 `missing_report` movements — the same writer 7.5's recovery starts from), and the excess garments were received `available` where they physically are. The questions: what the disposition DOES, what surface it writes, and who may write it.
+
+### Decision
+
+1. **The disposition is DOCUMENTATION-FIRST — it moves nothing.** `TransferDiscrepancyService::resolve()` records the admin's DECISION ABOUT THE DOCUMENT; the STOCK actions are the admin's per-garment adjustments (7.4's count-line decisions, 7.5's recovery/write-off, 7.6's misplaced corrections), linked from the resolution notes by their adjustment ids. The ORIGINAL `missing_garment_ids` / `excess_garment_ids` are written once at receive and NEVER mutated — read for the audit's record, never rewritten; the garments' own states already reflect the facts. A resolution that silently restored or disposed garments would be a second, hidden adjustment path — the one thing decisions 4/5 exist to prevent.
+2. **The state machine is strict and once-only**: `open → investigating` (supervisor+ of the RECEIVING branch — the policy is 7.1's `TransferDiscrepancyPolicy`, tested there) with `investigated_by/at` stamped; `investigating|open → resolved` (the Main Branch Admin ONLY — the disposition authority) with `resolved_by/at`, and a resolve from `open` is allowed (the admin may skip the investigation ceremony). A resolved row is closed history — the second resolution refuses by name (the append-only documentation discipline; the first decision stands).
+3. **The decision is a VOCABULARY, not prose**: `found_here` | `found_elsewhere` | `written_off` | `no_action` (the model's DECISION_* constants; the CHECK constraint in migration 000103 is the structural backstop — an unknown word is a raw 23514, proven in test). The notes are mandatory on BOTH halves — the investigation IS notes, and the resolution notes carry the per-garment pointers; nothing is closed silently.
+4. **The schema grew by exactly the workflow's named columns** (crux G: "no new columns beyond the decision/notes"): migration 000103 adds `investigated_at`, `resolved_at`, `resolution_decision` — the WHO columns Phase 3 pre-carried now have their WHEN, and the decision has its word. No DB-clock defaults (decision 13/16). The INVESTIGATE notes live on the audit trail only (there is no investigation-notes column — the append-only audit IS the documentation-first record; the row carries the stamp, the audit carries the story).
+5. **The audit verbs ride the EXISTING transfers category** (`transfer.discrepancy.investigate` / `.resolve` — the 7.1 prefix map places the disposition prefix BEFORE the generic `transfer.` prefix, pinned by StockCountAuditMappingTest); `TransferDiscrepancyResolved` (7.1's declared payload — primitive ids + the decision) fires AFTER the resolve commits only (ADR-021). Refusal types follow the module: `ValidationException` with named keys for the state machine / vocabulary / blank notes (the 7.8 queue renders inline), `AuthorizationException` for the policy.
+
+### Implementation refinements (recorded in docs/25's execution notes)
+
+- **The resolve audit's `from_status` is captured from the row read under the lock** — never from the passed-in model, which may be stale by the time the transaction opens.
+- **The fixtures drive the REAL WF-7 receive flow** (the shortage and the excess through `TransferService::receive()` — the Phase 3 writer), exactly as the recovery test drives its shortage; the resolution proves the lists byte-for-byte immutable while a write-off adjustment runs between the receive and the resolve (the composition the documentation-first principle exists for).
+
+### Rejected alternatives
+
+- **Automatic dispositions** (resolve restores the shortage garments, disposes the written-off ones): the second adjustment path; the garments' flows (WF-19/WF-20/WF-21) own every stock action.
+- **New columns beyond the decision/notes** (an investigation-notes column, per-garment disposition pointers as FKs): the schema surface is the workflow's named columns; the audit trail carries the story.
+- **Mutating the lists on resolution** (e.g. clearing `missing_garment_ids` once found): the lists are the RECEIVE-TIME facts; the resolution is a DECISION ABOUT THEM — rewriting either side erases the other.
+- **Supervisor-level resolution**: the disposition IS the admin's authority (the same hands that decide the adjustments the notes point at).
+- **Re-resolving a resolved row** (a "better" decision later): closed history; a fresh, honest document beats an overwritten one.
+
+### Consequences
+
+- The Phase 3 hand-off anchor is closed: WF-7's receive-time rows flow open → investigating → resolved with the vocabulary, the stamps, the once-only guard and the audits — and the stock truth lives where it always has, on the garments' ledger rows and the admin's adjustments.
+- The 7.8 discrepancy queue renders from `TransferDiscrepancyService`'s named refusals and the policy surface (7.1's); no new tokens were needed.
+
 ---
 
 ## Summary of ADRs
@@ -1139,7 +1188,8 @@ A `missing` garment (a count's submission, or a WF-7 transfer shortage — both 
 | ADR-030 | The Supplier-Money Model — Accrual at Receiving, Settlement at Payment Confirm, Append-Only Reversal, Credit Notes as Negative Payments (WF-23) | Accepted |
 | ADR-031 | The Stock-Control Garment Model — Status-Based Freeze, Context-Driven Release, the Governed Registry From-Sets, and the One-Open-Count Branch Lock (WF-17/WF-18) | Accepted |
 | ADR-032 | Stock Adjustments — the Admin's Explicit Per-Line Decisions, the Missing Flag at Submission, and the Movement-Driven Release (WF-17 steps 5-6, WF-18 step 5, WF-19) | Accepted |
-| ADR-033 | The Recovery Model — the Supervisor's Verified Report as a PENDING Restore Adjustment, the Missing Report Linked Forever, and the Write-Off as the Missing Garment's Other Exit (WF-20) | Accepted |
+| ADR-033 | The Recovery Model — the Supervisor's Verified Report as a PENDING Restore Adjustment, the Missing Report Linked Forever, and the Write-Off as the Missing Garment's Other Exit (WF-20; the 7.6 addendum completes the misplaced half) | Accepted |
+| ADR-034 | The Transfer-Discrepancy Disposition — Documentation-First Resolution on the Pre-Carried Surface (WF-7 step 2e, WF-21) | Accepted |
 
 ---
 

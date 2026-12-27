@@ -4,7 +4,7 @@
 **Project:** Nondon
 **Version:** 1.0
 **Date:** 27 December 2026
-**Status:** Implementation underway — 7.5 COMPLETE (commit `c5182dc`, suite 2,136/13,260). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
+**Status:** Implementation underway — 7.6 COMPLETE (commit `ec0362a`, suite 2,165/13,543). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
 **Phase:** 7 of 10 (Stock Control)
 **Estimated duration:** 2-3 weeks (10 sessions)
 **Depends on:** Phases 1–6 — COMPLETE (Phase 6 closed at `657eb25` with **1,923 tests / 10,919 assertions**; the money chain is closed end to end — stock control never touches money)
@@ -21,7 +21,7 @@
 | 7.3 Physical Count + Completion (WF-17 steps 3-4) | COMPLETE | 6eac340 |
 | 7.4 Submission, Adjustment Approval + Freeze Release (WF-17 steps 5-6, WF-19) | COMPLETE | ba49a45 |
 | 7.5 Missing Garment Report + Recovery (WF-20) | COMPLETE | c5182dc |
-| 7.6 Misplaced/Unidentified Garment + the Transfer-Discrepancy Disposition (WF-21, the Phase 3 hand-off) | PENDING | — |
+| 7.6 Misplaced/Unidentified Garment + the Transfer-Discrepancy Disposition (WF-21, the Phase 3 hand-off) | COMPLETE | ec0362a |
 | 7.7 Projection Migration + the `requested_at` Index Decision (docs/16 R3/R4) | PENDING | — |
 | 7.8 Stock Control UI — Counts, Approvals, Recovery, Freeze Refusals | PENDING | — |
 | 7.9 Phase 7 Integration & Hardening | PENDING | — |
@@ -432,9 +432,19 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **4. Tests:** the misplaced report (the status → missing at the recorded branch; the pending adjustment; the garment NOT available at the found branch); approve → `stock_adjustment` movement to the found branch; reject → stays missing; the own-branch refusal; the reserved/damaged refusal with the pointer; the all-five-roles report matrix; the admin-only decision; the transfer-discrepancy investigate/resolve state machine (open → investigating → resolved; a resolve from `open` allowed for the admin; the once-only guard; the garment lists untouched); the audit chain.
 
 ### Acceptance criteria — Session 7.6
-- [ ] Misplaced: report → missing at the recorded branch + a pending `location_change`; approve → the location correction movement exact; reject → stays missing; the principles proven (never available at two branches; the reporter's branch never claims it).
-- [ ] The transfer-discrepancy resolution: the states, the once-only guard, the original lists immutable, the audits.
-- [ ] Audit inside / events after. Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+- [x] Misplaced: report → missing at the recorded branch + a pending `location_change`; approve → the location correction movement exact; reject → stays missing; the principles proven (never available at two branches; the reporter's branch never claims it).
+- [x] The transfer-discrepancy resolution: the states, the once-only guard, the original lists immutable, the audits.
+- [x] Audit inside / events after. Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+
+### Execution notes — Session 7.6 (recorded with the implementation, 27 December 2026)
+
+- **The misplaced row carries from_status = to_status = the PRE-REPORT sellable status** (available|clearance) — a `location_change` approves NO status change; the report's `missing` is the investigation state, never a business status; the approval restores EXACTLY the captured status (a `clearance` garment comes back clearance, never silently upgraded — found while writing the test, pinned by it). The approval's MOVEMENT is `missing → to_status` (record() captures the actual from) TO the found branch; the ledger tells the whole available → missing → available story through the two rows the adjustment references.
+- **The missing_report movement's reference IS the pending row** — the row is created FIRST, the movement second (reference `stock_adjustment` + the row), and the row's `missing_movement_id` is set before the audit, all in ONE transaction: the decision-6 link shape, born rather than looked up (the recovery looks up an EXISTING missing report; the misplaced report CREATES its own). WF-21 principle 7 lands the moment the report does — the projection agrees (missing at the recorded branch, never available at the found branch).
+- **The one-pending mirror runs BEFORE the status check, on purpose**: the garment the report made missing is missing BECAUSE of the pending row — the truthful refusal for a second report is the one-pending one, not the misplaceable-status pointer to the recovery flow (found by test; the 7.5 UNIQUE backstop covers both report kinds).
+- **`foundAtBranchId` is the 7.5 parameter shape**: the plan's signature named four params, but the User factory assigns every user a branch — a branchless reporter (a real data edge) refuses by name, and the admin NAMES where they stand; the all-five-roles matrix proves every role reports at its own ground (the online roles at the channel). Two new named refusals: `garment_not_misplaced` (own branch) and `garment_not_misplaceable` (the pointer to the owning flow — a transfer, the damage flow, the count, the recovery flow).
+- **The transfer-discrepancy surface is the workflow's named columns + the decision vocabulary ONLY** (crux G's "no new columns beyond the decision/notes"): migration 000103 adds `investigated_at`, `resolved_at`, `resolution_decision` (+ the CHECK — proven by raw 23514; no DB-clock defaults, decision 13/16). The INVESTIGATE notes live ON THE AUDIT (there is no investigation-notes column; the append-only audit trail IS the documentation-first record); the RESOLUTION notes live on the row with the decision vocabulary — the per-garment pointers (the 7.4/7.5/7.6 adjustment ids) ride the notes, never a schema pointer.
+- **The refusal exception type follows the module**: the misplaced service throws the stock-control `StockCountException` (its module's convention — the 7.8 lookup renders from the shape); `TransferDiscrepancyService` throws `ValidationException` with named keys for the state machine / vocabulary / blank notes and `AuthorizationException` for the policy (the Transfers module's own convention — the 7.8 queue renders inline). The policy matrix itself is 7.1's (StockCountPolicyMatrixTest) — 7.6 tests the SERVICES.
+- **Numbers:** suite **2,136/13,260 → 2,165/13,543** on fresh PostgreSQL (ONE uninterrupted run, 464.52s); Pint 521 files clean; route:list 128 unchanged (service-only). New suites: MisplacedGarmentTest 17, TransferDiscrepancyTest 12 (the REAL WF-7 fixtures — shortage and excess through the receive flow, exactly as 7.5's recovery test drives the shortage).
 
 ---
 
