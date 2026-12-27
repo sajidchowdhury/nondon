@@ -4,7 +4,7 @@
 **Project:** Nondon
 **Version:** 1.0
 **Date:** 27 December 2026
-**Status:** Implementation underway — 7.8 COMPLETE (commit `c0b9d7c`, suite 2,206/14,344). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
+**Status:** PHASE 7 COMPLETE — all ten sessions (7.0–7.9) implemented, tested and pushed. The final session 7.9 commit `c9b5479` (suite **2,223/14,672** on fresh PostgreSQL). Next: the Phase 8 planning gate (offline POS sync).
 **Phase:** 7 of 10 (Stock Control)
 **Estimated duration:** 2-3 weeks (10 sessions)
 **Depends on:** Phases 1–6 — COMPLETE (Phase 6 closed at `657eb25` with **1,923 tests / 10,919 assertions**; the money chain is closed end to end — stock control never touches money)
@@ -24,7 +24,7 @@
 | 7.6 Misplaced/Unidentified Garment + the Transfer-Discrepancy Disposition (WF-21, the Phase 3 hand-off) | COMPLETE | ec0362a |
 | 7.7 Projection Migration + the `requested_at` Index Decision (docs/16 R3/R4) | COMPLETE | 5a9066c |
 | 7.8 Stock Control UI — Counts, Approvals, Recovery, Freeze Refusals | COMPLETE | c0b9d7c |
-| 7.9 Phase 7 Integration & Hardening | PENDING | — |
+| 7.9 Phase 7 Integration & Hardening | COMPLETE | c9b5479 |
 
 ---
 
@@ -555,11 +555,20 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **3. Hygiene + docs closure:** Pint clean; the full suite green on fresh PostgreSQL (final numbers in the commit); `route:list`; `docs/11` Phase 7 → implementation complete; this tracker; the re-deferred anchors restated (bulk clearance → Phase 9/10); `CURRENT-STATUS` phase board 7 → DONE, next actions → the Phase 8 planning gate.
 
 ### Acceptance criteria — Session 7.9
-- [ ] `Phase7IntegrationTest` green with every describe block listed in the commit message.
-- [ ] `Phase7CrossModuleContentionTest` green (the real races, exactly-one-winner, zero drift).
-- [ ] Full suite green on fresh PostgreSQL (counts in the commit message), Pint clean, `route:list` boots.
-- [ ] Docs closure complete (roadmap, tracker, ADRs cross-referenced, anchors re-deferred explicitly).
-- [ ] Committed AND pushed (`test(phase-7): integration & hardening — full lifecycle, permissions, audit`).
+- [x] `Phase7IntegrationTest` green with every describe block listed in the commit message (13 tests: the lifecycle E2E, the selective count, the recovery loop, the misplaced + WF-21 resolution, the permission matrix, audit completeness + rollback atomicity, the sensitive sweep, ADR-018, the FY gates, the docs/06 budgets, the contention consolidation, the documentation closure).
+- [x] `Phase7CrossModuleContentionTest` green (the FOUR real races on the three-connection harness, exactly-one-winner, zero projection/ledger drift after every interleaving).
+- [x] Full suite green on fresh PostgreSQL (**2,223/14,672**, ONE uninterrupted run, 507.23s), Pint 534 files clean, `route:list` 134 boots.
+- [x] Docs closure complete (roadmap Phase 7 → IMPLEMENTATION COMPLETE with the anchors restated; docs/06's Phase 7 measured-budget table; the tracker; ADR-031..035 cross-referenced from their code).
+- [x] Committed AND pushed (`test(phase-7): integration & hardening — full lifecycle, permissions, audit`).
+
+### Execution notes — Session 7.9 (what the implementation taught)
+
+- **The lifecycle E2E settles the frozen-adjustment question the 7.4 fixtures left open**: the registry's `stock_adjustment` from-set has NO `frozen` — a frozen garment's wrong_location correction is refused BY NAME at decide time, and the honest WF-19 answers it with a reasoned REJECT while the release restores the garment where it was (the scan never moved the garment — the LINE carries the floor's fact). The real movements ride the NON-frozen discrepant lines: the write_off (the returned garment, B.3's documented unexpected), the location_change (the foreign garment — the FinalizeTest X shape, its `to_location` must belong to the target branch), the restore (the missing line). The 7.4 fixtures worked because they ran FREEZE_NONE; the E2E now pins the frozen case explicitly.
+- **The B.3 unexpected line is exercised for real**: a SOLD garment RETURNED mid-count (`return_from_customer`, sold → available) lands UNEXPECTED on the snapshot, and its write_off is registry-legal (available in the from-set) — the documented limitation became the documented test.
+- **The three-way oracle has TWO shapes**: the per-garment agreement (row == projection == the latest movement's branch) covers every garment including factory-seeded stock; the bucket agreement is restricted to the MOVED set (garments with at least one movement — factory rows carry no ledger history; the FULL everything-through-real-flows battery remains ProjectionConsistencyTest's).
+- **The cross-module race findings**: the freeze-initiate holds EVERY present garment's row (the snapshot set), so a dispatch of a present-not-freezable garment blocks 55P03 too — and its retry SUCCEEDS (the freeze skipped it); the sale's retry refuses frozen by name (the status check precedes any lock — 7.4's finding, re-proven); the finalize's in-flight status must read on the ALT connection (the passed-in model's fresh() re-reads its own committed connection — the pc6 pattern's subtlety).
+- **Audit completeness has a trap of its own**: `auth()->login()` stamps the user row and the Auditable trait writes a `user.update` row — the refused-action baseline must be captured AFTER the login and asserted BEFORE the logout, or the session's own audit rows masquerade as leaks.
+- **Numbers:** suite **2,206/14,344 → 2,223/14,672** on fresh PostgreSQL (ONE uninterrupted run, 507.23s; the pre-session baseline re-proven 2,206/14,344, 498.80s); Pint 534 files clean; `route:list` 134 unchanged (test-only + docblock session). New suites: Phase7IntegrationTest 13 (281 assertions), Phase7CrossModuleContentionTest 4 (47 assertions). **PHASE 7 IS COMPLETE — the phase board moves to DONE; next: the Phase 8 planning gate.**
 
 ---
 

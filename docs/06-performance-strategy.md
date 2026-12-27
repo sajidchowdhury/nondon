@@ -457,6 +457,30 @@ None of these require code changes — only infrastructure configuration.
 - [ ] Health check endpoint.
 - [ ] Performance metrics monitoring.
 
+## 9. Phase 7 Measured Budgets (Stock Control — recorded at 7.2–7.9, 27 December 2026)
+
+The stock-control vertical's binding budgets, measured on the sandbox harness
+(static PHP 8.4.23 + PostgreSQL 17.6 at 127.0.0.1, ~0.4 ms per query round
+trip) and pinned by tests so a regression FAILS rather than rots:
+
+| Budget | Target | Recorded | Pinned by |
+|---|---|---|---|
+| 1,000-garment snapshot + full-branch freeze (ONE transaction) | < 3 s target on the harness; 10 s sanity ceiling (the harness clock varies) | **3,324 ms / 5,021 queries** at 7.2 (5 queries per garment — `FREEZE_QUERIES_PER_GARMENT`, the deterministic cost guard); re-measured by the 7.9 integration test within the ceiling | `StockCountInitiateTest` (the 1,000-garment budget describe) + `Phase7IntegrationTest` |
+| Barcode scan lookup (lookup + lock + line + audit) | < 200 ms | < 200 ms on 5,000 seeded garments, on the binding index (7.3); the sheet scan re-measured by 7.9 | `StockCountPhysicalCountTest` + `Phase7IntegrationTest` |
+| The count list / count sheet renders | bounded query count — no N+1 | < 40 queries per page at 7.9 (the lists eager-load branch/lines/garment relations) | `Phase7IntegrationTest` |
+| The projection-driven browser aggregate | the read migration's EXPLAIN evidence | 0.59 ms planning / 2.813 ms execution at 7.7 (the R3 record) | `ProjectionReadMigrationTest` |
+
+The binding indexes the suite asserts present (the stock-control tables,
+migration 000100–000102): `idx_stock_counts_branch_status`,
+`idx_stock_counts_status_submitted`, `idx_stock_count_lines_garment`,
+`uq_stock_count_lines_count_garment`, `idx_stock_adjustments_garment`,
+`idx_stock_adjustments_status`, `uq_stock_adjustments_one_pending_report`.
+
+The transfer-request `requested_at` index decision (docs/16 §3-R4, Session
+7.7): **NO INDEX** — the measured p95 6.5–9.3 ms at the seeded 10⁵-row volume
+is far under the 100 ms budget; the decision test fails naming the
+re-evaluation procedure if a future breach fires a trigger.
+
 ---
 
 *End of Performance Strategy Document*
