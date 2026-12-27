@@ -27,6 +27,12 @@ class PaymentMethodPolicy
         return $user->can('system_settings.manage');
     }
 
+    /** Create a NEW catalog entry. Token: system_settings.manage — configuration, not cash (the manage semantics). */
+    public function create(User $user): bool
+    {
+        return $user->can('system_settings.manage');
+    }
+
     public function viewAny(User $user): bool
     {
         return $user->can('system_settings.manage');

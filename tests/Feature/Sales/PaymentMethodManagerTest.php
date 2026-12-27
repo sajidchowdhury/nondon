@@ -252,3 +252,139 @@ describe('deactivate-only, and the POS reads the same catalog', function () {
         expect($invoice->status)->toBe('completed');
     });
 });
+
+/*
+|--------------------------------------------------------------------------
+| The create path — setting up a NEW method (the setup-gap fix)
+|--------------------------------------------------------------------------
+*/
+
+describe('the create path — setting up a NEW method', function () {
+    it('the admin adds a method; it lands in the catalog, the audit AND the POS', function () {
+        auth()->login($this->admin);
+
+        Livewire::test(PaymentMethodManager::class)
+            ->call('startCreate')
+            ->assertSet('creating', true)
+            ->set('newMethod.name', 'rocket')
+            ->set('newMethod.display_name', 'Rocket')
+            ->set('newMethod.requires_reference', true)
+            ->set('newMethod.sort_order', '40')
+            ->call('create')
+            ->assertSet('creating', false)
+            ->assertSet('successMessage', fn ($m) => str_contains($m, 'Rocket'));
+
+        $method = PaymentMethod::findByName('rocket');
+
+        expect($method->display_name)->toBe('Rocket')
+            ->and($method->requires_reference)->toBeTrue()
+            ->and($method->is_cash_method)->toBeFalse()
+            ->and($method->is_active)->toBeTrue('a new method is born active')
+            ->and($method->sort_order)->toBe(40);
+
+        $audit = AuditLog::where('action', 'payment_method.create')->where('reference_id', $method->id)->firstOrFail();
+
+        expect($audit->category)->toBe('catalog')
+            ->and($audit->previous_values)->toBeNull('nothing precedes a creation')
+            ->and($audit->new_values['name'])->toBe('rocket')
+            ->and($audit->new_values['display_name'])->toBe('Rocket')
+            ->and($audit->new_values['is_active'])->toBeTrue();
+
+        // The POS reads the same catalog: the fresh method is sale-ready immediately.
+        $seller = salesperson($this->b1);
+        auth()->logout();
+        auth()->login($seller);
+
+        [$product] = productWithPrice(1000, 500);
+        $garment = availableGarmentAtBranch($this->b1, $product);
+
+        $invoice = app(SaleService::class)->complete($seller, $this->b1, [
+            'sale_type' => 'retail',
+            'items' => [['garment_id' => $garment->id]],
+            'payments' => [['method' => 'rocket', 'amount' => 1000, 'reference' => 'TRX-R1']],
+        ]);
+
+        expect($invoice->status)->toBe('completed', 'the freshly created method accepted a real sale');
+    });
+
+    it('refuses a duplicate key, a malformed key and a blank display name — by name', function () {
+        auth()->login($this->admin);
+
+        Livewire::test(PaymentMethodManager::class)
+            ->call('startCreate')
+            ->set('newMethod.name', 'bkash')
+            ->set('newMethod.display_name', 'Another bKash')
+            ->call('create')
+            ->assertHasErrors(['newMethod.name'])
+            ->assertSet('creating', true, 'stays in create mode');
+
+        expect(PaymentMethod::findByName('bkash')->display_name)->toBe('bKash', 'the existing method is untouched');
+
+        foreach (['Rocket Pay', '9pay', ''] as $badKey) {
+            Livewire::test(PaymentMethodManager::class)
+                ->call('startCreate')
+                ->set('newMethod.name', $badKey)
+                ->set('newMethod.display_name', 'Whatever')
+                ->call('create')
+                ->assertHasErrors(['newMethod.name']);
+        }
+
+        Livewire::test(PaymentMethodManager::class)
+            ->call('startCreate')
+            ->set('newMethod.name', 'okpay')
+            ->set('newMethod.display_name', '   ')
+            ->call('create')
+            ->assertHasErrors(['newMethod.display_name']);
+
+        expect(PaymentMethod::query()->where('name', 'okpay')->exists())->toBeFalse();
+    });
+
+    it('is the admin alone — every other role is refused by the service, by name', function () {
+        foreach (['branch supervisor' => fn () => supervisor($this->b1), 'salesperson' => fn () => salesperson($this->b1), 'online supervisor' => fn () => onlineSupervisor(), 'online team' => fn () => onlineTeamMember()] as $role => $factory) {
+            $actor = $factory();
+            auth()->login($actor);
+
+            try {
+                app(PaymentMethodService::class)->create($actor, ['name' => 'x_pay', 'display_name' => 'X Pay']);
+                $this->fail("{$role} must not create payment methods");
+            } catch (ValidationException $e) {
+                expect($e->errors()['payment_method'][0])->toContain('Main Branch Admin');
+            }
+
+            auth()->logout();
+        }
+
+        expect(PaymentMethod::query()->where('name', 'x_pay')->exists())->toBeFalse();
+    });
+
+    it('a second cash method created through the screen unlocks deactivating the old last cash method', function () {
+        auth()->login($this->admin);
+        $cash = PaymentMethod::findByName('cash');
+
+        Livewire::test(PaymentMethodManager::class)
+            ->call('edit', $cash->id)
+            ->set('rows.'.$cash->id.'.is_active', false)
+            ->call('save', $cash->id)
+            ->assertHasErrors(['rows.'.$cash->id.'.is_active']);
+
+        expect($cash->fresh()->is_active)->toBeTrue('still the last cash method');
+
+        Livewire::test(PaymentMethodManager::class)
+            ->call('startCreate')
+            ->set('newMethod.name', 'cash_counter_2')
+            ->set('newMethod.display_name', 'Second Counter Drawer')
+            ->set('newMethod.is_cash_method', true)
+            ->call('create')
+            ->assertHasNoErrors();
+
+        // The guard is satisfied now — the original cash method may go.
+        Livewire::test(PaymentMethodManager::class)
+            ->call('edit', $cash->id)
+            ->set('rows.'.$cash->id.'.is_active', false)
+            ->call('save', $cash->id)
+            ->assertHasNoErrors();
+
+        expect($cash->fresh()->is_active)->toBeFalse()
+            ->and(PaymentMethod::findByName('cash_counter_2')->is_active)->toBeTrue();
+    });
+});

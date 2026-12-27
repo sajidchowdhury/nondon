@@ -6,6 +6,7 @@ use App\Modules\Audit\Events\AuditableEvent;
 use App\Modules\Identity\Models\User;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Sales\Models\PaymentMethod;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -33,6 +34,15 @@ use Illuminate\Validation\ValidationException;
  *  - FORWARD-ONLY CASH SEMANTICS (decision 14): `is_cash_method` is read
  *    by the 6.3 collection listener at sale time, so a flag change never
  *    re-derives history — the ledger written at sale time IS the history.
+ *  - CREATE (the setup path the 6.8 screen shipped without): the admin adds
+ *    a NEW method — the immutable machine `name` is required here (lowercase
+ *    letters, digits, underscores, ≤ 50, UNIQUE — the pre-check names the
+ *    refusal and the SQLSTATE 23505 catch converts a lost race into the
+ *    SAME named refusal); NO last-cash-method guard BY DESIGN (a creation
+ *    can only ADD cash capability, never remove it — the guard lives in
+ *    update(), where capability can be lost); a new method is born ACTIVE
+ *    unless said otherwise; the `payment_method.create` audit carries the
+ *    full AFTER payload and NO BEFORE, inside the transaction.
  *  - AUDIT: every update writes `payment_method.update` with the BEFORE and
  *    AFTER values of the fields that changed (category `catalog` via the
  *    existing prefix map), inside the transaction.
@@ -41,6 +51,87 @@ class PaymentMethodService
 {
     /** The fields the admin may edit — `name` is deliberately absent. */
     public const EDITABLE = ['display_name', 'requires_reference', 'is_cash_method', 'sort_order', 'is_active'];
+
+    /**
+     * Create a NEW catalog entry — the setup path (see the class rules: the
+     * unique immutable key, no last-cash guard BY DESIGN, born active,
+     * the `payment_method.create` audit with no BEFORE payload).
+     *
+     * @param  array<string, mixed>  $fields
+     */
+    public function create(User $admin, array $fields): PaymentMethod
+    {
+        if (! $admin->can('create', PaymentMethod::class)) {
+            throw ValidationException::withMessages([
+                'payment_method' => __('Only the Main Branch Admin can manage payment methods.'),
+            ]);
+        }
+
+        $name = strtolower(trim((string) ($fields['name'] ?? '')));
+
+        if ($name === '' || mb_strlen($name) > 50 || ! preg_match('/^[a-z][a-z0-9_]*$/', $name)) {
+            throw ValidationException::withMessages([
+                'name' => __('The method key is required — up to 50 characters: lowercase letters, digits and underscores, starting with a letter. It is permanent (e.g. rocket).'),
+            ]);
+        }
+
+        if (PaymentMethod::query()->where('name', $name)->exists()) {
+            throw ValidationException::withMessages([
+                'name' => __('A payment method with the key ":name" already exists — deactivate or edit it instead.', ['name' => $name]),
+            ]);
+        }
+
+        $display = trim((string) ($fields['display_name'] ?? ''));
+
+        if ($display === '' || mb_strlen($display) > 100) {
+            throw ValidationException::withMessages([
+                'display_name' => __('The display name is required (up to 100 characters).'),
+            ]);
+        }
+
+        $sortOrder = $fields['sort_order'] ?? 0;
+
+        if (! is_numeric($sortOrder) || (int) $sortOrder < 0 || (int) $sortOrder > 65535) {
+            throw ValidationException::withMessages([
+                'sort_order' => __('The sort order must be a whole number between 0 and 65,535.'),
+            ]);
+        }
+
+        $next = [
+            'name' => $name,
+            'display_name' => $display,
+            'requires_reference' => (bool) ($fields['requires_reference'] ?? false),
+            'is_cash_method' => (bool) ($fields['is_cash_method'] ?? false),
+            'sort_order' => (int) $sortOrder,
+            'is_active' => (bool) ($fields['is_active'] ?? true),
+        ];
+
+        try {
+            return DB::transaction(function () use ($next, $admin) {
+                $created = PaymentMethod::query()->create($next); // the UNIQUE index on name closes the check-then-insert race
+
+                event(new AuditableEvent('payment_method.create', [
+                    'category' => 'catalog',
+                    'reference_type' => 'payment_method',
+                    'reference_id' => $created->id,
+                    'previous_values' => null, // nothing precedes a creation
+                    'new_values' => $next,
+                    'reason' => __('Payment method :name added by :admin', ['name' => $created->name, 'admin' => $admin->full_name ?? $admin->username]),
+                    'user_id' => $admin->id,
+                ]));
+
+                return $created;
+            });
+        } catch (QueryException $e) {
+            if (($e->errorInfo[0] ?? null) === '23505') { // a lost UNIQUE race — the same named refusal as the pre-check
+                throw ValidationException::withMessages([
+                    'name' => __('A payment method with the key ":name" already exists — deactivate or edit it instead.', ['name' => $next['name']]),
+                ]);
+            }
+
+            throw $e;
+        }
+    }
 
     /**
      * @param  array<string, mixed>  $fields  the editable fields (anything else is ignored)

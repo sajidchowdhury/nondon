@@ -6,6 +6,11 @@
                 {{ __('The POS payment catalog. A deactivated method disappears from the POS on its next load and stays readable for past sales — methods are never deleted.') }}
             </p>
         </div>
+        <div class="mt-4 sm:mt-0">
+            @if(! $creating)
+            <x-ui.button wire:click="startCreate">{{ __('Add payment method') }}</x-ui.button>
+            @endif
+        </div>
     </div>
 
     @if(session('success'))
@@ -17,6 +22,51 @@
     <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
         <p class="text-sm text-brand-800 dark:text-brand-300">{{ $successMessage }}</p>
     </div>
+    @endif
+
+    @if($creating)
+    <x-ui.card class="mb-4 border-brand-300 dark:border-brand-800">
+        <h2 class="text-base font-semibold text-gray-900 dark:text-white mb-4">{{ __('Add payment method') }}</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+                <x-ui.field :name="'newMethod.name'" class="min-w-40">
+                    <x-ui.input type="text" wire:model="newMethod.name" placeholder="rocket" />
+                </x-ui.field>
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ __('The method key: lowercase letters, digits, underscores (e.g. rocket). PERMANENT once saved — past sales reference it. Seen by staff at the POS.') }}</p>
+                @error('newMethod.name') <x-ui.error :message="$message" class="mt-1" /> @enderror
+            </div>
+            <div>
+                <x-ui.field :name="'newMethod.display_name'" class="min-w-40">
+                    <x-ui.input type="text" wire:model="newMethod.display_name" placeholder="Rocket" />
+                </x-ui.field>
+                @error('newMethod.display_name') <x-ui.error :message="$message" class="mt-1" /> @enderror
+            </div>
+            <div>
+                <x-ui.field :name="'newMethod.sort_order'" class="w-28">
+                    <x-ui.input type="number" min="0" max="65535" wire:model="newMethod.sort_order" />
+                </x-ui.field>
+                @error('newMethod.sort_order') <x-ui.error :message="$message" class="mt-1" /> @enderror
+            </div>
+            <div class="flex flex-col gap-2">
+                <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                    <x-ui.checkbox wire:model="newMethod.requires_reference" />
+                    {{ __('Needs a transaction reference (like bKash)') }}
+                </label>
+                <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                    <x-ui.checkbox wire:model="newMethod.is_cash_method" />
+                    {{ __('Counts as cash (flows into cash handover + daily closing)') }}
+                </label>
+                <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                    <x-ui.checkbox wire:model="newMethod.is_active" />
+                    {{ __('Active — available at the POS immediately') }}
+                </label>
+            </div>
+        </div>
+        <div class="flex gap-2 mt-4">
+            <x-ui.button wire:click="create">{{ __('Add method') }}</x-ui.button>
+            <x-ui.button size="sm" variant="ghost" wire:click="cancelCreate">{{ __('Cancel') }}</x-ui.button>
+        </div>
+    </x-ui.card>
     @endif
 
     <x-ui.card class="mb-4">
