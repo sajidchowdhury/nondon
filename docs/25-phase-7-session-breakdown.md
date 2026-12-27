@@ -4,7 +4,7 @@
 **Project:** Nondon
 **Version:** 1.0
 **Date:** 27 December 2026
-**Status:** Implementation underway — 7.3 COMPLETE (commit `6eac340`, suite 2,074/12,611). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
+**Status:** Implementation underway — 7.4 COMPLETE (commit `ba49a45`, suite 2,119/13,079). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
 **Phase:** 7 of 10 (Stock Control)
 **Estimated duration:** 2-3 weeks (10 sessions)
 **Depends on:** Phases 1–6 — COMPLETE (Phase 6 closed at `657eb25` with **1,923 tests / 10,919 assertions**; the money chain is closed end to end — stock control never touches money)
@@ -19,7 +19,7 @@
 | 7.1 Stock-Control Data Model, Numbering, Policies + the Movement Registry | COMPLETE | 65b47be |
 | 7.2 Stock Count Initiate — Expected Snapshot + Freeze (WF-17 steps 1-2, WF-18) | COMPLETE | 24c5138 |
 | 7.3 Physical Count + Completion (WF-17 steps 3-4) | COMPLETE | 6eac340 |
-| 7.4 Submission, Adjustment Approval + Freeze Release (WF-17 steps 5-6, WF-19) | PENDING | — |
+| 7.4 Submission, Adjustment Approval + Freeze Release (WF-17 steps 5-6, WF-19) | COMPLETE | ba49a45 |
 | 7.5 Missing Garment Report + Recovery (WF-20) | PENDING | — |
 | 7.6 Misplaced/Unidentified Garment + the Transfer-Discrepancy Disposition (WF-21, the Phase 3 hand-off) | PENDING | — |
 | 7.7 Projection Migration + the `requested_at` Index Decision (docs/16 R3/R4) | PENDING | — |
@@ -358,11 +358,11 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **6. Contention suite (`tests/Concurrency/StockAdjustmentConcurrencyTest.php`):** approve vs POS sale on the garment (the loser refuses — a sold garment cannot be adjusted; a adjusted-to-missing garment cannot be sold); two approvals of one line (exactly one); release vs sale (the release's lock vs the sale's lock — the sale after the release succeeds, before it refuses frozen).
 
 ### Acceptance criteria — Session 7.4
-- [ ] Submission: a missing reason refused by name; the missing lines → `missing_report` movements exactly; the audit + event.
-- [ ] The four adjustment types → their exact movements + projection rows; the admin-only matrix; the once-only decision; the rejection leaves the garment untouched.
-- [ ] Finalize: the release restores `clearance` as `clearance` and `available` as `available`; a missing garment is not released; a rejected count keeps the missing flags.
-- [ ] The structural writer guard; contention green; audit inside / events after.
-- [ ] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+- [x] Submission: a missing reason refused by name; the missing lines → `missing_report` movements exactly; the audit + event.
+- [x] The four adjustment types → their exact movements + projection rows; the admin-only matrix; the once-only decision; the rejection leaves the garment untouched.
+- [x] Finalize: the release restores `clearance` as `clearance` and `available` as `available`; a missing garment is not released; a rejected count keeps the missing flags.
+- [x] The structural writer guard; contention green; audit inside / events after.
+- [x] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
 
 ### Execution notes — Session 7.4 (recorded with the implementation, 27 December 2026)
 
@@ -373,6 +373,7 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 - **The release-vs-sale race is decided by the committed STATUS, not a lock** (the plan assumed the sale would block): a POS sale on a frozen garment is refused BEFORE any lock is attempted, so the release never contends with a sale on the same garment. The two-connection suite proves the refusal-before, the success-after, and the second-finalize race on the count row (55P03) instead; the approve-vs-sale race is proven in both directions (the sale wins → the approval refused by the registry's from-set with `sold` named; the adjustment wins → adjusted-to-missing, the sale refused with `missing` carried).
 - **Evidence:** per discrepant line, the PRIVATE disk under `stock-counts/{count_number}/line-{id}-{time}.{ext}`, config `nondon.stock_counts.evidence_*` (the 6.5 bounds: valid upload, size ceiling, content-guessed type), deleted on any failure (no orphan); never the public disk — asserted by test.
 - **The structural guard** (`tests/Unit/Architecture/StockControlWriterGuardTest.php`, the CashWriterGuard pattern): the five Phase 7 movement types are named only by the registry, StockCountService, StockAdjustmentService, TransferService (Phase 3's WF-7 shortage writer) and the Phase 3 history screen's display-LABEL map (a pure reader — pinned separately). Self-tested; a new writer must join the allow-list.
+- **Numbers:** suite **2,074/12,611 → 2,119/13,079** on fresh PostgreSQL (ONE uninterrupted run, 450.37s); Pint 511 files clean; route:list 128 unchanged (service-only — the 7.8 UI builds on it). New suites: StockCountSubmissionTest 12, StockAdjustmentDecisionTest 17, StockCountFinalizeTest 8, StockControlWriterGuardTest 4, StockAdjustmentConcurrencyTest 4. The pre-session baseline was re-proven green on a freshly initialized database after another sandbox recycle (2,074/12,611, 436.28s).
 
 ---
 
