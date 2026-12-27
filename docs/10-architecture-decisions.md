@@ -1151,6 +1151,40 @@ Phase 3's WF-7 receive already records `transfer_discrepancies` rows — shortag
 
 ---
 
+## ADR-035: The Projection Read Migration and the Measured Index Refusal — the Browser Reads the Fast-Read Mirror, the Stock-Control States Become Visible, and the `requested_at` Decision Is Made on Numbers (docs/16 R3/R4)
+
+**Status:** Accepted
+**Date:** December 2026
+**Session:** Phase 7.7 (docs/25 §Session 7.7). Executes the two carry-forward rows docs/16 deferred to Phase 7 (the R3 migration with its consistency test as the safety net; the R4 decision record whose trigger conditions were to be measured) and closes the docs/11 Phase 7 carry-forward block.
+
+### Context
+
+The system has had TWO read paths for stock since Phase 1: the `garment_current_stock` projection (the fast-read mirror `InventoryMovementService::record()` maintains transactionally, ADR-004) and the `garments` base table. The Phase 3 stock browser aggregated on the BASE table while the projection sat under-used — docs/15 §F risk 2, mitigated immediately by the R3 three-way consistency test (projection vs ledger vs browser) and deferred to Phase 7 with the consistency test named as the migration's safety net. In the same window, `transfer_requests.requested_at` carried no index; docs/16 §2-R4 recorded the trigger conditions and the prepared DDL and deferred the MEASUREMENT. Phase 7's stock-control flows (7.2–7.6) made garments `frozen` and `missing` as first-class operational states — states the browser (the screen every role watches) did not display.
+
+### Decision
+
+1. **The browser's aggregate reads the PROJECTION; the base table is joined for identity, never for state.** `CrossBranchStockBrowser::aggregateQueryBuilder()` drives from `garment_current_stock as gcs` — every status predicate (the five FILTER clauses and the `whereIn`) and the branch filter ride `gcs.current_status` / `gcs.current_branch_id` (served by `idx_gcs_status_branch`); `garments` is joined ONLY for the product/size grouping keys, and products/sizes/branches only for display names. `StockProjectionService::getAvailableStockForBranch()` makes its WHERE decisions against `gcs` and hydrates full `Garment` models (`select('garments.*')`): the per-garment list keeps its base-table RELATIONS (product, size, fiscal year — the projection carries no product/size/fiscal data) while its state filter rides the mirror. Zero DDL — the migration is a JOIN-SHAPE change. The ledger remains the ground truth; the projection is verified against it by the battery after every operation.
+2. **The migration is gated by the EXTENDED battery, executed in the same session — test first, migration second, both committed together.** The tracked statuses gained `frozen` and `missing`; three new stock-control batteries drive the REAL 7.2–7.6 flows (freeze → release, missing-from-submission → write-off/recovery, the WF-19 location/status corrections) with three-way agreement asserted after EVERY step, and a seeded PARITY test proves the projection-driven browser renders identical numbers to a direct base-table aggregation bucket-for-bucket (including the sizeless LEFT JOIN rows) — the "identical numbers before/after" criterion made mechanical, since "before" is recomputed in-test as the 3.9-era base-table oracle.
+3. **The stock-control states are VISIBLE states.** The browser's tracked set grows from the operational trio to five: `available`, `reserved`, `in_transit`, `frozen`, `missing` — new Frozen/Missing columns, new status-filter views, and the old battery's expectation UPDATED deliberately (the in-transit loss once vanished from the board; now it sits visible in its missing bucket). A missing garment the stock screen cannot see was exactly the blind spot WF-20 exists to close; the screen the supervisor watches must show the states the phase created. Clearance, damaged, disposed, sold, returned_to_supplier remain OUT of the browser's buckets — the sellable/blocked operational view keeps its 3.9 semantics; the stock-control documents (the count sheet, the lookup) own those states' detail surfaces (7.8).
+4. **The R4 decision is NO INDEX — decided on measured numbers, pinned by a permanent test.** `RequestedAtIndexDecisionTest` seeds 10⁵ transfer_requests in one `generate_series` fixture (a year-long `requested_at` spread, the operational status mix) and runs the EXACT TransferList shapes (count + page, admin date-range and branch-scoped) 21 repetitions each: p95 6.94 / 9.34 / 6.57 / 6.54 ms, buffers 1,539–2,044 hit / 0 read — ALL under the 100 ms budget, no user reports. **No trigger fires → the prepared `CREATE INDEX CONCURRENTLY` DDL stays UNEXECUTED.** The test pins the decision from BOTH sides — the four Phase 3 indexes exist and nothing indexes `requested_at`, AND every p95 < 100 ms; a future breach FAILS with a message naming the re-evaluation procedure (docs/16 §3-R4) and the prepared DDL, so the decision cannot rot silently and cannot be flipped casually.
+5. **Measurement evidence is recorded where it can be re-derived**: the migrated-query EXPLAIN numbers are dumped by the evidence test (toSql assertions pin the predicates on `gcs` — the structural half the planner output cannot prove at small volumes), the R4 p95/buffer numbers are dumped by the decision test and quoted in docs/16 §3-R4 + docs/11 §Phase 7. The honesty rule from §2-R4 stands: the 10⁵ volume is the FIXTURE's, production is nowhere near it — the volume trigger remains unmet in production terms, which makes the no-index refusal stronger, not weaker.
+
+### Rejected alternatives
+
+- **Keeping the browser on the base table** (the projection is "just a mirror, why migrate"): the base-table read re-derives state the ledger already maintains twice; the whole point of the projection is the fast-read surface, and every session the read paths drift from it is a session the mirror can silently rot.
+- **Migrating the OTHER per-garment reads too** (`StockQueryService`, search, summaries) beyond the two named surfaces: docs/16 §3-R3 names exactly the browser aggregate and `getAvailableStockForBranch`; a wider sweep is scope creep the consistency battery does not yet fence.
+- **Adding the `requested_at` index anyway** ("it's only one index, it might help someday"): write amplification on every transfer insert/update for a measured 6.5–9.3 ms read that is already 10× under budget — the exact speculative move §1's scope guard rejected.
+- **Adding the composite `(from_branch_id, requested_at)` instead**: the branch-scoped queries measure FASTER than the admin's unbounded one (6.54 vs 9.34 ms); there is no evidence the combined filter dominates.
+- **Making the parity test compare against hardcoded numbers**: the base-table recomputation IS the "before" — hardcoded fixtures would drift the first time a factory or seeder changes and prove nothing.
+
+### Consequences
+
+- Every stock screen that renders `aggregateRows()` (and every programmatic consumer the 3.9 lifecycle/performance tests represent) now reads state from the mirror — the ledger's `missing → available` story is visible on the board the moment a recovery approves.
+- The docs/11 Phase 7 carry-forward block is fully closed (R3 migration ✅, R4 decision ✅, 7.1 registry ✅); docs/16 §3's Phase 7 rows are both DELIVERED.
+- 7.8's UI sessions render from the migrated browser — the count sheet and the lookup inherit the five-bucket vocabulary without new read paths.
+
+---
+
 ## Summary of ADRs
 
 
@@ -1190,6 +1224,7 @@ Phase 3's WF-7 receive already records `transfer_discrepancies` rows — shortag
 | ADR-032 | Stock Adjustments — the Admin's Explicit Per-Line Decisions, the Missing Flag at Submission, and the Movement-Driven Release (WF-17 steps 5-6, WF-18 step 5, WF-19) | Accepted |
 | ADR-033 | The Recovery Model — the Supervisor's Verified Report as a PENDING Restore Adjustment, the Missing Report Linked Forever, and the Write-Off as the Missing Garment's Other Exit (WF-20; the 7.6 addendum completes the misplaced half) | Accepted |
 | ADR-034 | The Transfer-Discrepancy Disposition — Documentation-First Resolution on the Pre-Carried Surface (WF-7 step 2e, WF-21) | Accepted |
+| ADR-035 | The Projection Read Migration and the Measured Index Refusal — the Browser Reads the Fast-Read Mirror, the Stock-Control States Become Visible, and the `requested_at` Decision Is Made on Numbers (docs/16 R3/R4) | Accepted |
 
 ---
 

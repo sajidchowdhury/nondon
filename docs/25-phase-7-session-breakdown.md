@@ -4,7 +4,7 @@
 **Project:** Nondon
 **Version:** 1.0
 **Date:** 27 December 2026
-**Status:** Implementation underway — 7.6 COMPLETE (commit `ec0362a`, suite 2,165/13,543). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
+**Status:** Implementation underway — 7.7 COMPLETE (commit `5a9066c`, suite 2,171/13,843). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
 **Phase:** 7 of 10 (Stock Control)
 **Estimated duration:** 2-3 weeks (10 sessions)
 **Depends on:** Phases 1–6 — COMPLETE (Phase 6 closed at `657eb25` with **1,923 tests / 10,919 assertions**; the money chain is closed end to end — stock control never touches money)
@@ -22,7 +22,7 @@
 | 7.4 Submission, Adjustment Approval + Freeze Release (WF-17 steps 5-6, WF-19) | COMPLETE | ba49a45 |
 | 7.5 Missing Garment Report + Recovery (WF-20) | COMPLETE | c5182dc |
 | 7.6 Misplaced/Unidentified Garment + the Transfer-Discrepancy Disposition (WF-21, the Phase 3 hand-off) | COMPLETE | ec0362a |
-| 7.7 Projection Migration + the `requested_at` Index Decision (docs/16 R3/R4) | PENDING | — |
+| 7.7 Projection Migration + the `requested_at` Index Decision (docs/16 R3/R4) | COMPLETE | 5a9066c |
 | 7.8 Stock Control UI — Counts, Approvals, Recovery, Freeze Refusals | PENDING | — |
 | 7.9 Phase 7 Integration & Hardening | PENDING | — |
 
@@ -466,10 +466,20 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **3. The R4 decision:** seed a realistic `transfer_requests` volume (10⁵ rows via a fixture), `EXPLAIN (ANALYZE, BUFFERS)` the operational `requested_at` queries, record p95/rows/buffers in the commit; the trigger conditions evaluated in writing (volume / p95 > 100 ms / user report) — `CREATE INDEX CONCURRENTLY` in a migration ONLY if met; otherwise the decision record updated (docs/16 §3 R4 row + the docs/11 note).
 
 ### Acceptance criteria — Session 7.7
-- [ ] The extended battery green after the migration (three-way agreement incl. frozen/missing and the count operations).
-- [ ] The browser + `getAvailableStockForBranch()` read the projection (EXPLAIN/`toSql` evidence); the stock screens render identical numbers before/after (a seeded parity test).
-- [ ] The R4 numbers recorded; the index added ONLY on trigger (or the record updated).
-- [ ] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+- [x] The extended battery green after the migration (three-way agreement incl. frozen/missing and the count operations).
+- [x] The browser + `getAvailableStockForBranch()` read the projection (EXPLAIN/`toSql` evidence); the stock screens render identical numbers before/after (a seeded parity test).
+- [x] The R4 numbers recorded; the index added ONLY on trigger (or the record updated).
+- [x] Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+
+### Execution notes — Session 7.7 (what the implementation taught)
+
+- **The migration is a JOIN-SHAPE change, not a schema change — zero DDL.** The projection already carries everything the browser filters on (`current_status`, `current_branch_id` — `idx_gcs_status_branch`); the aggregate flips its driving table (`garment_current_stock as gcs` joined to `garments` for the product/size keys and the display names) and `getAvailableStockForBranch()` filters on `gcs.current_status`/`gcs.current_branch_id` while hydrating full `Garment` models (`select('garments.*')`, relations from the base tables — the projection carries no product/size/fiscal data). The battery extension is the whole safety net: tracked statuses gain `frozen` + `missing`, and three new stock-control batteries drive the REAL 7.2–7.6 flows (the freeze → release count with clearance restored AS clearance, the submission's missing reports feeding an in-count write-off AND a rejected line whose garment goes to the out-of-count recovery, the WF-19 location/status corrections with the mid-count damage as the wrong_status source) — three-way agreement asserted after EVERY step.
+- **The browser's tracked set grew to FIVE statuses and that is a deliberate UX change, pinned by the old battery's updated expectation**: the original battery asserted the in-transit loss disappears from the board (2 rows); now it asserts THREE rows — the missing garment sits visible in its missing bucket at B2. A missing garment that the stock screen cannot see was exactly the blind spot WF-20 exists to close; the Frozen/Missing columns carry the count operations onto the screen the supervisor already watches.
+- **Pest's `toContain` takes NO message argument** — `expect($html)->toContain('>1<', 'message')` asserts the MESSAGE as a second needle (found while writing the parity test, pinned by the green run); only `toBe`/`toBeIn`-style expectations accept the failure-message parameter in this Pest version.
+- **The parity test IS the "identical numbers before/after" criterion made mechanical**: "before" is recomputed in-test as a direct base-table aggregation (the 3.9-era oracle shape) and compared bucket-for-bucket with the migrated browser — including the sizeless LEFT JOIN rows — plus the migrated list read's ids-in-order against the base table's and the relations resolved from the base tables. The toSql assertions pin the state predicates on `gcs` (the five FILTER clauses, the `in` binding — never `garments.current_status`).
+- **EXPLAIN evidence recorded on a 900-garment bulk fixture** (one `generate_series` insert + mirrored projection rows — the honest seeding shape for a measurement): browser aggregate planning 0.59 ms / execution 2.813 ms (root Aggregate, cost 55.59, relations garments+branches+garment_current_stock+products+product_sizes); available-for-branch planning 0.077 ms / execution 0.31 ms (root Sort, cost 16.53, shared blocks 588 hit / 0 read). The plans are dumped by the evidence test and re-derivable any time.
+- **THE R4 DECISION: NO INDEX — the measured numbers are decisive and they are recorded in the test.** `RequestedAtIndexDecisionTest` seeds 10⁵ transfer_requests in ONE `generate_series` fixture (a realistic year-long `requested_at` spread, the operational status mix, M/B1/B2 cycling) and runs the EXACT TransferList shapes (the count query AND the page query, admin date-range and branch-scoped) 21 repetitions each: p95 admin date-range count **6.94 ms** / page **9.34 ms**; branch-scoped today count **6.57 ms** / page **6.54 ms**; buffers 1,539–2,044 hit / **0 read**; plan rows 1 and 25. ALL FOUR under the 100 ms budget; volume is the fixture's (production is nowhere near 10⁵); no user reports — **no trigger fires, so the prepared DDL stays UNEXECUTED** (docs/16 §3-R4 row updated in this session's docs commit). The test pins the decision from both sides: the four Phase 3 indexes exist and nothing indexes `requested_at`, AND every p95 < 100 ms — a future breach FAILS with a message naming the re-evaluation procedure and the prepared `CREATE INDEX CONCURRENTLY` DDL, so the decision cannot rot silently.
+- **Numbers:** suite **2,165/13,543 → 2,171/13,843** on fresh PostgreSQL (ONE uninterrupted run, 476.34s); Pint 523 files clean; route:list 128 unchanged (the browser is the same route, now projection-read). New suites: ProjectionReadMigrationTest 2 (parity + evidence), RequestedAtIndexDecisionTest 1 (the R4 procedure); ProjectionConsistencyTest +3 batteries (8 → 11, 325 assertions in file).
 
 ---
 

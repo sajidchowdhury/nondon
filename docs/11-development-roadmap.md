@@ -477,9 +477,9 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
    - Admin approves location correction.
 
 **Carry-forward work from Phase 3 (docs/16 §3):**
-- Migrate the CrossBranchStockBrowser aggregate (and `StockProjectionService::getAvailableStockForBranch`) onto the `garment_current_stock` projection — the docs/16 R3 consistency test (projection/ledger/browser three-way agreement) is the safety net for this migration.
-- Review the `transfer_requests.requested_at` index decision record (docs/16 §Session R4): if a trigger condition is met (row volume ~10⁵+, EXPLAIN p95 > 100 ms, or user-reported slowness), add the reviewed single-column or composite `(from_branch_id, requested_at)` index using `CREATE INDEX CONCURRENTLY`.
-- Register stock-control movement types (`stock_count_freeze`, `stock_count_release`, `stock_adjustment`, `recovery`) in `ALLOWED_FROM_STATUSES` with tests.
+- ✅ **DELIVERED — Session 7.7 (commit `5a9066c`):** the CrossBranchStockBrowser aggregate (and `StockProjectionService::getAvailableStockForBranch`) read the `garment_current_stock` projection — the R3 consistency test was EXTENDED first (tracked statuses + frozen/missing; the count → freeze → submission → recovery → adjustment batteries asserted after every step) and a seeded parity test proves the screens render identical numbers to a direct base-table aggregation; EXPLAIN/toSql evidence recorded (docs/25 §Session 7.7).
+- ✅ **DECIDED — Session 7.7 (commit `5a9066c`), NO INDEX:** the `requested_at` trigger conditions were measured at the seeded 10⁵-row volume (docs/16 §2-R4's procedure, now the permanent `RequestedAtIndexDecisionTest`): p95 6.54–9.34 ms on the EXACT TransferList shapes — ALL under the 100 ms budget, no user reports; no trigger fired and the prepared `CREATE INDEX CONCURRENTLY` DDL stays unexecuted. A future breach fails the test naming the re-evaluation procedure (docs/16 §3-R4).
+- ✅ **DELIVERED — Session 7.1:** the stock-control movement types (`stock_count_freeze`, `stock_count_release`, `stock_adjustment`, `recovery`) registered in `ALLOWED_FROM_STATUSES` with the full transition battery (plus the WIDENED `missing_report` to the sellable pair + frozen — decision 11).
 
 6. **Inventory alerts:**
    - Individual discrepancy alerts.
