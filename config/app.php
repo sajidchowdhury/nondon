@@ -20,6 +20,13 @@ return [
 
     'faker_locale' => env('APP_FAKER_LOCALE', 'en_US'),
 
+    /*
+     * Money as the storefront sees it. Amounts are stored as decimal:2
+     * strings everywhere; this only drives the glyph printed in front of
+     * them on the POS/checkout surfaces (receipts keep their own layout).
+     */
+    'currency_symbol' => env('CURRENCY_SYMBOL', '৳'),
+
     'cipher' => 'AES-256-CBC',
 
     'key' => env('APP_KEY'),

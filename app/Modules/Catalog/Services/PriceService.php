@@ -7,6 +7,7 @@ use App\Modules\Catalog\Models\ProductPrice;
 use App\Modules\Catalog\Models\ProductSize;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -93,6 +94,60 @@ class PriceService
             ->active()
             ->latest('effective_from')
             ->first();
+    }
+
+    /**
+     * Batch form of getCurrentPrice(): resolve the current price for many
+     * garments in ONE query instead of two per garment.
+     *
+     * The POS search dropdown used to call getCurrentPrice() per result row
+     * (up to 20 rows × 2 queries per keystroke). Same resolution rule as
+     * the single-garment version — the size-specific active price wins,
+     * otherwise the product-level active price — with "latest effective_from"
+     * implemented by walking the rows oldest-first and letting the last
+     * row per (product, size) key overwrite the earlier ones.
+     *
+     * @param  iterable<Garment>|Collection  $garments  garments with product_id / product_size_id loaded
+     * @return array<int, ProductPrice|null> keyed by garment id; null = no active price
+     */
+    public function getCurrentPricesFor(iterable $garments): array
+    {
+        $garments = $garments instanceof Collection || $garments instanceof SupportCollection
+            ? $garments
+            : collect($garments);
+
+        if ($garments->isEmpty()) {
+            return [];
+        }
+
+        $productIds = $garments->pluck('product_id')->filter()->unique()->values()->all();
+
+        $prices = ProductPrice::query()
+            ->whereIn('product_id', $productIds)
+            ->active()
+            ->orderBy('effective_from')
+            ->orderBy('id')
+            ->get(['id', 'product_id', 'product_size_id', 'standard_price', 'minimum_price', 'effective_from', 'effective_to']);
+
+        $bySize = [];
+        $byProduct = [];
+        foreach ($prices as $price) {
+            if ($price->product_size_id !== null) {
+                $bySize[$price->product_id][$price->product_size_id] = $price;
+            } else {
+                $byProduct[$price->product_id] = $price;
+            }
+        }
+
+        $resolved = [];
+        foreach ($garments as $garment) {
+            $sizeId = $garment->product_size_id;
+            $resolved[$garment->id] = $bySize[$garment->product_id][$sizeId]
+                ?? $byProduct[$garment->product_id]
+                ?? null;
+        }
+
+        return $resolved;
     }
 
     /**

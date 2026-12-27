@@ -1,6 +1,9 @@
 <?php
 
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Catalog\Models\ProductPrice;
+use App\Modules\Catalog\Models\ProductSize;
+use App\Modules\Catalog\Services\PriceService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\GarmentCurrentStock;
@@ -552,5 +555,133 @@ describe('navigation', function () {
         $response = $this->actingAs($user)->get(route('dashboard'));
         $response->assertStatus(200);
         $response->assertDontSee('>POS<'); // the nav-link label, not a substring elsewhere
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| POS UX pass (docs/29) — SQL-scoped search, batched prices, hidden checkout
+|--------------------------------------------------------------------------
+*/
+describe('search — scoped to the branch in SQL', function () {
+    it('finds the branch\'s match even when other-branch matches far outnumber it', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+        $b2 = Branch::where('code', 'B2')->first();
+        $salesperson = salesperson($b1);
+        [$product, $price] = productWithPrice(1000, 500);
+
+        // 30 matching pieces at B2 — more than the 20-row page. The old
+        // path (search all branches, THEN filter in PHP) would have shown
+        // the B1 cashier nothing for this product.
+        for ($i = 0; $i < 30; $i++) {
+            availableGarmentAtBranch($b2, $product);
+        }
+        $mine = availableGarmentAtBranch($b1, $product);
+
+        $component = Livewire::actingAs($salesperson)
+            ->test(PointOfSale::class)
+            ->set('searchTerm', $product->name)
+            ->call('searchProducts');
+
+        $results = collect($component->get('searchResults'));
+        expect($results->pluck('garment_id'))->toEqual([$mine->id])
+            ->and($results->first()['price'])->toBe('1000.00');
+    });
+
+    it('excludes sold, frozen and other-branch pieces by status/branch, not by luck of ordering', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+        $b2 = Branch::where('code', 'B2')->first();
+        $salesperson = salesperson($b1);
+        [$product] = productWithPrice(1000, 500);
+
+        $ok = availableGarmentAtBranch($b1, $product);
+        $frozen = availableGarmentAtBranch($b1, $product);
+        $frozen->update(['current_status' => Garment::STATUS_FROZEN]);
+        $elsewhere = availableGarmentAtBranch($b2, $product);
+
+        $component = Livewire::actingAs($salesperson)
+            ->test(PointOfSale::class)
+            ->set('searchTerm', $product->name)
+            ->call('searchProducts');
+
+        $ids = collect($component->get('searchResults'))->pluck('garment_id');
+        expect($ids)->toContain($ok->id)
+            ->and($ids)->not->toContain($frozen->id)
+            ->and($ids)->not->toContain($elsewhere->id);
+    });
+});
+
+describe('prices — one batched query for the search dropdown', function () {
+    it('getCurrentPricesFor matches getCurrentPrice for size-specific AND product-level prices', function () {
+        $branch = Branch::where('code', 'B1')->first();
+        $product = Product::factory()->create();
+        $size = ProductSize::factory()->forProduct($product)->create();
+
+        // Product-level price (older) + a size-specific price that must win for the sized garment.
+        ProductPrice::factory()->create([
+            'product_id' => $product->id, 'product_size_id' => null,
+            'standard_price' => 1000, 'minimum_price' => 500,
+            'effective_from' => now()->subDays(3), 'effective_to' => null,
+        ]);
+        ProductPrice::factory()->create([
+            'product_id' => $product->id, 'product_size_id' => $size->id,
+            'standard_price' => 1200, 'minimum_price' => 600,
+            'effective_from' => now()->subDays(2), 'effective_to' => null,
+        ]);
+
+        $sized = availableGarmentAtBranch($branch, $product);
+        $sized->update(['product_size_id' => $size->id]);
+        $plain = availableGarmentAtBranch($branch, $product);
+
+        $service = app(PriceService::class);
+        $batch = $service->getCurrentPricesFor(Garment::whereIn('id', [$sized->id, $plain->id])->get());
+
+        expect($batch[$sized->id]->standard_price)->toBe($service->getCurrentPrice($product, $size)->standard_price)
+            ->and((string) $batch[$sized->id]->standard_price)->toBe('1200.00')
+            ->and($batch[$plain->id]->standard_price)->toBe($service->getCurrentPrice($product)->standard_price)
+            ->and((string) $batch[$plain->id]->standard_price)->toBe('1000.00');
+    });
+
+    it('returns no price for a product without an active price and an empty array for no garments', function () {
+        $service = app(PriceService::class);
+        $branch = Branch::where('code', 'B1')->first();
+        $unpriced = Product::factory()->create();
+        $garment = availableGarmentAtBranch($branch, $unpriced);
+
+        $batch = $service->getCurrentPricesFor(collect([$garment]));
+        expect($batch[$garment->id])->toBeNull()
+            ->and($service->getCurrentPricesFor([]))->toBe([]);
+    });
+});
+
+describe('POS page — the checkout sheet is closed on load', function () {
+    it('renders the POS with no payment form until the cashier proceeds', function () {
+        $branch = Branch::where('code', 'B1')->first();
+        $salesperson = salesperson($branch);
+
+        $this->actingAs($salesperson)->get(route('pos.index'))
+            ->assertStatus(200)
+            ->assertSee('Point of Sale')
+            ->assertSee('Scan barcode or serial')
+            ->assertSee('Search by product or barcode')
+            ->assertDontSee('Complete Sale')
+            ->assertDontSee('Amount received from the customer');
+    });
+
+    it('bumps the flash sequence so an identical message repeated still re-plays', function () {
+        $branch = Branch::where('code', 'B1')->first();
+        $salesperson = salesperson($branch);
+
+        $component = Livewire::actingAs($salesperson)
+            ->test(PointOfSale::class)
+            ->assertSet('flashSeq', 0)
+            ->set('scanInput', 'NND-99-99999')
+            ->call('scanBarcode')
+            ->assertSet('flashSeq', 1)
+            ->set('scanInput', 'NND-99-99999')
+            ->call('scanBarcode')
+            ->assertSet('flashSeq', 2);
+
+        expect($component->get('scanError'))->toContain('No garment found');
     });
 });

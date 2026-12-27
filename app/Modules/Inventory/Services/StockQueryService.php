@@ -134,6 +134,54 @@ class StockQueryService
     }
 
     /**
+     * POS lookup — garments a cashier can actually put in the cart at THEIR
+     * branch, matching a free-text term (barcode, fiscal-year serial, product
+     * name or product code).
+     *
+     * Why not searchGarments(): that one is the all-branch admin search; the
+     * POS used to call it and then discard rows in PHP — so a branch whose
+     * matching pieces sat behind 20 matches at other branches returned
+     * NOTHING, and every surviving row then cost two extra price queries.
+     * This query scopes status + branch in SQL, eager-loads the display
+     * relations and orders by product name so sizes sit together; prices are
+     * resolved in one batch by PriceService::getCurrentPricesFor().
+     *
+     * Excludes purchase_cost.
+     */
+    public function searchSellableAtBranch(string $term, Branch $branch, int $limit = 20): Collection
+    {
+        $term = trim($term);
+        if ($term === '') {
+            return new Collection;
+        }
+
+        // Escape LIKE wildcards so a cashier typing "%" or "_" gets a literal match.
+        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
+
+        $matchingProductIds = Product::query()
+            ->where('name', 'ILIKE', $like)
+            ->orWhere('code', 'ILIKE', $like)
+            ->select('id');
+
+        return Garment::query()
+            ->select('garments.*')
+            ->join('products', 'products.id', '=', 'garments.product_id')
+            ->forBranch($branch->id)
+            ->whereIn('current_status', [Garment::STATUS_AVAILABLE, Garment::STATUS_CLEARANCE])
+            ->where(function ($query) use ($like, $matchingProductIds) {
+                $query->where('garments.barcode', 'ILIKE', $like)
+                    ->orWhere('garments.fiscal_year_serial', 'ILIKE', $like)
+                    ->orWhereIn('garments.product_id', $matchingProductIds);
+            })
+            ->with(['product:id,code,name', 'productSize:id,size_label'])
+            ->orderBy('products.name')
+            ->orderBy('garments.barcode')
+            ->limit($limit)
+            ->get()
+            ->makeHidden('purchase_cost');
+    }
+
+    /**
      * Get a paginated, filterable list of available garments across branches.
      *
      * @param  array  $filters  {

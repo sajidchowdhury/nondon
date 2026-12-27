@@ -13,6 +13,7 @@ use App\Modules\Sales\Models\PaymentMethod;
 use App\Modules\Sales\Models\SaleInvoice;
 use App\Modules\Sales\Services\SaleService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
@@ -25,9 +26,17 @@ use Livewire\Component;
  * methods, and validates `total_paid >= total_amount`. On "Complete Sale"
  * assembles the SaleService::complete() payload and commits atomically.
  *
- * On success: clears the local state, shows the invoice number + a "Print
- * receipt" link (routed in Session 3.5), and emits `checkoutClosed` to the
- * PointOfSale so it clears its cart.
+ * POS UX pass (docs/29): the checkout is a SHEET that stays closed until
+ * `openCheckout` arrives ($isOpen), so the POS page load no longer renders
+ * a payment form under an empty cart (and skips the payment-methods query
+ * while closed). Closing the sheet before completion keeps the POS cart;
+ * `backToPos()` after a completed sale clears it. The change-to-return is
+ * frozen at completion ($changeToReturn) because the cart is cleared on
+ * success and changeDue() would otherwise be computed against zero.
+ *
+ * On success: shows the invoice number, the change to hand back and a
+ * "Print receipt" link (routed in Session 3.5), and emits `checkoutClosed`
+ * to the PointOfSale so it clears its cart.
  *
  * On a garment conflict (another cashier sold it mid-checkout): the
  * SaleService throws GarmentNotAvailableException — caught and surfaced
@@ -40,6 +49,9 @@ use Livewire\Component;
 class Checkout extends Component
 {
     protected $listeners = ['openCheckout' => 'mountFromCart'];
+
+    /** True once `openCheckout` arrived and until the sheet is dismissed. */
+    public bool $isOpen = false;
 
     /** @var array<int, array> Cart items received from PointOfSale. */
     public array $cartItems = [];
@@ -69,6 +81,12 @@ class Checkout extends Component
 
     public ?string $completedInvoiceNumber = null;
 
+    /** Total of the completed sale — kept because the cart is cleared on success. */
+    public string $completedSaleTotal = '0.00';
+
+    /** Change to hand back for the completed sale (frozen at completion). */
+    public string $changeToReturn = '0.00';
+
     public string $completionError = '';
 
     public string $completionSuccess = '';
@@ -77,12 +95,13 @@ class Checkout extends Component
     {
         // Default to a single cash payment line.
         if (empty($this->payments)) {
-            $this->payments = [['method' => 'cash', 'amount' => '', 'reference' => null]];
+            $this->payments = $this->freshPaymentLines();
         }
     }
 
     /**
-     * Receive the cart from PointOfSale (via the openCheckout event).
+     * Receive the cart from PointOfSale (via the openCheckout event) and
+     * open the sheet with a clean customer / payment state.
      */
     public function mountFromCart(array $payload): void
     {
@@ -90,7 +109,45 @@ class Checkout extends Component
 
         $this->cartItems = $payload['items'] ?? [];
         $this->saleType = $payload['saleType'] ?? 'retail';
+
+        // Fresh tender for every checkout — a previous customer phone or a
+        // split payment from the last sale must never leak into this one.
+        $this->customerPhone = '';
+        $this->customerName = '';
+        $this->customerId = null;
+        $this->foundCustomerName = null;
+        $this->customerLookupDone = false;
+        $this->walkIn = false;
+        $this->notes = '';
+        $this->payments = $this->freshPaymentLines();
+
         $this->resetResultState();
+        $this->isOpen = true;
+    }
+
+    /**
+     * Close the sheet WITHOUT completing — the POS cart is kept so the
+     * cashier can add or remove a piece and come back.
+     */
+    public function closeCheckout(): void
+    {
+        $this->isOpen = false;
+        $this->resetResultState();
+    }
+
+    /**
+     * Escape / backdrop / close button: before completion this is "back to
+     * the cart" (keep it); after a completed sale it is "new sale" (clear).
+     */
+    public function dismiss(): void
+    {
+        if ($this->completedInvoiceId !== null) {
+            $this->backToPos();
+
+            return;
+        }
+
+        $this->closeCheckout();
     }
 
     /*
@@ -176,7 +233,7 @@ class Checkout extends Component
         unset($this->payments[$index]);
         $this->payments = array_values($this->payments);
         if (empty($this->payments)) {
-            $this->payments = [['method' => 'cash', 'amount' => '', 'reference' => null]];
+            $this->payments = $this->freshPaymentLines();
         }
     }
 
@@ -227,6 +284,46 @@ class Checkout extends Component
     public function shortBy(): string
     {
         return bcsub($this->cartTotal(), $this->totalPaid(), 2);
+    }
+
+    /**
+     * Quick-tender buttons for the single-line case: the exact amount plus
+     * the next round notes/notes-equivalents above it (BDT 500 / 1,000 /
+     * 2,000 / 5,000 steps), at most four, never more than ৳5,000 over.
+     *
+     * e.g. bill 2,500 → [Exact 2,500][3,000][4,000][5,000]; bill 2,450 →
+     * [Exact 2,450][2,500][3,000][4,000].
+     *
+     * @return array<int, array{amount: float, exact: bool}>
+     */
+    public function quickTenderOptions(): array
+    {
+        if (count($this->payments) !== 1) {
+            return [];
+        }
+
+        $total = (float) $this->cartTotal();
+        if ($total <= 0) {
+            return [];
+        }
+
+        // String keys on purpose: PHP truncates float keys (2450.5 → 2450).
+        $amounts = [number_format($total, 2, '.', '') => true];
+        foreach ([500, 1000, 2000, 5000] as $step) {
+            $next = ceil($total / $step) * $step;
+            if ($next > $total && ($next - $total) <= 5000) {
+                $amounts[number_format($next, 2, '.', '')] = false;
+            }
+        }
+
+        ksort($amounts, SORT_NUMERIC);
+
+        $options = [];
+        foreach (array_slice($amounts, 0, 4, true) as $amount => $exact) {
+            $options[] = ['amount' => (float) $amount, 'exact' => (bool) $exact];
+        }
+
+        return $options;
     }
 
     /*
@@ -333,6 +430,10 @@ class Checkout extends Component
         /** @var User $salesperson */
         $salesperson = auth()->user();
 
+        // Freeze the money picture BEFORE the cart is cleared on success.
+        $saleTotal = $this->cartTotal();
+        $change = $this->changeDue();
+
         try {
             $invoice = $saleService->complete($salesperson, $branch, [
                 'customer_id' => $customerId,
@@ -344,6 +445,8 @@ class Checkout extends Component
 
             $this->completedInvoiceId = $invoice->id;
             $this->completedInvoiceNumber = $invoice->invoice_number;
+            $this->completedSaleTotal = $saleTotal;
+            $this->changeToReturn = $change;
             $this->completionSuccess = __('Sale completed: :number', ['number' => $invoice->invoice_number]);
 
             // Clear the local cart + tell PointOfSale to clear its cart too.
@@ -371,13 +474,16 @@ class Checkout extends Component
     }
 
     /**
-     * Reset back to the POS (after a completed sale or to abandon checkout).
+     * Reset back to the POS (after a completed sale): close the sheet and
+     * clear the cart on both sides.
      */
     public function backToPos(): void
     {
         $this->cartItems = [];
         $this->dispatch('checkoutClosed', ['items' => []]);
         $this->resetResultState();
+        $this->isOpen = false;
+        $this->payments = $this->freshPaymentLines();
     }
 
     /*
@@ -390,7 +496,11 @@ class Checkout extends Component
     {
         $this->authorize('create', SaleInvoice::class);
 
-        $paymentMethods = PaymentMethod::active()->orderBy('sort_order')->get();
+        // While the sheet is closed there is nothing to render for it — skip
+        // the payment-methods query too (it ran on every POS page load before).
+        $paymentMethods = $this->isOpen
+            ? PaymentMethod::active()->orderBy('sort_order')->get()
+            : new EloquentCollection;
 
         return view('livewire.sales.pos.checkout', [
             'paymentMethods' => $paymentMethods,
@@ -399,6 +509,7 @@ class Checkout extends Component
             'changeDue' => $this->changeDue(),
             'isShort' => $this->isShort(),
             'shortBy' => $this->shortBy(),
+            'quickTenders' => $this->isOpen ? $this->quickTenderOptions() : [],
         ])->layout('layouts.app');
     }
 
@@ -438,6 +549,18 @@ class Checkout extends Component
         $this->completedInvoiceNumber = null;
         $this->completionError = '';
         $this->completionSuccess = '';
+        $this->completedSaleTotal = '0.00';
+        $this->changeToReturn = '0.00';
+    }
+
+    /**
+     * A checkout always starts with one empty cash line.
+     *
+     * @return array<int, array{method: string, amount: string, reference: string|null}>
+     */
+    protected function freshPaymentLines(): array
+    {
+        return [['method' => 'cash', 'amount' => '', 'reference' => null]];
     }
 
     protected function activeBranch(): ?Branch

@@ -65,6 +65,28 @@
        match the v4 default scale; 13px is the only custom step. */
     --text-13: 0.8125rem;
     --text-13--line-height: 1.25rem;
+
+    /* POS motion (docs/29): the checkout sheet rises from the bottom edge
+       (mobile) / settles in place (desktop), the backdrop fades, and a
+       freshly added cart line flashes brand once. All CSS animations on
+       purpose — they play on insert, so they need no Alpine state and
+       survive Livewire morphs. */
+    --animate-pos-enter: pos-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    --animate-pos-backdrop: pos-backdrop 200ms ease-out both;
+    --animate-pos-flash: pos-flash 900ms ease-out both;
+
+    @keyframes pos-enter {
+        from { opacity: 0; transform: translateY(28px) scale(0.985); }
+        to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes pos-backdrop {
+        from { opacity: 0; }
+        to   { opacity: 1; }
+    }
+    @keyframes pos-flash {
+        from { background-color: var(--color-brand-100); box-shadow: inset 3px 0 0 0 var(--color-brand-500); }
+        to   { background-color: transparent; box-shadow: inset 3px 0 0 0 transparent; }
+    }
 }
 
 /* Semantic aliases (§3.1): surface + border flip with the dark class.
