@@ -16,21 +16,11 @@ use Livewire\Component;
 /**
  * POS interface — the "build the sale" half of WF-3.
  *
- * Garment lookup by barcode or fiscal-year serial (scan mode) or by product
- * name / code / barcode (search mode), cart add/remove/replace, and per-line
- * discount with minimum-price enforcement. Cart state lives in-memory on
- * this component (Livewire serializes it across round-trips); no DB draft
- * invoices. Completion is Session 3.4 (this component emits `openCheckout`
- * when the cashier clicks "Proceed to Checkout").
- *
- * POS UX pass (docs/29): the Scan/Search switch is a pure client-side
- * Alpine state — flipping it costs no round-trip — while every server
- * action below stays exactly the Livewire call it was. Search is scoped to
- * the cashier's branch in SQL and resolves prices in one batched query
- * (StockQueryService::searchSellableAtBranch + PriceService::getCurrentPricesFor)
- * instead of filtering 20 PHP rows and paying two price queries per row.
- * Every user-facing flash increments $flashSeq so the page's Alpine toast
- * can replay even when the same message is produced twice in a row.
+ * Garment lookup by barcode or fiscal-year serial, cart add/remove/replace,
+ * and per-line discount with minimum-price enforcement. Cart state lives
+ * in-memory on this component (Livewire serializes it across round-trips);
+ * no DB draft invoices. Completion is Session 3.4 (this component emits
+ * `openCheckout` when the cashier clicks "Proceed to Checkout").
  *
  * Authorization: pos.sale.create required to view the POS (enforced in
  * render()). Each mutation re-checks authorization so a permission
@@ -48,13 +38,6 @@ class PointOfSale extends Component
     public string $scanError = '';
 
     public string $scanSuccess = '';
-
-    /**
-     * Bumped every time a flash message is set. The toast in the view keys
-     * its show/hide on this counter, so an identical message repeated
-     * (e.g. the same unknown barcode scanned twice) still re-animates.
-     */
-    public int $flashSeq = 0;
 
     /** @var array<int, array> Product/size search results dropdown. */
     public array $searchResults = [];
@@ -90,14 +73,14 @@ class PointOfSale extends Component
         $this->scanSuccess = '';
 
         if ($code === '') {
-            $this->flashError(__('Scan or type a barcode / serial.'));
+            $this->scanError = __('Scan or type a barcode / serial.');
 
             return;
         }
 
         $branch = $this->activeBranch();
         if (! $branch) {
-            $this->flashError(__('No active branch assigned to your account.'));
+            $this->scanError = __('No active branch assigned to your account.');
 
             return;
         }
@@ -109,9 +92,9 @@ class PointOfSale extends Component
             : $identityService->lookupByBarcode($code);
 
         if (! $garment) {
-            $this->flashError($isSerial
+            $this->scanError = $isSerial
                 ? __('No garment found with serial :code.', ['code' => $code])
-                : __('No garment found with barcode :code. Press F2 to search by product name.', ['code' => $code]));
+                : __('No garment found with barcode :code.', ['code' => $code]);
             $this->scanInput = '';
 
             return;
@@ -122,27 +105,34 @@ class PointOfSale extends Component
     }
 
     /**
-     * Search products/garments by name, code, barcode or serial; populates
-     * the dropdown. Only garments that can be sold at the cashier's branch
-     * are returned (scoped in SQL — see StockQueryService).
+     * Search products/garments by name or code; populates the dropdown.
      */
     public function searchProducts(StockQueryService $stockQuery, PriceService $priceService)
     {
         $this->authorize('create', SaleInvoice::class);
 
         $term = trim($this->searchTerm);
-        $branch = $this->activeBranch();
-        if ($term === '' || ! $branch) {
+        if ($term === '') {
             $this->searchResults = [];
 
             return;
         }
 
-        $garments = $stockQuery->searchSellableAtBranch($term, $branch, 20);
-        $prices = $priceService->getCurrentPricesFor($garments);
+        $branch = $this->activeBranch();
+        if (! $branch) {
+            $this->searchResults = [];
 
-        $this->searchResults = $garments->map(function (Garment $g) use ($prices) {
-            $price = $prices[$g->id] ?? null;
+            return;
+        }
+
+        // Reuse the existing StockQueryService search (already hides
+        // purchase_cost), then narrow to available garments at this branch.
+        $results = $stockQuery->searchGarments($term, 20)
+            ->filter(fn (Garment $g) => $g->canBeSold() && (int) $g->current_branch_id === $branch->id)
+            ->values();
+
+        $this->searchResults = $results->map(function (Garment $g) use ($priceService) {
+            $price = $priceService->getCurrentPrice($g->product, $g->productSize);
 
             return [
                 'garment_id' => $g->id,
@@ -151,25 +141,12 @@ class PointOfSale extends Component
                 'product_name' => $g->product?->name ?? '(unknown)',
                 'size_label' => $g->productSize?->size_label,
                 'price' => $price ? (string) $price->standard_price : '0.00',
-                'is_clearance' => (bool) $g->is_clearance,
             ];
-        })->values()->toArray();
-    }
-
-    /**
-     * Livewire `updated` hook: the search field is wire:model.live, so every
-     * (debounced) term change lands here. Dependencies are resolved with
-     * app() on purpose — the hook is invoked by Livewire with the raw value,
-     * not through the container, so type-hinting them is not guaranteed.
-     */
-    public function updatedSearchTerm($value): void
-    {
-        $this->searchProducts(app(StockQueryService::class), app(PriceService::class));
+        })->toArray();
     }
 
     /**
      * Add a garment (from the search dropdown) to the cart by id.
-     * Re-runs the search afterwards so the list reflects the new cart.
      */
     public function addByGarmentId(int $garmentId, PriceService $priceService)
     {
@@ -177,7 +154,7 @@ class PointOfSale extends Component
 
         $garment = Garment::find($garmentId);
         if (! $garment) {
-            $this->flashError(__('Garment not found.'));
+            $this->scanError = __('Garment not found.');
 
             return;
         }
@@ -192,43 +169,43 @@ class PointOfSale extends Component
     {
         $branch = $this->activeBranch();
         if (! $branch) {
-            $this->flashError(__('No active branch assigned to your account.'));
+            $this->scanError = __('No active branch assigned to your account.');
 
             return;
         }
 
         if (! $garment->canBeSold()) {
-            $this->flashError($this->rejectionReason($garment));
+            $this->scanError = $this->rejectionReason($garment);
 
             return;
         }
 
         if ((int) $garment->current_branch_id !== $branch->id) {
-            $this->flashError(__('Garment :barcode is at another branch.', ['barcode' => $garment->barcode]));
+            $this->scanError = __('Garment :barcode is at another branch.', ['barcode' => $garment->barcode]);
 
             return;
         }
 
         $cart = $this->cartState();
         if ($cart->has($garment->id)) {
-            $this->flashError(__('Garment :barcode is already in the cart.', ['barcode' => $garment->barcode]));
+            $this->scanError = __('Garment :barcode is already in the cart.', ['barcode' => $garment->barcode]);
 
             return;
         }
 
         $price = $priceService->getCurrentPrice($garment->product, $garment->productSize);
         if (! $price) {
-            $this->flashError(__('No active price found for product :product.', ['product' => $garment->product?->name ?? '(unknown)']));
+            $this->scanError = __('No active price found for product :product.', ['product' => $garment->product?->name ?? '(unknown)']);
 
             return;
         }
 
         $cart->add($garment, $price);
         $this->syncCartState($cart);
-        $this->flashSuccess(__('Added :name (:barcode).', [
+        $this->scanSuccess = __('Added :name (:barcode).', [
             'name' => $garment->product?->name ?? 'garment',
             'barcode' => $garment->barcode,
-        ]));
+        ]);
     }
 
     /*
@@ -256,7 +233,7 @@ class PointOfSale extends Component
 
         $code = trim($newBarcode);
         if ($code === '') {
-            $this->flashError(__('Scan the replacement garment barcode.'));
+            $this->scanError = __('Scan the replacement garment barcode.');
 
             return;
         }
@@ -267,26 +244,26 @@ class PointOfSale extends Component
             : $identityService->lookupByBarcode($code);
 
         if (! $newGarment) {
-            $this->flashError(__('Replacement garment not found.'));
+            $this->scanError = __('Replacement garment not found.');
 
             return;
         }
 
         $branch = $this->activeBranch();
         if (! $newGarment->canBeSold()) {
-            $this->flashError($this->rejectionReason($newGarment));
+            $this->scanError = $this->rejectionReason($newGarment);
 
             return;
         }
         if ((int) $newGarment->current_branch_id !== $branch?->id) {
-            $this->flashError(__('Replacement garment is at another branch.'));
+            $this->scanError = __('Replacement garment is at another branch.');
 
             return;
         }
 
         $newPrice = $priceService->getCurrentPrice($newGarment->product, $newGarment->productSize);
         if (! $newPrice) {
-            $this->flashError(__('No active price for the replacement product.'));
+            $this->scanError = __('No active price for the replacement product.');
 
             return;
         }
@@ -295,12 +272,12 @@ class PointOfSale extends Component
         try {
             $cart->replace($oldGarmentId, $newGarment, $newPrice);
         } catch (\RuntimeException $e) {
-            $this->flashError($e->getMessage());
+            $this->scanError = $e->getMessage();
 
             return;
         }
         $this->syncCartState($cart);
-        $this->flashSuccess(__('Replaced with :barcode.', ['barcode' => $newGarment->barcode]));
+        $this->scanSuccess = __('Replaced with :barcode.', ['barcode' => $newGarment->barcode]);
     }
 
     /**
@@ -336,7 +313,7 @@ class PointOfSale extends Component
         $cart->clear();
         $this->syncCartState($cart);
         $this->discountInputs = [];
-        $this->flashSuccess(__('Cart cleared.'));
+        $this->scanSuccess = __('Cart cleared.');
     }
 
     /**
@@ -349,7 +326,7 @@ class PointOfSale extends Component
 
         $cart = $this->cartState();
         if ($cart->isEmpty()) {
-            $this->flashError(__('Cart is empty.'));
+            $this->scanError = __('Cart is empty.');
 
             return;
         }
@@ -412,7 +389,6 @@ class PointOfSale extends Component
             'totalAmount' => $cart->total(),
             'itemCount' => $cart->count(),
             'searchResults' => $this->searchResults,
-            'inCartIds' => $cart->items ? array_keys($cart->items) : [],
             'branchName' => $this->activeBranch()?->name,
         ])->layout('layouts.app');
     }
@@ -452,28 +428,6 @@ class PointOfSale extends Component
     protected function syncCartState(CartState $cart): void
     {
         $this->cartItems = $cart->toArray();
-    }
-
-    /**
-     * Set the error flash (and clear any success flash), bumping the toast
-     * sequence so the page's Alpine toast re-plays.
-     */
-    protected function flashError(string $message): void
-    {
-        $this->scanError = $message;
-        $this->scanSuccess = '';
-        $this->flashSeq++;
-    }
-
-    /**
-     * Set the success flash (and clear any error flash), bumping the toast
-     * sequence so the page's Alpine toast re-plays.
-     */
-    protected function flashSuccess(string $message): void
-    {
-        $this->scanSuccess = $message;
-        $this->scanError = '';
-        $this->flashSeq++;
     }
 
     /**
