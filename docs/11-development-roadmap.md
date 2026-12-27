@@ -554,6 +554,8 @@ Phase 1 (Foundation: Identity, Catalog, Inventory)
 - Idempotent push tested (same UUID pushed twice).
 - Cache clearing on logout tested.
 
+**PLANNING AUTHORED (27 December 2026):** `docs/27-phase-8-session-breakdown.md` — 8 sessions 8.0–8.7, the sixteen design decisions (with rejected alternatives), the 18-anchor inventory verified at HEAD `cc8ca1a`, the docs/03 §3.20 + docs/05 amendment plans. **The gate has NOT run:** the pre-implementation safety review (`docs/28`) and the baseline re-proof on the real environment are PENDING — this breakdown was authored in an environment that cannot execute the PHP suite (recorded honestly per the working rules), and implementation must not start until Session 8.0 passes. The breakdown surfaces ONE genuine design-doc gap for the gate to confirm: nothing in docs/02/docs/11 explains how the offline console PAGE itself loads while the server is unreachable — the proposed answer (a minimal service-worker app-shell precache) is decision 2 of docs/27 §3.7.
+
 ---
 
 ### Phase 9: Reporting & Notifications (2-3 weeks)
