@@ -30,6 +30,9 @@ use RuntimeException;
  *                              one count at a time per branch.
  *  - not_in_status           — the count document is not in the status the
  *                              action requires (the six-word state machine).
+ *  - garment_not_found       — a count scan matches no garment (7.3).
+ *  - ambiguous_lookup        — a serial-only scan matches garments in more
+ *                              than one fiscal year (7.3).
  *  - empty_scope             — the scope resolves to zero garments: a
  *                              `selective` count's filter is empty or
  *                              matches nothing, or a `full` count's branch
@@ -120,6 +123,36 @@ class StockCountException extends RuntimeException
             $countNumber,
             $current,
             implode('|', $required)
+        ));
+    }
+
+    /**
+     * Session 7.3: a scan (barcode / fiscal-year serial / garment id) that
+     * matches no garment — the counter typed or scanned something the
+     * registry never issued.
+     */
+    public static function garmentNotFound(string $input): self
+    {
+        return new self(sprintf(
+            'No garment matches ":input" — a count scan resolves a barcode, a fiscal-year serial or a garment id '
+            .'(docs/25 §Session 7.3).',
+            $input
+        ));
+    }
+
+    /**
+     * Session 7.3: a serial-only scan that matches garments in MORE THAN
+     * ONE fiscal year (the registry guarantees uniqueness per FY only —
+     * docs/03: "serial is unique within a fiscal year"). A scan must name
+     * exactly one garment; scan the barcode instead.
+     */
+    public static function ambiguousLookup(string $input, int $matches): self
+    {
+        return new self(sprintf(
+            'Garment serial ":input" is ambiguous — %d garments across fiscal years carry it; scan the barcode '
+            .'(unique since Phase 1) to count exactly one garment (docs/25 §Session 7.3).',
+            $input,
+            $matches
         ));
     }
 

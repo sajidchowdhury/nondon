@@ -1006,6 +1006,14 @@ Phase 7 makes branch stock countable: a supervisor freezes the sellable stock, s
 - Any future writer of `stock_counts` must respect the branch lock discipline (branch row first) or re-derive the one-open-count guarantee; the concurrency test pins it.
 - ADR-032 (7.4 — adjustments as the admin's explicit per-line decisions), ADR-033 (7.5/7.6 — history-preserving recovery and the misplaced-garment model) and ADR-034 (7.6 — documentation-first discrepancy resolution) remain the gate's planned records.
 
+### Addendum — Session 7.3: the count sheet's discrepancy semantics (WF-17 steps 3-4)
+
+Recorded with the implementation (docs/25 §Session 7.3 execution notes); it refines this ADR's garment model with the rules the count sheet applies — the two rule-2 corrections are named.
+
+8. **A scan writes the SHEET, never the garment.** `recordFinding` locks the COUNT row first, re-verifies `in_progress`, then the garment row (the physical side is read from a locked truth); an expected garment's line is updated in place (a re-scan is idempotent — `UNIQUE(stock_count_id, garment_id)` is the structural backstop), a garment without a line gets ONE `unexpected` line. A scan arriving after the completion is refused by status. The scan's `discrepancy_type` is a live PREVIEW; the completion re-derives every line ONCE from the final state and writes the counts — the preview is never the record.
+9. **The derivation and its precedence — two rule-2 corrections to the plan.** (a) STATUS BEFORE LOCATION: `unexpected → wrong_status → wrong_location → none`. The plan's literal rule compared the garment's branch pointer first; under it the plan's own `wrong_status` case (a reserved garment dispatched mid-count — the dispatch moves both the status and the branch pointer) would have derived `wrong_location`; the system-side status fact is the stronger one and names the admin's correction, while the stated physical location stays on the line. (b) THE COUNT'S OWN FREEZE IS NOT A STATUS DISCREPANCY: the snapshot records the pre-freeze status (the one the release restores) and the freeze then sets the garment `frozen` — a counter finding it frozen is the normal case, not a `wrong_status` for every frozen garment. `wrong_location` remains: the stated physical location ≠ the expected one, or the ledger branch pointer ≠ the expected branch.
+10. **Three lookup keys, two named refusals.** A scan resolves the barcode (the indexed unique path — the docs/06 budget, EXPLAIN-proven), a numeric garment id, or the fiscal-year serial — unique PER FISCAL YEAR, so a serial carried by more than one year is `ambiguous_lookup` and nothing matches is `garment_not_found`; both refuse before any lock or write.
+
 ---
 
 ## Summary of ADRs

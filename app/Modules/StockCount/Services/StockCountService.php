@@ -10,6 +10,7 @@ use App\Modules\Inventory\Services\InventoryMovementService;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\FiscalYear;
 use App\Modules\Organization\Services\FiscalYearService;
+use App\Modules\StockCount\Events\StockCountCompleted;
 use App\Modules\StockCount\Events\StockCountInitiated;
 use App\Modules\StockCount\Exceptions\StockCountException;
 use App\Modules\StockCount\Models\StockCount;
@@ -347,6 +348,376 @@ class StockCountService
         ));
 
         return $count->fresh();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | WF-17 steps 3-4 — the physical count + the completion (Session 7.3)
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * WF-17 step 3 — record one scan as a finding.
+     *
+     * Authority: `stock_count.count` + the own-branch/channel rule (ALL
+     * FIVE roles count — the policy). The count must be `in_progress`
+     * (the named state refusal). The lookup resolves a barcode (the indexed
+     * `garments_barcode_unique` path — the docs/06 budget), a garment id,
+     * or a fiscal-year serial (unique PER FISCAL YEAR — ambiguous across
+     * years is refused by name); no match is refused by name. Both
+     * refusals land BEFORE the transaction — zero side effects.
+     *
+     * THE TRANSACTION: the COUNT row locks first (a scan and the completion
+     * serialize — a scan that arrives after the completion is refused by
+     * status, never written under a `counted` document), then the GARMENT
+     * row (the physical side is read from a locked truth — a concurrent
+     * status change cannot interleave), then:
+     *   - the garment HAS a line (the snapshot expected it) → was_found =
+     *     true, physical_status = the garment's current status, the stated
+     *     physical location, and the LIVE discrepancy preview; a re-scan
+     *     UPDATES the same line (UNIQUE(stock_count_id, garment_id) is the
+     *     structural backstop);
+     *   - the garment has NO line → an `unexpected` line (expected_* NULL,
+     *     was_found = true, the physical side) — another branch's garment
+     *     (the WF-21 report hangs off the count sheet in 7.6) or a
+     *     non-present status; created exactly once, re-scans update it.
+     * Audit `stock_count.count` INSIDE (payload: the line + the live
+     * discrepancy type). NO domain event per scan — a count may carry
+     * thousands; the completion carries the summary.
+     *
+     * The count still changes NO balance: a scan writes the sheet only.
+     *
+     * @param  string  $barcodeOrId  barcode | garment id | fiscal-year serial
+     * @param  int|null  $physicalLocationId  where the counter found it; NULL = not stated (the wrong_location derivation then relies on the branch comparison only)
+     *
+     * @throws StockCountException unauthorized / not_your_branch / not_in_status / garment_not_found / ambiguous_lookup
+     */
+    public function recordFinding(StockCount $count, string $barcodeOrId, User $counter, ?int $physicalLocationId = null): StockCountLine
+    {
+        $this->authorizeCount($counter, $count, 'recording a count finding');
+
+        $resolved = $this->resolveGarment($barcodeOrId);
+
+        $line = DB::transaction(function () use ($count, $resolved, $counter, $physicalLocationId) {
+            $lockedCount = StockCount::whereKey($count->id)->lockForUpdate()->firstOrFail();
+            $this->assertInStatus($lockedCount, [StockCount::STATUS_IN_PROGRESS]);
+
+            $garment = Garment::whereKey($resolved->id)->lockForUpdate()->firstOrFail();
+
+            $line = StockCountLine::where('stock_count_id', $lockedCount->id)
+                ->where('garment_id', $garment->id)
+                ->first();
+
+            if ($line === null) {
+                $line = StockCountLine::create([
+                    'stock_count_id' => $lockedCount->id,
+                    'garment_id' => $garment->id,
+                    'expected_status' => null,
+                    'expected_branch_id' => null,
+                    'expected_location_id' => null,
+                    'physical_status' => $garment->current_status,
+                    'physical_location_id' => $physicalLocationId,
+                    'was_found' => true,
+                    'discrepancy_type' => StockCountLine::DISCREPANCY_UNEXPECTED,
+                    'created_at' => now(),
+                ]);
+            } else {
+                // The physical side is set on the model FIRST, then the live
+                // preview is derived from the NEW physical truth, then saved.
+                $line->was_found = true;
+                $line->physical_status = $garment->current_status;
+                $line->physical_location_id = $physicalLocationId;
+                $line->discrepancy_type = $this->deriveFoundDiscrepancy($line, $garment, $lockedCount->isFrozen());
+                $line->save();
+            }
+
+            // Audit INSIDE the transaction (category stock_count — the Phase
+            // 1 preset; reference stock_count + the id).
+            event(new AuditableEvent('stock_count.count', [
+                'category' => 'stock_count',
+                'reference_type' => StockCountNumberService::DOC_TYPE,
+                'reference_id' => $lockedCount->id,
+                'new_values' => [
+                    'stock_count_line_id' => $line->id,
+                    'garment_id' => $garment->id,
+                    'barcode' => $garment->barcode,
+                    'expected' => $line->expected_status !== null,
+                    'was_found' => true,
+                    'physical_status' => $garment->current_status,
+                    'physical_location_id' => $physicalLocationId,
+                    'discrepancy_type' => $line->fresh()->discrepancy_type,
+                ],
+                'user_id' => $counter->id,
+                'branch_id' => $lockedCount->branch_id,
+            ]));
+
+            return $line->fresh();
+        });
+
+        return $line;
+    }
+
+    /**
+     * WF-17 step 4 — complete the count: `in_progress` → `counted`.
+     *
+     * Authority: `stock_count.count` + the branch rule (counting STAFF mark
+     * the count complete — WF-17 step 4a "Staff marks count as complete";
+     * the supervisor's review gate is the SUBMISSION, 7.4). The count row
+     * locks (the status re-verified under it — a scan racing the completion
+     * serializes on the same row). Every line's FINAL discrepancy_type is
+     * derived ONCE here from the final state — the garment's CURRENT
+     * status/branch at completion against the line's expectation:
+     *   missing        — an expected line the counter did not find;
+     *   unexpected     — a line with no expectation (found, never expected);
+     *   wrong_location — found elsewhere (the stated physical location ≠ the
+     *                    expected one, or the garment's current branch ≠ its
+     *                    expected branch);
+     *   wrong_status   — found, right place, but the garment's current
+     *                    status ≠ its expected status (a reserved garment
+     *                    dispatched mid-count is the canonical case).
+     * Precedence: unexpected → wrong_location → wrong_status (WF-17 step
+     * 4's listing order) — a line carries ONE type. `physical_count` = the
+     * found lines (unexpected included — physical may exceed expected),
+     * `discrepancy_count` = the non-none lines; `completed_at`,
+     * `counted_by`. The derived facts are written ONCE, here — the scan's
+     * live preview is never the record. Audit `stock_count.complete` inside;
+     * `StockCountCompleted` after the commit. The count still changes NO
+     * balance (the projection untouched).
+     *
+     * @throws StockCountException unauthorized / not_your_branch / not_in_status
+     */
+    public function complete(StockCount $count, User $actor): StockCount
+    {
+        $this->authorizeCount($actor, $count, 'completing a stock count');
+
+        $count = DB::transaction(function () use ($count, $actor) {
+            $locked = StockCount::whereKey($count->id)->lockForUpdate()->firstOrFail();
+            $this->assertInStatus($locked, [StockCount::STATUS_IN_PROGRESS]);
+
+            $found = 0;
+            $byType = array_fill_keys(StockCountLine::DISCREPANCY_TYPES, 0);
+            $ownFreeze = $locked->isFrozen();
+
+            // Chunked, garments batch-loaded per chunk (one query per 500
+            // lines — no per-line re-read), only CHANGED rows written.
+            StockCountLine::where('stock_count_id', $locked->id)
+                ->chunkById(self::SNAPSHOT_CHUNK, function ($lines) use (&$found, &$byType, $ownFreeze) {
+                    $garments = Garment::query()
+                        ->whereIn('id', $lines->pluck('garment_id')->filter()->map(fn ($id) => (int) $id)->all())
+                        ->get()
+                        ->keyBy('id');
+
+                    $updates = [];
+
+                    foreach ($lines as $line) {
+                        $type = $this->deriveFinalDiscrepancy($line, $garments->get($line->garment_id), $ownFreeze);
+
+                        if ((bool) $line->was_found) {
+                            $found++;
+                        }
+                        $byType[$type] = ($byType[$type] ?? 0) + 1;
+
+                        if ($type !== $line->discrepancy_type) {
+                            $updates[$type][] = $line->id;
+                        }
+                    }
+
+                    foreach ($updates as $type => $ids) {
+                        StockCountLine::whereIn('id', $ids)->update(['discrepancy_type' => $type]);
+                    }
+                });
+
+            // Every type was seeded at zero — the non-none lines are the discrepancy count.
+            $discrepancyCount = array_sum($byType) - $byType[StockCountLine::DISCREPANCY_NONE];
+
+            $locked->update([
+                'status' => StockCount::STATUS_COUNTED,
+                'physical_count' => $found,
+                'discrepancy_count' => $discrepancyCount,
+                'completed_at' => now(),
+                'counted_by' => $actor->id,
+            ]);
+
+            event(new AuditableEvent('stock_count.complete', [
+                'category' => 'stock_count',
+                'reference_type' => StockCountNumberService::DOC_TYPE,
+                'reference_id' => $locked->id,
+                'new_values' => [
+                    'count_number' => $locked->count_number,
+                    'branch_id' => $locked->branch_id,
+                    'expected_count' => $locked->expected_count,
+                    'physical_count' => $found,
+                    'discrepancy_count' => $discrepancyCount,
+                    'missing' => $byType[StockCountLine::DISCREPANCY_MISSING],
+                    'unexpected' => $byType[StockCountLine::DISCREPANCY_UNEXPECTED],
+                    'wrong_location' => $byType[StockCountLine::DISCREPANCY_WRONG_LOCATION],
+                    'wrong_status' => $byType[StockCountLine::DISCREPANCY_WRONG_STATUS],
+                    'none' => $byType[StockCountLine::DISCREPANCY_NONE],
+                    'status' => StockCount::STATUS_COUNTED,
+                ],
+                'user_id' => $actor->id,
+                'branch_id' => $locked->branch_id,
+            ]));
+
+            return $locked;
+        });
+
+        // Domain event AFTER the commit only (ADR-021).
+        event(new StockCountCompleted(
+            countId: (int) $count->id,
+            branchId: (int) $count->branch_id,
+            expectedCount: (int) $count->expected_count,
+            physicalCount: (int) $count->physical_count,
+            discrepancyCount: (int) $count->discrepancy_count,
+        ));
+
+        return $count->fresh();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Scan helpers
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * `stock_count.count` + the own-branch/channel rule (the policy is the
+     * branch authority) for every scan-side action.
+     */
+    protected function authorizeCount(User $actor, StockCount $count, string $action): void
+    {
+        if (! $actor->can('stock_count.count')) {
+            throw StockCountException::unauthorized($actor, 'stock_count.count', $action);
+        }
+
+        if (! $actor->can('count', $count)) {
+            throw StockCountException::notYourBranch($actor, $count->branch);
+        }
+    }
+
+    protected function assertInStatus(StockCount $count, array $required): void
+    {
+        if (! in_array($count->status, $required, true)) {
+            throw StockCountException::notInStatus($count->count_number, $count->status, $required);
+        }
+    }
+
+    /**
+     * Resolve a scan to exactly one garment — the docs/06 barcode-lookup
+     * budget (< 200 ms) rides on `garments_barcode_unique`:
+     *   1. the BARCODE, exact (the indexed path — what a scanner emits);
+     *   2. a numeric garment id (the PK path — what the count sheet's
+     *      picker may pass);
+     *   3. the fiscal-year serial printed on the tag — unique PER FISCAL
+     *      YEAR only (docs/03), so a serial carried by garments in more
+     *      than one year is AMBIGUOUS and refused by name (the barcode is
+     *      the unambiguous key).
+     * No match is refused by name.
+     *
+     * @throws StockCountException garment_not_found / ambiguous_lookup
+     */
+    protected function resolveGarment(string $barcodeOrId): Garment
+    {
+        $input = trim($barcodeOrId);
+
+        if ($input === '') {
+            throw StockCountException::garmentNotFound($barcodeOrId);
+        }
+
+        $garment = Garment::query()->where('barcode', $input)->first();
+
+        if ($garment !== null) {
+            return $garment;
+        }
+
+        if (ctype_digit($input)) {
+            $byId = Garment::query()->find((int) $input);
+
+            if ($byId !== null) {
+                return $byId;
+            }
+        }
+
+        $bySerial = Garment::query()->where('fiscal_year_serial', $input)->orderBy('id')->get();
+
+        if ($bySerial->count() > 1) {
+            throw StockCountException::ambiguousLookup($input, $bySerial->count());
+        }
+
+        if ($bySerial->count() === 1) {
+            return $bySerial->first();
+        }
+
+        throw StockCountException::garmentNotFound($input);
+    }
+
+    /**
+     * The LIVE preview of a FOUND line during the count (re-derived ONCE
+     * for the record at completion — same rule, final garment state):
+     *
+     *   unexpected     — no expectation (expected_status NULL);
+     *   wrong_status   — the garment's current status ≠ its expected
+     *                    status (a reserved garment dispatched mid-count is
+     *                    the canonical case: the system believes it is on
+     *                    a truck, the counter found it on the shelf). A
+     *                    FROZEN garment under THIS count's own freeze is
+     *                    NOT a status discrepancy — the freeze is the
+     *                    count's own status block (WF-18) and finding it
+     *                    frozen is the normal case (the 7.4 release
+     *                    restores the pre-freeze status);
+     *   wrong_location — found elsewhere: the stated physical location ≠
+     *                    the expected one, or the garment's ledger branch
+     *                    pointer ≠ its expected branch (a garment received
+     *                    at ANOTHER branch mid-count);
+     *   none           — found where and as expected.
+     *
+     * Precedence: status BEFORE location. The plan's literal rule listed
+     * location first with the branch-pointer comparison — under it, the
+     * plan's own `wrong_status` case (a dispatched garment: the dispatch
+     * moves BOTH the status and the branch pointer) would derive
+     * `wrong_location`; the system-side status fact is the stronger one
+     * and names the admin's correction (7.4), while the stated physical
+     * location stays recorded on the line either way. Rule-2 correction
+     * recorded in docs/25's execution notes.
+     */
+    protected function deriveFoundDiscrepancy(StockCountLine $line, ?Garment $garment, bool $ownFreeze = false): string
+    {
+        if ($line->expected_status === null) {
+            return StockCountLine::DISCREPANCY_UNEXPECTED;
+        }
+
+        $currentStatus = $garment?->current_status ?? $line->physical_status;
+
+        $statusMatches = $currentStatus === $line->expected_status
+            || ($ownFreeze && $currentStatus === Garment::STATUS_FROZEN);
+
+        if (! $statusMatches) {
+            return StockCountLine::DISCREPANCY_WRONG_STATUS;
+        }
+
+        $wrongLocation = ($line->physical_location_id !== null
+            && (int) $line->physical_location_id !== (int) $line->expected_location_id)
+            || ($garment !== null && (int) $garment->current_branch_id !== (int) $line->expected_branch_id);
+
+        if ($wrongLocation) {
+            return StockCountLine::DISCREPANCY_WRONG_LOCATION;
+        }
+
+        return StockCountLine::DISCREPANCY_NONE;
+    }
+
+    /**
+     * The FINAL type of a line at completion: a not-found EXPECTED line is
+     * `missing`; everything else follows the found-line rule with the
+     * garment's final state (and the count's own freeze, when it holds one).
+     */
+    protected function deriveFinalDiscrepancy(StockCountLine $line, ?Garment $garment, bool $ownFreeze): string
+    {
+        if (! (bool) $line->was_found && $line->expected_status !== null) {
+            return StockCountLine::DISCREPANCY_MISSING;
+        }
+
+        return $this->deriveFoundDiscrepancy($line, $garment, $ownFreeze);
     }
 
     /*
