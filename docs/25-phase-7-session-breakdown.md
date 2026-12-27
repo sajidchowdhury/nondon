@@ -4,7 +4,7 @@
 **Project:** Nondon
 **Version:** 1.0
 **Date:** 27 December 2026
-**Status:** Implementation underway — 7.4 COMPLETE (commit `ba49a45`, suite 2,119/13,079). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
+**Status:** Implementation underway — 7.5 COMPLETE (commit `c5182dc`, suite 2,136/13,260). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
 **Phase:** 7 of 10 (Stock Control)
 **Estimated duration:** 2-3 weeks (10 sessions)
 **Depends on:** Phases 1–6 — COMPLETE (Phase 6 closed at `657eb25` with **1,923 tests / 10,919 assertions**; the money chain is closed end to end — stock control never touches money)
@@ -20,7 +20,7 @@
 | 7.2 Stock Count Initiate — Expected Snapshot + Freeze (WF-17 steps 1-2, WF-18) | COMPLETE | 24c5138 |
 | 7.3 Physical Count + Completion (WF-17 steps 3-4) | COMPLETE | 6eac340 |
 | 7.4 Submission, Adjustment Approval + Freeze Release (WF-17 steps 5-6, WF-19) | COMPLETE | ba49a45 |
-| 7.5 Missing Garment Report + Recovery (WF-20) | PENDING | — |
+| 7.5 Missing Garment Report + Recovery (WF-20) | COMPLETE | c5182dc |
 | 7.6 Misplaced/Unidentified Garment + the Transfer-Discrepancy Disposition (WF-21, the Phase 3 hand-off) | PENDING | — |
 | 7.7 Projection Migration + the `requested_at` Index Decision (docs/16 R3/R4) | PENDING | — |
 | 7.8 Stock Control UI — Counts, Approvals, Recovery, Freeze Refusals | PENDING | — |
@@ -397,9 +397,9 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **4. Tests:** the full loop (a transfer-shortage missing garment → reported → approved → available at the found branch; the ledger shows the `missing_report` AND the `recovery` rows referencing each other through the adjustment; the history preserved after `fresh()`); the rejected report (stays missing, the reason recorded); the double report refused (one pending report per missing garment — the backstop); the write-off; the admin-only matrix; the scan entry (a missing garment's barcode → the GarmentLookup path is 7.8's, the service entry tested here).
 
 ### Acceptance criteria — Session 7.5
-- [ ] Missing → report → approve → `recovery` movement exact (`missing → available` at the found branch) with the original missing report referenced on both rows; the append-only history intact.
-- [ ] Reject / double-report / write-off each named; the admin-only matrix.
-- [ ] Audit inside / events after. Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+- [x] Missing → report → approve → `recovery` movement exact (`missing → available` at the found branch) with the original missing report referenced on both rows; the append-only history intact.
+- [x] Reject / double-report / write-off each named; the admin-only matrix.
+- [x] Audit inside / events after. Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
 
 ### Execution notes — Session 7.5 (recorded with the implementation, 27 December 2026)
 
