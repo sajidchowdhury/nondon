@@ -4,7 +4,7 @@
 **Project:** Nondon
 **Version:** 1.0
 **Date:** 27 December 2026
-**Status:** Implementation underway — 7.7 COMPLETE (commit `5a9066c`, suite 2,171/13,843). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
+**Status:** Implementation underway — 7.8 COMPLETE (commit `c0b9d7c`, suite 2,206/14,344). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
 **Phase:** 7 of 10 (Stock Control)
 **Estimated duration:** 2-3 weeks (10 sessions)
 **Depends on:** Phases 1–6 — COMPLETE (Phase 6 closed at `657eb25` with **1,923 tests / 10,919 assertions**; the money chain is closed end to end — stock control never touches money)
@@ -23,7 +23,7 @@
 | 7.5 Missing Garment Report + Recovery (WF-20) | COMPLETE | c5182dc |
 | 7.6 Misplaced/Unidentified Garment + the Transfer-Discrepancy Disposition (WF-21, the Phase 3 hand-off) | COMPLETE | ec0362a |
 | 7.7 Projection Migration + the `requested_at` Index Decision (docs/16 R3/R4) | COMPLETE | 5a9066c |
-| 7.8 Stock Control UI — Counts, Approvals, Recovery, Freeze Refusals | PENDING | — |
+| 7.8 Stock Control UI — Counts, Approvals, Recovery, Freeze Refusals | COMPLETE | c0b9d7c |
 | 7.9 Phase 7 Integration & Hardening | PENDING | — |
 
 ---
@@ -511,10 +511,19 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **8. Kit + hygiene:** kit components, token classes, skeleton rows, responsive at the five widths (the 6.7 probe), dark-mode safe, `npm run build` green, the compile-and-lint structural guard over the stock-control views, the five-role route matrices for every new route, the sensitive-data sweep (purchase cost never on a count screen for non-admins), evidence in `storage/app/public/scope-stock1/`.
 
 ### Acceptance criteria — Session 7.8
-- [ ] Every surface live, routed, policy-gated (the five-role matrices per §3.5).
-- [ ] Every service rule surfaced honestly (the frozen copy, the mandatory reasons, the missing warning, the identity-not-authority copy, the release status).
-- [ ] Kit + responsive + dark evidence; structural checks; build green.
-- [ ] Full suite green on fresh PostgreSQL, Pint clean, `route:list` verified. Committed AND pushed.
+- [x] Every surface live, routed, policy-gated (the five-role matrices per §3.5).
+- [x] Every service rule surfaced honestly (the frozen copy, the mandatory reasons, the missing warning, the identity-not-authority copy, the release status).
+- [x] Kit + responsive + dark evidence; structural checks; build green.
+- [x] Full suite green on fresh PostgreSQL, Pint clean, `route:list` verified. Committed AND pushed.
+
+### Execution notes — Session 7.8 (what the implementation taught)
+
+- **The surfaces live as six full-page Livewire components + one embedded child, all zero-logic**: `stock-counts.index` (the list: ADR-018's today pin enforced SERVER-side for non-admins — crafted date ranges ignored, the disabled inputs are presentation only; the one-open-count banner links the standing sheet), `stock-counts.create` (full/selective with product/size/garment pickers, the freeze choice with its copy), `stock-counts.show` (the sheet: scan box → `recordFinding`, the lines with the live discrepancy badges, found/expected progress, complete, the initiator/admin cancel), `stock-counts.review` (the supervisor's mandatory-reason + evidence form and the missing-count warning; the ADMIN's per-line decision panels — the type picker constrained by `TYPES_FOR_DISCREPANCY`, restore's `to_branch`, location_change's `to_location` — and the finalize with the release status), `stock-counts.approvals` (the admin queue: submitted counts → the review, pending recovery/misplaced reports decided inline through the ONE `decidePending` path, the decided history), and `transfers/discrepancies.index` (the WF-21 queue with inline investigate/resolve + the garment links). The garment hooks are an EMBEDDED child (`stock-count.garment-stock-actions`) on the garment view + lookup — a `missing` garment offers the supervisor's recovery report, a sellable foreign-branch garment offers the misplaced report under the identity-not-authority copy, and the pending/rejected states render with the admin's queue pointer. Livewire aliases register in the module providers (the 7.1 docblock anticipated exactly this); routes 128 → 134, with `transfers/discrepancies` INSIDE the transfers group BEFORE the parameterized `{transfer}` (the cash discrepancies rule — registered after, it bound "discrepancies" as a bigint and 500'd every role).
+- **The frozen refusal's last display gap was the transfer-CREATE form** (deliverable 7): the service throws the named copy under the `garments` key since 7.2, but the form rendered no error bag — a garment frozen between the picker and the submit vanished silently. The fix is the bag rendered verbatim (no component-code change — zero test weakening); the POS/online surfaces already carried the mapping.
+- **`StockAdjustment`'s app-side stamps now cast to datetime** — the 7.1 model had no casts and the UI formats the stamps (the queue's filed-at/decided-at, the garment page's pending/rejected states); the 7.4–7.6 tests' null-checks are unaffected, verified by their still-green suites.
+- **`assertSee(..., escape=false)` cannot match copy containing an apostrophe** — Blade escapes it (`&#039;`); needles are apostrophe-free substrings (found while writing the initiate test; the two-day hour went to an apparent test-order pollution that was really this). `assertSet` reads the component's SNAPSHOT — the queue's per-row error bag is asserted with it, not `assertViewHas` (view data does not carry public-property state).
+- **The evidence probe found ONE real responsive defect, fixed in-session**: the approval queue's tables rode bare `x-ui.card` frames and overflowed the document at 390–1280 (743 px at 390); they now ride `x-ui.table.wrapper` (the kit's card + horizontal scroll) and the probe is clean at all five widths. The wrapper's `title` attr double-escapes `&` (card unescapes, wrapper does not) — the copy says "and". Evidence: 20 shots in `storage/app/public/scope-stock1/` (admin list/queue/review/discrepancies + supervisor initiate/sheet/review + the garment hooks, light+dark at 1280, 390/1920 on the operational surfaces), seeded by `scripts/seed_stock_ui_evidence.php` (the REAL services: four counts at four branches — the one-open-count guard forbids four open states at one branch — the WF-7 shortage, the pending recovery + misplaced reports) + `scripts/stock_ui_evidence.sh`.
+- **Numbers:** suite **2,171/13,843 → 2,206/14,344** on fresh PostgreSQL (ONE uninterrupted run, 509.06s; the pre-session baseline re-proven green on the restored runtime first — 2,171/13,843, 475.46s); Pint 531 files clean; `route:list` 134 (+6); `npm run build` green. New suite: StockCountUiTest 35 (487 assertions in file).
 
 ---
 
