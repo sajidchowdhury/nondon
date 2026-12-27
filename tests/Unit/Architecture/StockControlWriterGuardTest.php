@@ -53,6 +53,14 @@ function stockControlWriterAllowList(): array
         // through the shared decidePending() in StockAdjustmentService.
         'app/Modules/StockCount/Services/GarmentRecoveryService.php',
 
+        // The misplaced flow (7.6): WRITES the missing_report movement
+        // (WF-21 step 3b — the garment is missing from its recorded branch
+        // the moment the report lands) and links the pending
+        // location_change adjustment to it (missing_movement_id); the
+        // approval's stock_adjustment movement rides the shared
+        // decidePending() like every other decision.
+        'app/Modules/StockCount/Services/MisplacedGarmentService.php',
+
         // The Phase 3 history screen's display-LABEL map — a read-only
         // translation of every movement type to prose (zero writes: pinned
         // by the third test's no-raw-insert sweep on the real writers).

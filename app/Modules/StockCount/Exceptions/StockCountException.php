@@ -3,6 +3,7 @@
 namespace App\Modules\StockCount\Exceptions;
 
 use App\Modules\Identity\Models\User;
+use App\Modules\Inventory\Models\Garment;
 use App\Modules\Organization\Models\Branch;
 use RuntimeException;
 
@@ -54,6 +55,16 @@ use RuntimeException;
  *  - pending_report_exists   — the garment already carries a pending
  *                              out-of-count report (the one-pending
  *                              backstop's app-side mirror).
+ *  - garment_not_misplaced   — (7.6) a misplaced report on a garment
+ *                              recorded at the reporter's own branch — a
+ *                              garment at its home branch is not
+ *                              misplaced.
+ *  - garment_not_misplaceable — (7.6) a misplaced report on a garment in
+ *                              a status the flow does not own (reserved
+ *                              belongs to a transfer, damaged to the
+ *                              damage flow, in_transit to WF-7, frozen to
+ *                              the count) — refused with the pointer to
+ *                              the owning flow.
  *  - release_target_invalid  — the release context names a to_status that
  *                              is not a SELLABLE status — a release may
  *                              not smuggle a garment into any other
@@ -294,6 +305,49 @@ class StockCountException extends RuntimeException
             .'recovery/misplaced report per garment (uq_stock_adjustments_one_pending_report, '
             .'docs/26 §5.1).',
             $garmentId
+        ));
+    }
+
+    /**
+     * Session 7.6: a misplaced report on a garment recorded at the
+     * reporter's OWN branch — the garment is where the ledger says it is;
+     * WF-21 step 3 fires only when the recorded branch differs from the
+     * branch where the reporter stands.
+     */
+    public static function garmentNotMisplaced(int $garmentId, int $branchId): self
+    {
+        return new self(sprintf(
+            'Garment #%d is recorded at branch #%d — the reporter\'s own branch. A garment at its home '
+            .'branch is not misplaced; WF-21\'s report fires only when the recorded branch differs from the '
+            .'branch where the reporter stands (docs/25 §Session 7.6).',
+            $garmentId,
+            $branchId
+        ));
+    }
+
+    /**
+     * Session 7.6: a misplaced report on a garment the misplaced flow does
+     * NOT own — a reserved garment belongs to a transfer, a damaged one to
+     * the damage flow, an in-transit one to WF-7's shortage path, a frozen
+     * one to the count that froze it. The refusal names the owning flow
+     * (the named-refusal convention — 7.8 renders from the shape).
+     */
+    public static function garmentNotMisplaceable(int $garmentId, string $barcode, string $status): self
+    {
+        $owner = match ($status) {
+            Garment::STATUS_RESERVED, Garment::STATUS_IN_TRANSIT => 'a transfer (WF-7 — its shortage path records the missing report)',
+            Garment::STATUS_DAMAGED, Garment::STATUS_UNDER_INSPECTION => 'the damage flow (WF-12)',
+            Garment::STATUS_FROZEN => 'the stock count that froze it (WF-18)',
+            Garment::STATUS_MISSING => 'the recovery flow (WF-20)',
+            default => 'the flow that owns its status',
+        };
+
+        return new self(sprintf(
+            'Garment %s is "%s" — a misplaced report applies to a sellable garment (available|clearance) found at '
+            .'a branch other than its recorded one. This garment belongs to %s; report it there (docs/25 §Session 7.6).',
+            $barcode,
+            $status,
+            $owner
         ));
     }
 
