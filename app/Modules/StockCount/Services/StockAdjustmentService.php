@@ -9,6 +9,7 @@ use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Inventory\Services\InventoryMovementService;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\StockLocation;
+use App\Modules\StockCount\Events\GarmentRecovered;
 use App\Modules\StockCount\Events\StockAdjustmentDecided;
 use App\Modules\StockCount\Exceptions\StockCountException;
 use App\Modules\StockCount\Models\StockAdjustment;
@@ -456,5 +457,279 @@ class StockAdjustmentService
             'user_id' => $admin->id,
             'branch_id' => $row->stockCount?->branch_id,
         ]));
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | The out-of-count PENDING reports (Sessions 7.5 recovery / 7.6 misplaced)
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * WF-20 step 3e-f / WF-21 — the admin's decision on a PROPOSED
+     * out-of-count report (a PENDING `restore` adjustment from the
+     * recovery flow, or a pending `location_change` from the misplaced
+     * flow): ONE decision code path for every adjustment, the movement
+     * mapping driven by the row's own type.
+     *
+     * approve → the governed movement under the garment lock:
+     *   restore        → `recovery` (missing → available, to_branch = where
+     *                    the garment was found — the row's own to_* fields,
+     *                    recorded when the supervisor stood there) — the
+     *                    original missing report stays on the ledger forever
+     *                    (decision 6, the row's missing_movement_id);
+     *   location_change→ `stock_adjustment` (status unchanged, to_branch from
+     *                    the row).
+     * reject → the row `rejected` with the mandatory reason; the garment
+     *          stays missing (a recovery) / at its recorded branch (a
+     *          misplaced report) — nothing applied.
+     *
+     * The registry is the authority under the lock: a garment that left the
+     * type's from-set between the report and the decision is refused by
+     * name. Audit: a recovery decision is `garment.recover` (WF-20 3f —
+     * decision approved|rejected in the payload, category `inventory`); a
+     * location correction keeps the WF-19 verbs (`stock.adjustment.approve`
+     * / `.reject`, category `stock_count`). `GarmentRecovered` additionally
+     * fires after an approved recovery; `StockAdjustmentDecided` always.
+     *
+     * @throws StockCountException unauthorized / already_decided / invalid_adjustment / reason_required
+     */
+    public function decidePending(StockAdjustment $report, User $admin, string $decision, ?string $note = null): StockAdjustment
+    {
+        if (! $admin->can('approve', StockAdjustment::class)) {
+            throw StockCountException::unauthorized($admin, 'inventory.adjust.approve', 'deciding an out-of-count report');
+        }
+
+        $decision = strtolower(trim($decision));
+
+        if (! in_array($decision, self::DECISIONS, true)) {
+            throw StockCountException::invalidAdjustment('the decision is "approve" or "reject"');
+        }
+
+        if (! $report->isPending()) {
+            throw StockCountException::alreadyDecided($report->id, $report->status);
+        }
+
+        if (! $report->isOutCountReport()) {
+            throw StockCountException::invalidAdjustment('this row belongs to a count — its line is decided through decide()');
+        }
+
+        $note = trim((string) $note);
+        $note = $note === '' ? null : $note;
+
+        if ($decision === self::DECISION_REJECT && $note === null) {
+            throw StockCountException::reasonRequired(sprintf(
+                'the rejection of the %s report on garment %s — WF-20/WF-21 record every rejection WITH its reason',
+                $report->adjustment_type,
+                $report->garment?->barcode ?? ('#'.$report->garment_id)
+            ));
+        }
+
+        $isRecovery = $report->adjustment_type === StockAdjustment::TYPE_RESTORE;
+
+        $row = DB::transaction(function () use ($report, $admin, $decision, $note, $isRecovery) {
+            $locked = StockAdjustment::whereKey($report->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->isPending()) {
+                throw StockCountException::alreadyDecided($locked->id, $locked->status);
+            }
+
+            $garment = Garment::whereKey($locked->garment_id)->lockForUpdate()->firstOrFail();
+            $movementType = $locked->adjustment_type === StockAdjustment::TYPE_RESTORE
+                ? InventoryMovement::TYPE_RECOVERY
+                : InventoryMovement::TYPE_STOCK_ADJUSTMENT;
+
+            if ($decision === self::DECISION_APPROVE
+                && ! $this->movements->allowsFrom($movementType, $garment->current_status)) {
+                throw StockCountException::invalidAdjustment(sprintf(
+                    'a %s on garment %s in status "%s" — the registry allows the correction from %s only; the owning flow must settle first (docs/25 §3.7 decision 4)',
+                    $locked->adjustment_type,
+                    $garment->barcode,
+                    $garment->current_status,
+                    implode(', ', $movementType === InventoryMovement::TYPE_RECOVERY ? [Garment::STATUS_MISSING] : [Garment::STATUS_AVAILABLE, Garment::STATUS_CLEARANCE, Garment::STATUS_MISSING, Garment::STATUS_DAMAGED])
+                ));
+            }
+
+            $now = now();
+
+            if ($decision === self::DECISION_APPROVE) {
+                $locked->update(['status' => StockAdjustment::STATUS_APPROVED, 'approved_by' => $admin->id, 'approved_at' => $now]);
+
+                $this->movements->record(
+                    $garment,
+                    $movementType,
+                    [
+                        'to_status' => $locked->to_status,
+                        'to_branch_id' => $locked->to_branch_id,
+                        'to_location_id' => $locked->to_location_id,
+                        'reference_type' => 'stock_adjustment',
+                        'reference_id' => $locked->id,
+                        'performed_by' => $admin->id,
+                        'notes' => $note ?? $locked->reason,
+                    ],
+                );
+            } else {
+                $locked->update([
+                    'status' => StockAdjustment::STATUS_REJECTED,
+                    'rejected_by' => $admin->id,
+                    'rejected_at' => $now,
+                    'rejection_reason' => $note,
+                ]);
+            }
+
+            // A recovery decision is the WF-20 verb on the inventory
+            // category; a location correction keeps the WF-19 verbs.
+            $action = $isRecovery
+                ? 'garment.recover'
+                : ($decision === self::DECISION_APPROVE ? 'stock.adjustment.approve' : 'stock.adjustment.reject');
+
+            event(new AuditableEvent($action, [
+                'category' => $isRecovery ? 'inventory' : 'stock_count',
+                'reference_type' => 'stock_adjustment',
+                'reference_id' => $locked->id,
+                'new_values' => [
+                    'adjustment_id' => $locked->id,
+                    'garment_id' => $garment->id,
+                    'barcode' => $garment->barcode,
+                    'adjustment_type' => $locked->adjustment_type,
+                    'from_status' => $locked->from_status,
+                    'to_status' => $locked->to_status,
+                    'to_branch_id' => $locked->to_branch_id,
+                    'to_location_id' => $locked->to_location_id,
+                    'missing_movement_id' => $locked->missing_movement_id,
+                    'reason' => $locked->reason,
+                    'decision' => $decision === self::DECISION_APPROVE ? 'approved' : 'rejected',
+                    'status' => $locked->status,
+                ],
+                'reason' => $note ?? $locked->reason,
+                'user_id' => $admin->id,
+                'branch_id' => $garment->current_branch_id,
+            ]));
+
+            return $locked;
+        });
+
+        if ($isRecovery && $decision === self::DECISION_APPROVE) {
+            event(new GarmentRecovered(
+                garmentId: (int) $row->garment_id,
+                adjustmentId: (int) $row->id,
+                recoveredToBranchId: (int) $row->to_branch_id,
+                recoveredBy: (int) $admin->id,
+            ));
+        }
+
+        event(new StockAdjustmentDecided(
+            adjustmentId: (int) $row->id,
+            garmentId: (int) $row->garment_id,
+            adjustmentType: $row->adjustment_type,
+            approved: $decision === self::DECISION_APPROVE,
+            decidedBy: (int) $admin->id,
+        ));
+
+        return $row->fresh();
+    }
+
+    /**
+     * The WRITE-OFF of a missing garment (docs/25 §Session 7.5 deliverable
+     * 3): the admin declares it gone for good — ONE `stock_adjustment`
+     * movement `missing → disposed`, the row `approved` in the same
+     * transaction, the history complete (the missing report, the
+     * adjustment, the disposal). Works from a count line (decide() on the
+     * line), a transfer shortage or a rejected recovery report — an
+     * out-of-count garment has no line, so this is the direct entry. A
+     * PENDING recovery report on the garment is decided FIRST (decided rows
+     * are immutable; the write-off is its own decision).
+     *
+     * @throws StockCountException unauthorized / reason_required / invalid_adjustment
+     */
+    public function writeOffMissing(Garment $garment, User $admin, string $reason): StockAdjustment
+    {
+        if (! $admin->can('approve', StockAdjustment::class)) {
+            throw StockCountException::unauthorized($admin, 'inventory.adjust.approve', 'writing off a missing garment');
+        }
+
+        $reason = trim($reason);
+
+        if ($reason === '') {
+            throw StockCountException::reasonRequired(sprintf(
+                'the write-off of garment %s — a garment is gone for good only with the admin\'s reason (docs/25 §Session 7.5)',
+                $garment->barcode ?? ('#'.$garment->id)
+            ));
+        }
+
+        $row = DB::transaction(function () use ($garment, $admin, $reason) {
+            $locked = Garment::whereKey($garment->id)->lockForUpdate()->firstOrFail();
+
+            if (! $this->movements->allowsFrom(InventoryMovement::TYPE_STOCK_ADJUSTMENT, $locked->current_status)) {
+                throw StockCountException::invalidAdjustment(sprintf(
+                    'a write_off on garment %s in status "%s" — the registry allows the correction from available, clearance, missing, damaged only (docs/25 §3.7 decision 4)',
+                    $locked->barcode,
+                    $locked->current_status
+                ));
+            }
+
+            $now = now();
+
+            $row = StockAdjustment::create([
+                'stock_count_id' => null,
+                'garment_id' => $locked->id,
+                'adjustment_type' => StockAdjustment::TYPE_WRITE_OFF,
+                'from_status' => $locked->current_status,
+                'to_status' => Garment::STATUS_DISPOSED,
+                'from_branch_id' => $locked->current_branch_id,
+                'to_branch_id' => $locked->current_branch_id,
+                'from_location_id' => $locked->current_location_id,
+                'to_location_id' => $locked->current_location_id,
+                'reason' => mb_substr($reason, 0, 250),
+                'approved_by' => $admin->id,
+                'approved_at' => $now,
+                'status' => StockAdjustment::STATUS_APPROVED,
+                'created_at' => $now,
+            ]);
+
+            $this->movements->record(
+                $locked,
+                InventoryMovement::TYPE_STOCK_ADJUSTMENT,
+                [
+                    'to_status' => Garment::STATUS_DISPOSED,
+                    'reference_type' => 'stock_adjustment',
+                    'reference_id' => $row->id,
+                    'performed_by' => $admin->id,
+                    'notes' => $reason,
+                ],
+            );
+
+            event(new AuditableEvent('stock.adjustment.approve', [
+                'category' => 'stock_count',
+                'reference_type' => 'stock_adjustment',
+                'reference_id' => $row->id,
+                'new_values' => [
+                    'adjustment_id' => $row->id,
+                    'garment_id' => $locked->id,
+                    'barcode' => $locked->barcode,
+                    'adjustment_type' => StockAdjustment::TYPE_WRITE_OFF,
+                    'from_status' => $locked->current_status,
+                    'to_status' => Garment::STATUS_DISPOSED,
+                    'reason' => $reason,
+                    'decision' => 'approved',
+                    'status' => StockAdjustment::STATUS_APPROVED,
+                ],
+                'reason' => $reason,
+                'user_id' => $admin->id,
+                'branch_id' => $locked->current_branch_id,
+            ]));
+
+            return $row;
+        });
+
+        event(new StockAdjustmentDecided(
+            adjustmentId: (int) $row->id,
+            garmentId: (int) $row->garment_id,
+            adjustmentType: StockAdjustment::TYPE_WRITE_OFF,
+            approved: true,
+            decidedBy: (int) $admin->id,
+        ));
+
+        return $row->fresh();
     }
 }

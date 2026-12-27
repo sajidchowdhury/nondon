@@ -19,6 +19,7 @@ use App\Modules\StockCount\Exceptions\StockCountException;
 use App\Modules\StockCount\Models\StockAdjustment;
 use App\Modules\StockCount\Models\StockCount;
 use App\Modules\StockCount\Models\StockCountLine;
+use App\Modules\StockCount\Support\EvidenceStore;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -749,7 +750,7 @@ class StockCountService
             });
         } catch (Throwable $e) {
             foreach ($stored as $path) {
-                Storage::disk(self::EVIDENCE_DISK)->delete($path);
+                EvidenceStore::delete($path);
             }
 
             throw $e;
@@ -1073,7 +1074,7 @@ class StockCountService
             }
         } catch (Throwable $e) {
             foreach ($stored as $path) {
-                Storage::disk(self::EVIDENCE_DISK)->delete($path);
+                EvidenceStore::delete($path);
             }
 
             throw $e;
@@ -1083,48 +1084,18 @@ class StockCountService
     }
 
     /**
-     * The 6.5 expense-evidence rules applied to a count line's file: valid
-     * upload, within the config ceiling, content-guessed type among the
-     * allowed kinds, stored under stock-counts/{count_number}/ on the
-     * PRIVATE disk with a line-addressable name.
+     * The 6.5 expense-evidence rules applied to a count line's file —
+     * delegated to the shared EvidenceStore (Session 7.5's recovery reports
+     * use the same private-disk rules): valid upload, within the config
+     * ceiling, content-guessed type among the allowed kinds, stored under
+     * stock-counts/{count_number}/ on the PRIVATE disk with a
+     * line-addressable name.
      *
      * @throws StockCountException evidence_rejected
      */
     protected function storeEvidence(UploadedFile $file, StockCount $count, int $lineId): string
     {
-        if (! $file->isValid()) {
-            throw StockCountException::evidenceRejected(sprintf('the upload did not complete (error code %d)', $file->getError()));
-        }
-
-        $maxKb = (int) config('nondon.stock_counts.evidence_max_kb');
-        $sizeKb = (int) ceil($file->getSize() / 1024);
-
-        if ($sizeKb > $maxKb) {
-            throw StockCountException::evidenceRejected(sprintf('%d KB exceeds the %d KB ceiling', $sizeKb, $maxKb));
-        }
-
-        $allowed = (array) config('nondon.stock_counts.evidence_allowed_extensions', []);
-        $extension = strtolower((string) ($file->guessExtension() ?? $file->getClientOriginalExtension()));
-
-        if (! in_array($extension, $allowed, true)) {
-            throw StockCountException::evidenceRejected(sprintf('type "%s" is not among %s', $extension, implode(', ', $allowed)));
-        }
-
-        try {
-            $path = $file->storeAs(
-                'stock-counts/'.$count->count_number,
-                'line-'.$lineId.'-'.now()->format('His').'.'.$extension,
-                self::EVIDENCE_DISK,
-            );
-        } catch (Throwable $e) {
-            throw StockCountException::evidenceRejected($e->getMessage());
-        }
-
-        if (! is_string($path) || $path === '') {
-            throw StockCountException::evidenceRejected('the disk returned no path');
-        }
-
-        return $path;
+        return EvidenceStore::store($file, 'stock-counts/'.$count->count_number, 'line-'.$lineId.'-'.now()->format('His'));
     }
 
     /**

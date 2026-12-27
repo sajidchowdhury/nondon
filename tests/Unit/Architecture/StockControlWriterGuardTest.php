@@ -47,6 +47,12 @@ function stockControlWriterAllowList(): array
         // transfer path — kept intact, pinned since Phase 3).
         'app/Modules/Transfers/Services/TransferService.php',
 
+        // The recovery flow (7.5): READS the garment's missing_report
+        // movement to link the pending restore adjustment to it
+        // (missing_movement_id — decision 6); every garment WRITE goes
+        // through the shared decidePending() in StockAdjustmentService.
+        'app/Modules/StockCount/Services/GarmentRecoveryService.php',
+
         // The Phase 3 history screen's display-LABEL map — a read-only
         // translation of every movement type to prose (zero writes: pinned
         // by the third test's no-raw-insert sweep on the real writers).

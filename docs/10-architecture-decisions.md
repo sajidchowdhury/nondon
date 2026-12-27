@@ -1060,6 +1060,48 @@ A count proves what is on the shelf; what the ledger says may differ. Phase 7's 
 
 ---
 
+## ADR-033: The Recovery Model — the Supervisor's Verified Report as a PENDING Restore Adjustment, the Missing Report Linked Forever, and the Write-Off as the Missing Garment's Other Exit (WF-20)
+
+**Status:** Accepted
+**Date:** December 2026
+**Session:** Phase 7.5 (docs/25 §Session 7.5; the Phase 7 gate's planned record — docs/26 §6 "ADR-033 in 7.5/7.6"; the misplaced-garment half of the pair lands with Session 7.6's addendum). Decided at the gate (docs/25 §3.7 decisions 5/6) and landed here with the implementation refinements. Extends ADR-032's decision machinery and ADR-004's append-only ledger.
+
+### Context
+
+A `missing` garment (a count's submission, or a WF-7 transfer shortage — both wrote a `missing_report` movement) is physically found: a staff member scans the barcode, a supervisor verifies identity and condition, and the ledger must be told — without ever erasing the fact that the garment was once missing. docs/03's `stock_adjustments` could not express a report that exists before the admin decides it (7.1 amended `approved_by` to nullable and added the `status`/`missing_movement_id` columns, decision 5); the recovery's movement type (`recovery`, from-set `[missing]`) has existed since Phase 1. The questions: what shape the report takes, who may file it, what links it to the original missing report, and what the missing garment's other exit is.
+
+### Decision
+
+1. **The report IS a PENDING `restore` adjustment — the proposed-then-decided model (decision 5).** `GarmentRecoveryService::report()` creates ONE out-of-count `stock_adjustments` row: `adjustment_type = restore`, `from_status = missing`, `to_status = available`, `status = pending`, `submitted_by/at` = the verifying supervisor, `missing_movement_id` = the garment's LATEST `missing_report` movement — looked up ONCE under the garment lock and stored on the row (decision 6: the ledger shows both rows forever; nothing deleted or overwritten). The garment must be `missing` (the named refusal — a recovery starts from a ledger missing report); a report on a garment without a missing_report movement is refused.
+2. **The verifier stands where the garment was found.** Authority: `garment.recovery.submit` (supervisor+ own branch, the online supervisor the channel, the admin anywhere) AND the found branch is where the reporter stands — `foundAtBranchId` defaults to the reporter's own branch; a foreign branch is refused by name. The recorded branch (where the garment went missing) may be anywhere — it is `from_branch_id` on the row.
+3. **One pending report per garment** — `uq_stock_adjustments_one_pending_report` is the structural backstop; `report()` locks the garment row first (two concurrent reports serialize; the loser finds the committed pending row and is refused by name — the two-connection test). The explanation is mandatory (WF-20 step 3d — the verification IS the report); evidence is optional on the private disk (the shared `EvidenceStore`, deleted on failure).
+4. **The decision is the shared decidePending path (ADR-032's machinery).** approve → the `recovery` movement (`missing → available`, to_branch = where it was found) under the garment lock, the row `approved`, `GarmentRecovered` after; reject → the mandatory reason, the row `rejected`, the garment STAYS missing, nothing applied. The registry is the authority under the lock — a garment that left `missing` between the report and the decision (written off, for instance) refuses the recovery by name. The audit verb is the WF-20 one (`garment.recover`, category `inventory`): `decision = reported` on the report half, `approved | rejected` on the decision half; `GarmentRecoveryReported` (Session 7.5's tenth event — the plan named it; 7.1 declared nine) and `StockAdjustmentDecided` fire after the commit.
+5. **The missing garment's OTHER exit is the write-off.** `StockAdjustmentService::writeOffMissing()` — the admin declares an out-of-count missing garment gone for good: ONE `stock_adjustment` movement `missing → disposed`, the row `approved` with the mandatory reason, in one transaction under the garment lock. The history is complete (the missing report, the adjustment, the disposal — nothing erased). From a count line the write_off rides `decide()` (7.4); a PENDING recovery report is decided first (decided rows are immutable; the write-off is its own decision). The registry remains the authority: a sold garment is not the admin's to dispose.
+6. **`decide()` delegates — one decision code path for every adjustment.** `GarmentRecoveryService::decide()` calls `StockAdjustmentService::decidePending()` (ADR-032's refinement: the line path and the pending path are separate methods with their own state guards, sharing the movement mapping, the registry check and the audit/event discipline). The misplaced-garment flow (WF-21, Session 7.6) reuses the same pending path for its `location_change` reports — its addendum completes this ADR.
+
+### Implementation refinements (recorded in docs/25's execution notes)
+
+- **`GarmentRecoveryReported` is the tenth domain event.** 7.1 declared nine; the recovery's report half needed its own post-commit event (the plan named it) — mirroring GarmentReportedMissing/GarmentRecovered.
+- **`EvidenceStore`** — the private-disk uploader extracted from StockCountService (7.4) into a shared support class so the recovery reports (7.5) and the later flows use ONE set of bounds and refusals; a random suffix prevents same-second overwrites (a refused duplicate's evidence must not clobber the winner's file).
+- **The guard allow-list grew by one READER**: `GarmentRecoveryService` reads the garment's missing_report movement to link it; every garment write still goes through the shared decidePending (StockControlWriterGuardTest pins it).
+
+### Rejected alternatives
+
+- **A `recovery_reports` table**: speculative schema — the recovery IS an approved restore adjustment (decision 5).
+- **A `found` status**: the garment is `available` where it is — the recovery movement says so.
+- **Flipping or deleting the original missing report**: the append-only violation; both rows stay forever.
+- **Staff-level recovery (a scan restores)**: "restored only after admin approval" is WF-20's post-condition — a scan merely finds; the supervisor verifies; the admin decides.
+- **Auto-rejecting a pending recovery when the admin writes the garment off**: two honest rows — the rejected report (with its reason) and the write-off (with its own) — beat one silent overwrite.
+- **Re-deriving the missing report at decision time**: the link is stored on the row at report time; a later missing report (another loss) must not hijack the recovery's history.
+
+### Consequences
+
+- The garment lifecycle's last open loop is closed end to end and proven: shortage → missing → verified report → admin approval → available at the found branch, with both ledger rows and the linking adjustment retained.
+- Session 7.6's misplaced flow lands on the same pending path (`location_change`), completing this ADR; the `uq_stock_adjustments_one_pending_report` backstop covers both report kinds.
+- The 7.8 UI renders the supervisor's recovery report and the admin's pending-report queue from these services; the scan entry (a missing garment's barcode) is the GarmentLookup path.
+
+---
+
 ## Summary of ADRs
 
 
@@ -1097,6 +1139,7 @@ A count proves what is on the shelf; what the ledger says may differ. Phase 7's 
 | ADR-030 | The Supplier-Money Model — Accrual at Receiving, Settlement at Payment Confirm, Append-Only Reversal, Credit Notes as Negative Payments (WF-23) | Accepted |
 | ADR-031 | The Stock-Control Garment Model — Status-Based Freeze, Context-Driven Release, the Governed Registry From-Sets, and the One-Open-Count Branch Lock (WF-17/WF-18) | Accepted |
 | ADR-032 | Stock Adjustments — the Admin's Explicit Per-Line Decisions, the Missing Flag at Submission, and the Movement-Driven Release (WF-17 steps 5-6, WF-18 step 5, WF-19) | Accepted |
+| ADR-033 | The Recovery Model — the Supervisor's Verified Report as a PENDING Restore Adjustment, the Missing Report Linked Forever, and the Write-Off as the Missing Garment's Other Exit (WF-20) | Accepted |
 
 ---
 
