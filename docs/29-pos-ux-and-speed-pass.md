@@ -1,6 +1,19 @@
 # docs/29 — POS UX & Speed Pass (2026-12-28)
 
-> Status: **AUTHORED in the sandbox (no PHP runtime here) — tests written, NOT run.** The owner's
+> **REVERTED 2026-12-28 at the owner's request ("the sales page is completely broken — go back to
+> the previous stage").** The two POS components, their two views, the two service additions and
+> the 13 tests of commit `8a983e5` are restored to their pre-pass state (`75ea0ea`) by the revert
+> commit that follows this note; `resources/css/app.css` is restored too. What deliberately STAYS
+> because it cannot affect any screen: the `docker/php/php.ini` opcache/realpath settings (invisible
+> infrastructure, the only speed change that survived), the `currency_symbol` config entry, and the
+> extra Lucide icons in `x-ui.icon` (unused until a view asks for them). The pass had been authored
+> without a PHP runtime or a browser in the sandbox — exactly the risk §6 warned about. Any future
+> attempt must be made in SMALL steps, each one verified in the owner's browser and suite before the
+> next: (1) the opcache ini alone, (2) the SQL-scoped search + batched prices behind the EXISTING
+> markup, (3) only then any markup change. The text below is kept as the record of what was tried
+> and why; it is NOT the current state of the POS.
+
+> Status (at authoring time): **AUTHORED in the sandbox (no PHP runtime here) — tests written, NOT run.** The owner's
 > Docker run + a browser check are the evidence (see §6). Nothing in this document claims a
 > suite result. Numbering note: docs/28 stays reserved for the Phase 8 pre-implementation safety
 > review (docs/27's gate); this pass is an out-of-phase owner request on the most-used page.

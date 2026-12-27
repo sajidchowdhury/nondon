@@ -21,7 +21,7 @@ The project is built in stages, and every stage is proven with automated checks 
 |---|---|---|
 | Products, sizes, prices (standard and minimum) | Ready | You set prices and the lowest acceptable price per product or size. |
 | Purchasing, suppliers, goods receiving, barcode labels | Ready | Every piece receives its identity when it arrives; labels print in 58 mm, 80 mm and A4 formats. |
-| Point of Sale (shop counter) | Ready — refreshed in December 2026 | Scan or search, discounts with a floor, split payments, change calculation, receipts. |
+| Point of Sale (shop counter) | Ready | Scan or search, discounts with a floor, split payments, the change due is shown, receipts. |
 | Branch transfers (request, approve, dispatch, receive) | Ready | Pieces move between branches with a full paper trail. |
 | Online orders, courier dispatch, courier settlement | Ready | Orders are sourced from the branches that hold the pieces; COD money is reconciled against the courier. |
 | Returns (in shop and online) | Ready | Returns follow an approval limit; online refunds are released when the parcel is back. |
