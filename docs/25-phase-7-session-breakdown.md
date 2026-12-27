@@ -4,7 +4,7 @@
 **Project:** Nondon
 **Version:** 1.0
 **Date:** 27 December 2026
-**Status:** Implementation underway — 7.2 COMPLETE (commit `24c5138`, suite 2,049/12,472). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
+**Status:** Implementation underway — 7.3 COMPLETE (commit `6eac340`, suite 2,074/12,611). Implementation starts ONLY after Session 7.0 passes the gate in `docs/26-phase-7-pre-implementation-safety-review.md` (PASSED — `d441e85`)
 **Phase:** 7 of 10 (Stock Control)
 **Estimated duration:** 2-3 weeks (10 sessions)
 **Depends on:** Phases 1–6 — COMPLETE (Phase 6 closed at `657eb25` with **1,923 tests / 10,919 assertions**; the money chain is closed end to end — stock control never touches money)
@@ -18,7 +18,7 @@
 | 7.0 Phase 7 Pre-Implementation Safety Review (GATE) | COMPLETE | d441e85 |
 | 7.1 Stock-Control Data Model, Numbering, Policies + the Movement Registry | COMPLETE | 65b47be |
 | 7.2 Stock Count Initiate — Expected Snapshot + Freeze (WF-17 steps 1-2, WF-18) | COMPLETE | 24c5138 |
-| 7.3 Physical Count + Completion (WF-17 steps 3-4) | PENDING | — |
+| 7.3 Physical Count + Completion (WF-17 steps 3-4) | COMPLETE | 6eac340 |
 | 7.4 Submission, Adjustment Approval + Freeze Release (WF-17 steps 5-6, WF-19) | PENDING | — |
 | 7.5 Missing Garment Report + Recovery (WF-20) | PENDING | — |
 | 7.6 Misplaced/Unidentified Garment + the Transfer-Discrepancy Disposition (WF-21, the Phase 3 hand-off) | PENDING | — |
@@ -313,10 +313,10 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 **3. Tests:** the four discrepancy types each (a present garment scanned → none; a present garment not scanned → missing; a garment of another branch scanned → unexpected; a present garment scanned at another location → wrong_location; a garment whose status changed during the count (a reserved one dispatched) → wrong_status); the idempotent re-scan; the counter's authority (a salesperson counts at their own branch only; another branch's counter refused); the lookup budget; the line-count exactness.
 
 ### Acceptance criteria — Session 7.3
-- [ ] Every finding shape a named test; the re-scan idempotent; the unexpected line created exactly once.
-- [ ] The completion derives the four discrepancy types exactly, writes the counts, changes no balance (the projection's sellable buckets identical before/after).
-- [ ] The barcode lookup < 200 ms on seeded volume.
-- [ ] Audit inside / event after. Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
+- [x] Every finding shape a named test; the re-scan idempotent; the unexpected line created exactly once.
+- [x] The completion derives the four discrepancy types exactly, writes the counts, changes no balance (the projection's sellable buckets identical before/after).
+- [x] The barcode lookup < 200 ms on seeded volume.
+- [x] Audit inside / event after. Full suite green on fresh PostgreSQL, Pint clean. Committed AND pushed.
 
 ### Execution notes — Session 7.3 (recorded with the implementation, 27 December 2026)
 
@@ -325,7 +325,8 @@ Every boundary earlier phases parked for this phase, with its code location. Ses
 - **The scan and the completion serialize on the COUNT row, taken FIRST.** `recordFinding` locks the count row, re-verifies `in_progress`, then the garment row (the physical side is read from a locked truth); `complete` locks the count row, re-verifies, then chunk-reads the lines with the garments batch-loaded per 500 (no per-line re-read). A scan that arrives after the completion is refused by status — never written under a `counted` document; two counters scanning the same unexpected garment serialize on the count row and the retry UPDATES the one line (`tests/Concurrency/StockCountScanConcurrencyTest.php`, 2 tests — the UNIQUE backstop never violated).
 - **The completion's authority is `stock_count.count` + the branch rule** (counting STAFF mark the count complete — WF-17 step 4a "Staff marks count as complete"); the supervisor's gate is the SUBMISSION (7.4). The derived facts are written ONCE, from the FINAL state: a reserved garment scanned clean and dispatched afterwards derives `wrong_status` at completion (tested) — the scan's live preview is never the record.
 - **The lookup resolves three keys, all named on refusal:** the barcode (the indexed `garments_barcode_unique` path — EXPLAIN proven), a numeric garment id (the PK), and the fiscal-year serial (unique PER FISCAL YEAR — the same serial in two years is `ambiguous_lookup`, refused by name; no match is `garment_not_found`). Two new `StockCountException` shapes (16 and 17).
-- **The lookup budget:** one scan (lookup + both locks + the line + the audit) among **5,000 seeded garments: 3.94 ms** — the whole call, against the 200 ms budget that was set for the lookup alone; EXPLAIN shows `Index Scan` on `garments_barcode_unique`.
+- **The lookup budget:** one scan (lookup + both locks + the line + the audit) among **5,000 seeded garments: 3.94 ms standalone (4.17 ms inside the full-suite run)** — the whole call, against the 200 ms budget that was set for the lookup alone; EXPLAIN shows `Index Scan` on `garments_barcode_unique`.
+- **Numbers:** suite **2,049/12,472 → 2,074/12,611** on fresh PostgreSQL (ONE uninterrupted run, 444.57s); Pint 505 files clean; route:list 128 unchanged (service-only — the 7.8 UI builds on it). The pre-session baseline was re-proven green on a freshly initialized database after a sandbox recycle (2,049/12,472, 437.50s).
 - **A `$physicalLocationId` of NULL is a legitimate scan** ("the counter did not state a shelf"): the location half of the rule then rests on the ledger branch pointer alone — documented on the method.
 
 ---
