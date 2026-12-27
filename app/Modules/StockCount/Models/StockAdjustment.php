@@ -90,6 +90,22 @@ class StockAdjustment extends Model
      */
     public $timestamps = false;
 
+    /**
+     * Session 7.8: the document's app-side stamps read back as Carbon — the
+     * UI surfaces format them (the approval queue's filed-at / decided-at
+     * columns, the garment page's pending/rejected states). Null stays null;
+     * the 7.4-7.6 null-checks are unaffected.
+     */
+    protected function casts(): array
+    {
+        return [
+            'submitted_at' => 'datetime',
+            'approved_at' => 'datetime',
+            'rejected_at' => 'datetime',
+            'created_at' => 'datetime',
+        ];
+    }
+
     public function stockCount(): BelongsTo
     {
         return $this->belongsTo(StockCount::class, 'stock_count_id');

@@ -57,4 +57,12 @@
         </div>
         @endif
     </x-ui.card>
+
+    {{-- Session 7.8: the lookup hooks (deliverable 5) — the same child the
+         garment page carries: a missing garment offers the supervisor's
+         recovery report, a garment of another branch the misplaced report
+         (a valid barcode proves identity, not authority). --}}
+    @if($garment)
+    <livewire:stock-count.garment-stock-actions :garment="$garment" :key="'lookup-actions-'.$garment->id" />
+    @endif
 </div>

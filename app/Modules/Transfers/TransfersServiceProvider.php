@@ -3,6 +3,7 @@
 namespace App\Modules\Transfers;
 
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferCreate;
+use App\Modules\Transfers\Http\Livewire\Transfers\TransferDiscrepancyQueue;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferList;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferReceive;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferView;
@@ -30,5 +31,6 @@ class TransfersServiceProvider extends ServiceProvider
         Livewire::component('transfers.transfer-create', TransferCreate::class);
         Livewire::component('transfers.transfer-view', TransferView::class);
         Livewire::component('transfers.transfer-receive', TransferReceive::class);
+        Livewire::component('transfers.transfer-discrepancy-queue', TransferDiscrepancyQueue::class);
     }
 }

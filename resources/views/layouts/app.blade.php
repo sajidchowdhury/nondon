@@ -129,6 +129,26 @@
                     @endcan
                 </x-ui.sidebar-group>
 
+                {{-- Stock Control (Session 7.8): the WF-17/18/19/20/21 surfaces.
+                     Each item is gated by the policy surface it serves — a
+                     salesperson sees the Counts list only (their counting
+                     sheets), a supervisor adds the Transfer Discrepancies
+                     queue (the receiving branch's investigate surface), the
+                     admin adds the Approvals console (inventory.adjust.approve).
+                     The garment lookup's recovery/misplaced hooks live ON the
+                     garment pages, not here. --}}
+                <x-ui.sidebar-group title="{{ __('Stock Control') }}">
+                    @can('viewAny', \App\Modules\StockCount\Models\StockCount::class)
+                    <x-ui.sidebar-item href="{{ route('stock-counts.index') }}" icon="clipboard-list" label="{{ __('Stock Counts') }}" :active="request()->routeIs('stock-counts.*') && ! request()->routeIs('stock-counts.approvals')" />
+                    @endcan
+                    @can('approve', \App\Modules\StockCount\Models\StockCount::class)
+                    <x-ui.sidebar-item href="{{ route('stock-counts.approvals') }}" icon="shield-check" label="{{ __('Stock Approvals') }}" :active="request()->routeIs('stock-counts.approvals')" />
+                    @endcan
+                    @can('viewAny', \App\Modules\Transfers\Models\TransferDiscrepancy::class)
+                    <x-ui.sidebar-item href="{{ route('transfers.discrepancies.index') }}" icon="triangle-alert" label="{{ __('Transfer Discrepancies') }}" :active="request()->routeIs('transfers.discrepancies.*')" />
+                    @endcan
+                </x-ui.sidebar-group>
+
                 <x-ui.sidebar-group title="{{ __('Purchasing') }}">
                     @can('viewAny', \App\Modules\Purchasing\Models\Supplier::class)
                     <x-ui.sidebar-item href="{{ route('suppliers.index') }}" icon="factory" label="{{ __('Suppliers') }}" :active="request()->routeIs('suppliers.*')" />

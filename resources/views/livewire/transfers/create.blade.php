@@ -16,6 +16,21 @@
     </div>
     @endif
 
+    {{-- Session 7.8 (deliverable 7): the service's refusal bag renders on
+         the form — the WF-18 frozen refusal above all. A garment that went
+         frozen between the picker and the submit (a count froze it) carries
+         the named copy under the `garments` key; it renders VERBATIM here
+         instead of vanishing. --}}
+    @if($errors->has('garments') || $errors->has('branches') || $errors->has('request'))
+    <div class="mb-4 rounded-md bg-red-50 dark:bg-red-950/50 p-4">
+        <ul class="list-disc list-inside text-sm text-red-800 dark:text-red-300">
+            @foreach($errors->all() as $message)
+            <li>{{ $message }}</li>
+            @endforeach
+        </ul>
+    </div>
+    @endif
+
     <form wire:submit="submit" class="space-y-6">
         {{-- Branches --}}
         <x-ui.card>

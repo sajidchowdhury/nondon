@@ -94,7 +94,13 @@ use App\Modules\Sales\Http\Controllers\ReceiptPrintController;
 use App\Modules\Sales\Http\Livewire\POS\PointOfSale;
 use App\Modules\Sales\Http\Livewire\POS\PrintReceipt;
 use App\Modules\Sales\Http\Livewire\Settings\PaymentMethodManager;
+use App\Modules\StockCount\Http\Livewire\StockApprovalQueue;
+use App\Modules\StockCount\Http\Livewire\StockCountInitiate;
+use App\Modules\StockCount\Http\Livewire\StockCountList;
+use App\Modules\StockCount\Http\Livewire\StockCountReview;
+use App\Modules\StockCount\Http\Livewire\StockCountSheet;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferCreate;
+use App\Modules\Transfers\Http\Livewire\Transfers\TransferDiscrepancyQueue;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferList;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferReceive;
 use App\Modules\Transfers\Http\Livewire\Transfers\TransferView;
@@ -377,6 +383,14 @@ Route::middleware('auth')->group(function () {
 
     // Transfer Management routes (Session 3.7)
     Route::prefix('transfers')->name('transfers.')->group(function () {
+        // The WF-21 discrepancy queue (Session 7.8 deliverable 6 — the
+        // disposition surface, decision 8): investigated by the receiving
+        // branch's supervisor+, resolved by the admin, documentation-first.
+        // TransferDiscrepancyPolicy gates inside the component. The STATIC
+        // segment precedes the parameterized {transfer} sibling — the cash
+        // discrepancies rule (no binding ambiguity).
+        Route::get('/discrepancies', TransferDiscrepancyQueue::class)->name('discrepancies.index');
+
         Route::get('/', TransferList::class)->name('index');
         Route::get('/create', TransferCreate::class)->name('create');
         Route::get('/{transfer}', TransferView::class)->name('show');
@@ -409,6 +423,24 @@ Route::middleware('auth')->group(function () {
     // SupplierPaymentPolicy (supplier.payment.record) + SupplierPolicy::view.
     Route::get('/suppliers/{supplier}/payments/new', SupplierPaymentCreate::class)->name('supplier-payments.create');
     Route::get('/supplier-payments/{payment}', SupplierPaymentView::class)->name('supplier-payments.show');
+
+    // Stock control (Session 7.8 — the WF-17/18/19/20/21 UI on the
+    // component kit). Policy-gated inside every component's render()/mount()
+    // (StockCountPolicy / StockAdjustmentPolicy — the docs/25 §3.5 matrix:
+    // the admin everything, the supervisor their branch, the online
+    // supervisor the channel, the salesperson their counting sheets).
+    // ZERO business logic in the components — every write goes through the
+    // 7.2-7.6 services; typed refusals render verbatim (the one-open-count
+    // refusal, the mandatory reasons, the missing warning). The static
+    // segments (`new`, `approvals`) precede the parameterized `{count}` —
+    // no binding ambiguity (the cash discrepancies note's rule).
+    Route::prefix('stock-counts')->name('stock-counts.')->group(function () {
+        Route::get('/', StockCountList::class)->name('index');
+        Route::get('/new', StockCountInitiate::class)->name('create');
+        Route::get('/approvals', StockApprovalQueue::class)->name('approvals');
+        Route::get('/{count}', StockCountSheet::class)->name('show');
+        Route::get('/{count}/review', StockCountReview::class)->name('review');
+    });
 
     Route::get('/expenses/{expense}/evidence', ExpenseEvidenceController::class)->name('expenses.evidence');
     // Cash routes (Session 6.7 — the WF-13/WF-14/WF-15 surfaces on the

@@ -45,4 +45,10 @@
             </dl>
         </div>
     </div>
+
+    {{-- Session 7.8: the garment lookup hooks (deliverable 5) — the
+         missing/misplaced/recovery actions + the pending/rejected report
+         states, as the StockCount child component (zero business logic
+         here; the services re-validate everything). --}}
+    <livewire:stock-count.garment-stock-actions :garment="$garment" :key="'stock-actions-'.$garment->id" />
 </div>
