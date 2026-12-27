@@ -58,6 +58,8 @@
                     <x-ui.table.th label="{{ __('Available') }}" numeric />
                     <x-ui.table.th label="{{ __('Reserved') }}" numeric />
                     <x-ui.table.th label="{{ __('In Transit') }}" numeric />
+                    <x-ui.table.th label="{{ __('Frozen') }}" numeric />
+                    <x-ui.table.th label="{{ __('Missing') }}" numeric />
                 </tr>
             </thead>
             <tbody class="divide-y divide-border" wire:loading.remove.delay>
@@ -81,10 +83,16 @@
                     <x-ui.table.td numeric>
                         <span class="{{ $row->in_transit_count > 0 ? 'text-gray-700 dark:text-gray-300 font-semibold' : 'text-gray-300 dark:text-gray-600' }}">{{ $row->in_transit_count }}</span>
                     </x-ui.table.td>
+                    <x-ui.table.td numeric>
+                        <span class="{{ $row->frozen_count > 0 ? 'text-sky-600 dark:text-sky-400 font-semibold' : 'text-gray-300 dark:text-gray-600' }}">{{ $row->frozen_count }}</span>
+                    </x-ui.table.td>
+                    <x-ui.table.td numeric>
+                        <span class="{{ $row->missing_count > 0 ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-gray-300 dark:text-gray-600' }}">{{ $row->missing_count }}</span>
+                    </x-ui.table.td>
                 </tr>
                 @endforeach
             </tbody>
-            <x-ui.skeleton-rows :rows="5" :cols="6" />
+            <x-ui.skeleton-rows :rows="5" :cols="8" />
         </x-ui.table.table>
         @if($rows->hasPages())
         <div class="border-t border-border px-5 py-3">{{ $rows->links() }}</div>

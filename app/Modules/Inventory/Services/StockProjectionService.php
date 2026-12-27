@@ -115,25 +115,30 @@ class StockProjectionService
     /**
      * Get available stock at a specific branch.
      *
-     * Reads the `garments` base table (NOT the garment_current_stock
-     * projection — the docblock previously claimed otherwise, which was
-     * wrong; corrected in Session R3, docs/16).
-     *
-     * The projection exists as the fast-read mirror for aggregate/count
-     * queries; per-garment list reads resolve relations (product, size,
-     * fiscal year) from the base tables. Migrating read paths onto the
-     * projection is a deliberate Phase 7 decision (docs/11 Phase 7), gated
-     * by the three-way consistency test
-     * (tests/Feature/Inventory/ProjectionConsistencyTest.php).
+     * Session 7.7 (docs/16 R3): the state filter reads the
+     * `garment_current_stock` PROJECTION — the WHERE decisions (available,
+     * at this branch) are made against `idx_gcs_status_branch`
+     * (current_status, current_branch_id), the fast-read mirror the ledger
+     * maintains transactionally (docs/11 Phase 7 migration, gated by the
+     * extended three-way consistency test
+     * tests/Feature/Inventory/ProjectionConsistencyTest.php). The returned
+     * models are still `Garment`s: `garments` is joined by primary key for
+     * the per-garment attributes, and the relations (product, size, fiscal
+     * year) resolve from the base tables — the projection carries no
+     * product/size/fiscal data, and per-garment list reads keep their
+     * base-table relations by design (docs/25 §Session 7.7).
      *
      * Does NOT scan the movement ledger.
      */
     public function getAvailableStockForBranch(Branch $branch): Collection
     {
-        return Garment::with(['product', 'productSize', 'fiscalYear'])
-            ->available()
-            ->forBranch($branch->id)
-            ->orderBy('fiscal_year_serial')
+        return Garment::query()
+            ->join('garment_current_stock as gcs', 'gcs.garment_id', '=', 'garments.id')
+            ->where('gcs.current_status', Garment::STATUS_AVAILABLE)
+            ->where('gcs.current_branch_id', $branch->id)
+            ->with(['product', 'productSize', 'fiscalYear'])
+            ->orderBy('garments.fiscal_year_serial')
+            ->select('garments.*')
             ->get();
     }
 

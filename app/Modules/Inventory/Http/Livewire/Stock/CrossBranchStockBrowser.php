@@ -16,10 +16,11 @@ use Livewire\WithPagination;
 /**
  * CrossBranchStockBrowser — read-only all-branches stock visibility (Session 3.9).
  *
- * Shows per branch per product/size counts of available, reserved and
- * in_transit garments. All roles can view it (inventory.view.all_branches
- * is held by every role per doc 05 §4.1); NO role can mutate stock from
- * this view and purchase_cost / supplier info are never displayed.
+ * Shows per branch per product/size counts of available, reserved,
+ * in_transit, frozen and missing garments. All roles can view it
+ * (inventory.view.all_branches is held by every role per doc 05 §4.1); NO
+ * role can mutate stock from this view and purchase_cost / supplier info
+ * are never displayed.
  *
  * Performance targets (doc 06 §1.1): single aggregation query, no N+1,
  * all-branches query < 500ms.
@@ -32,6 +33,16 @@ use Livewire\WithPagination;
  * call it directly); the rendered view uses paginateRows(), which narrows
  * the displayed rows via SQL HAVING clauses (equivalent to the old
  * filterRowsForDisplay) and applies LIMIT/OFFSET in PostgreSQL.
+ *
+ * Session 7.7 (docs/16 R3): the aggregate reads the `garment_current_stock`
+ * PROJECTION — the fast-read mirror the movement ledger maintains
+ * transactionally (InventoryMovementService::record()) — joined to garments
+ * only for the product/size grouping keys and the display names. The state
+ * columns (status, branch) come from the projection; the three-way
+ * consistency battery (tests/Feature/Inventory/ProjectionConsistencyTest.php)
+ * is the safety net that makes this read path verifiable, and it now tracks
+ * frozen and missing beside the operational trio — the stock-control states
+ * Phase 7 introduced.
  */
 #[Title('All-Branch Stock')]
 class CrossBranchStockBrowser extends Component
@@ -44,7 +55,7 @@ class CrossBranchStockBrowser extends Component
 
     public ?int $branchFilter = null;
 
-    /** Default view: available rows. Options: available|reserved|in_transit|all. */
+    /** Default view: available rows. Options: available|reserved|in_transit|frozen|missing|all. */
     public string $statusFilter = 'available';
 
     public function updatingSearch(): void
@@ -93,6 +104,8 @@ class CrossBranchStockBrowser extends Component
                 'available' => __('Available'),
                 'reserved' => __('Reserved'),
                 'in_transit' => __('In Transit'),
+                'frozen' => __('Frozen'),
+                'missing' => __('Missing'),
                 'all' => __('All statuses'),
             ],
         ])->layout('layouts.app');
@@ -100,9 +113,19 @@ class CrossBranchStockBrowser extends Component
 
     /**
      * Build the single-aggregation query (PostgreSQL FILTER clauses — one
-     * grouped query returns all three status counts, no N+1) with the
-     * current filters applied. Callers execute it with get(), paginate()
+     * grouped query returns all five tracked status counts, no N+1) with
+     * the current filters applied. Callers execute it with get(), paginate()
      * or count().
+     *
+     * Session 7.7 (docs/16 R3): the DRIVING table is the
+     * `garment_current_stock` projection (status + branch come from it —
+     * `idx_gcs_status_branch` (current_status, current_branch_id) serves the
+     * status/branch narrowing); `garments` is joined only for the
+     * product/size grouping keys, products/sizes/branches for the display
+     * names. The projection is updated transactionally by
+     * InventoryMovementService::record() on every sanctioned movement
+     * (ADR-020), so it cannot say anything the ledger does not — the
+     * extended consistency battery proves the agreement.
      */
     protected function aggregateQueryBuilder(): QueryBuilder
     {
@@ -110,28 +133,33 @@ class CrossBranchStockBrowser extends Component
             Garment::STATUS_AVAILABLE,
             Garment::STATUS_RESERVED,
             Garment::STATUS_IN_TRANSIT,
+            Garment::STATUS_FROZEN,
+            Garment::STATUS_MISSING,
         ];
 
-        $query = DB::table('garments as g')
+        $query = DB::table('garment_current_stock as gcs')
+            ->join('garments as g', 'g.id', '=', 'gcs.garment_id')
             ->join('products as p', 'p.id', '=', 'g.product_id')
             ->leftJoin('product_sizes as ps', 'ps.id', '=', 'g.product_size_id')
-            ->join('branches as b', 'b.id', '=', 'g.current_branch_id')
+            ->join('branches as b', 'b.id', '=', 'gcs.current_branch_id')
             ->select(
                 'g.product_id',
                 'g.product_size_id',
-                'g.current_branch_id',
+                'gcs.current_branch_id',
                 'p.name as product_name',
                 'p.code as product_code',
                 'ps.size_label',
                 'b.code as branch_code',
                 'b.name as branch_name',
-                DB::raw("COUNT(*) FILTER (WHERE g.current_status = 'available') as available_count"),
-                DB::raw("COUNT(*) FILTER (WHERE g.current_status = 'reserved') as reserved_count"),
-                DB::raw("COUNT(*) FILTER (WHERE g.current_status = 'in_transit') as in_transit_count"),
+                DB::raw("COUNT(*) FILTER (WHERE gcs.current_status = 'available') as available_count"),
+                DB::raw("COUNT(*) FILTER (WHERE gcs.current_status = 'reserved') as reserved_count"),
+                DB::raw("COUNT(*) FILTER (WHERE gcs.current_status = 'in_transit') as in_transit_count"),
+                DB::raw("COUNT(*) FILTER (WHERE gcs.current_status = 'frozen') as frozen_count"),
+                DB::raw("COUNT(*) FILTER (WHERE gcs.current_status = 'missing') as missing_count"),
             )
-            ->whereIn('g.current_status', $statuses)
+            ->whereIn('gcs.current_status', $statuses)
             ->groupBy(
-                'g.product_id', 'g.product_size_id', 'g.current_branch_id',
+                'g.product_id', 'g.product_size_id', 'gcs.current_branch_id',
                 'p.name', 'p.code', 'ps.size_label', 'b.code', 'b.name',
             );
 
@@ -147,7 +175,7 @@ class CrossBranchStockBrowser extends Component
         }
 
         if ($this->branchFilter) {
-            $query->where('g.current_branch_id', $this->branchFilter);
+            $query->where('gcs.current_branch_id', $this->branchFilter);
         }
 
         if ($this->sizeFilter) {
@@ -160,8 +188,8 @@ class CrossBranchStockBrowser extends Component
     /**
      * Single aggregation query, executed in full. Programmatic consumers
      * (Session 3.9 lifecycle/performance tests) use this unbounded view of
-     * EVERY product/size/branch row with all three counts — the current
-     * statusFilter is NOT applied here.
+     * EVERY product/size/branch row with all five tracked counts — the
+     * current statusFilter is NOT applied here.
      *
      * @return Collection<int, object>
      */
@@ -179,15 +207,19 @@ class CrossBranchStockBrowser extends Component
     {
         $query = $this->aggregateQueryBuilder();
 
-        // Every grouped row has at least one garment of the three tracked
+        // Every grouped row has at least one garment of the five tracked
         // statuses (the WHERE restricts them), so 'all' needs no HAVING.
         match ($this->statusFilter) {
             Garment::STATUS_AVAILABLE => $query->havingRaw(
-                "COUNT(*) FILTER (WHERE g.current_status = 'available') > 0"),
+                "COUNT(*) FILTER (WHERE gcs.current_status = 'available') > 0"),
             Garment::STATUS_RESERVED => $query->havingRaw(
-                "COUNT(*) FILTER (WHERE g.current_status = 'reserved') > 0"),
+                "COUNT(*) FILTER (WHERE gcs.current_status = 'reserved') > 0"),
             Garment::STATUS_IN_TRANSIT => $query->havingRaw(
-                "COUNT(*) FILTER (WHERE g.current_status = 'in_transit') > 0"),
+                "COUNT(*) FILTER (WHERE gcs.current_status = 'in_transit') > 0"),
+            Garment::STATUS_FROZEN => $query->havingRaw(
+                "COUNT(*) FILTER (WHERE gcs.current_status = 'frozen') > 0"),
+            Garment::STATUS_MISSING => $query->havingRaw(
+                "COUNT(*) FILTER (WHERE gcs.current_status = 'missing') > 0"),
             default => null,
         };
 
