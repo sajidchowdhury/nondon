@@ -818,7 +818,10 @@ class PointOfSale extends Component
         }
 
         $tiles = [];
-        $palettes = ['from-brand-50 to-brand-100', 'from-rose-50 to-rose-100', 'from-amber-50 to-amber-100', 'from-violet-50 to-violet-100', 'from-teal-50 to-teal-100', 'from-orange-50 to-orange-100'];
+        // docs/30 §7: pastel identity gradients come from the scoped POS skin
+        // (resources/css/pos.css, .npos-grad-*), NOT from Tailwind utilities —
+        // the skin is namespaced under .npos and loads on this page only.
+        $palettes = ['npos-grad-0', 'npos-grad-1', 'npos-grad-2', 'npos-grad-3', 'npos-grad-4', 'npos-grad-5'];
         foreach ($products as $i => $product) {
             $productId = (int) $product->id;
             $productPrice = $prices[$productId.'|0'] ?? null;
