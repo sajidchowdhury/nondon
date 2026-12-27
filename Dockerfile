@@ -8,6 +8,8 @@ RUN apt-get update && apt-get install -y \
     git \
     curl \
     libpng-dev \
+    libjpeg62-turbo-dev \
+    libfreetype6-dev \
     libonig-dev \
     libxml2-dev \
     libzip-dev \
@@ -21,7 +23,12 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Install PHP extensions
-RUN docker-php-ext-install \
+# gd MUST be configured with --with-jpeg BEFORE it is installed: on the
+# Debian php:8.3 base the default gd build has NO JPEG support, which
+# leaves imagejpeg() undefined and every evidence-upload test fails with
+# "imagejpeg function is not defined" (UploadedFile::fake()->image()).
+RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install \
     pdo_pgsql \
     pgsql \
     mbstring \
