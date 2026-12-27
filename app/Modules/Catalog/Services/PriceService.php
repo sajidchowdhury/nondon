@@ -96,6 +96,59 @@ class PriceService
     }
 
     /**
+     * Batch form of getCurrentPrice(): resolve the current price for many
+     * product/size pairs in ONE query instead of two per pair.
+     *
+     * Same resolution rule as the single version — the size-specific active
+     * price wins, otherwise the product-level active price — with "latest
+     * effective_from" implemented by walking the rows oldest-first and letting
+     * the last row per (product, size) key overwrite the earlier ones.
+     *
+     * @param  iterable<array{0:int,1:int|null}>  $pairs  [product_id, product_size_id] pairs
+     * @return array<string, ProductPrice|null> keyed "productId|sizeId" (sizeId 0 = none)
+     */
+    public function currentPriceMap(iterable $pairs): array
+    {
+        $keys = [];
+        $productIds = [];
+        foreach ($pairs as [$productId, $sizeId]) {
+            $productId = (int) $productId;
+            $sizeId = $sizeId === null ? 0 : (int) $sizeId;
+            $keys[$productId.'|'.$sizeId] = [$productId, $sizeId];
+            $productIds[] = $productId;
+        }
+        if ($keys === []) {
+            return [];
+        }
+
+        $prices = ProductPrice::query()
+            ->whereIn('product_id', array_values(array_unique($productIds)))
+            ->active()
+            ->orderBy('effective_from')
+            ->orderBy('id')
+            ->get(['id', 'product_id', 'product_size_id', 'standard_price', 'minimum_price', 'effective_from', 'effective_to']);
+
+        $bySize = [];
+        $byProduct = [];
+        foreach ($prices as $price) {
+            if ($price->product_size_id !== null) {
+                $bySize[$price->product_id][$price->product_size_id] = $price;
+            } else {
+                $byProduct[$price->product_id] = $price;
+            }
+        }
+
+        $resolved = [];
+        foreach ($keys as $key => [$productId, $sizeId]) {
+            $resolved[$key] = $bySize[$productId][$sizeId]
+                ?? $byProduct[$productId]
+                ?? null;
+        }
+
+        return $resolved;
+    }
+
+    /**
      * Get the price that was effective at a specific date.
      *
      * Used for historical invoice integrity — when displaying a historical

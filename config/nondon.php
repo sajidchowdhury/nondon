@@ -78,4 +78,24 @@ return [
         'evidence_allowed_extensions' => ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Point of Sale layout (docs/30)
+    |--------------------------------------------------------------------------
+    |
+    | Two markup sets share the SAME PointOfSale/Checkout components:
+    |   boutique — the dress-wall layout modelled on the owner's mockup
+    |              (search row → product tiles with size chips → one sticky
+    |              Sale/Customer panel that also collects the payment).
+    |   classic  — the previous two-column screen (scan box, search box,
+    |              cart table, checkout section below). Kept intact as the
+    |              fallback: set NONDON_POS_LAYOUT=classic and the POS renders
+    |              exactly as it did before, no code change needed.
+    |
+    */
+
+    'pos' => [
+        'layout' => env('NONDON_POS_LAYOUT', 'boutique'),
+    ],
+
 ];

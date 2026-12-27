@@ -73,6 +73,18 @@ class Checkout extends Component
 
     public string $completionSuccess = '';
 
+    /**
+     * Boutique layout (docs/30): the checkout pane is hidden until the POS
+     * dispatches `openCheckout`. The classic view ignores this flag and shows
+     * the form as it always did.
+     */
+    public bool $isOpen = false;
+
+    /** Total + change of the COMPLETED sale, frozen at completion (the cart is cleared on success). */
+    public string $completedSaleTotal = '0.00';
+
+    public string $changeToReturn = '0.00';
+
     public function mount(): void
     {
         // Default to a single cash payment line.
@@ -90,7 +102,45 @@ class Checkout extends Component
 
         $this->cartItems = $payload['items'] ?? [];
         $this->saleType = $payload['saleType'] ?? 'retail';
+
+        // A fresh tender every time the pane opens — a previous sale's phone
+        // or split payment must never leak into the next one.
+        $this->customerPhone = (string) ($payload['customerPhone'] ?? '');
+        $this->customerName = (string) ($payload['customerName'] ?? '');
+        $this->customerId = $payload['customerId'] ?? null;
+        $this->foundCustomerName = $this->customerId ? ($payload['customerName'] ?? null) : null;
+        $this->customerLookupDone = (bool) $this->customerId;
+        $this->walkIn = false;
+        $this->notes = '';
+        $this->payments = [['method' => 'cash', 'amount' => '', 'reference' => null]];
+
         $this->resetResultState();
+        $this->isOpen = true;
+    }
+
+    /**
+     * Close the pane WITHOUT completing — the POS cart is kept so the cashier
+     * can add or remove a piece and come back (boutique "Back to cart").
+     */
+    public function closeCheckout(): void
+    {
+        $this->isOpen = false;
+        $this->resetResultState();
+    }
+
+    /**
+     * Escape / backdrop / close button: before completion "back to the cart"
+     * (keep it); after a completed sale "new sale" (clear it).
+     */
+    public function dismiss(): void
+    {
+        if ($this->completedInvoiceId !== null) {
+            $this->backToPos();
+
+            return;
+        }
+
+        $this->closeCheckout();
     }
 
     /*
@@ -135,6 +185,19 @@ class Checkout extends Component
             $this->customerLookupDone = true;
             $this->foundCustomerName = null;
         }
+    }
+
+    /**
+     * Boutique pane: drop the customer attached by the POS (keeps the phone
+     * in the field so it can be edited or looked up again).
+     */
+    public function detachCustomer(): void
+    {
+        $this->authorize('create', SaleInvoice::class);
+
+        $this->customerId = null;
+        $this->foundCustomerName = null;
+        $this->customerLookupDone = false;
     }
 
     /**
@@ -333,6 +396,10 @@ class Checkout extends Component
         /** @var User $salesperson */
         $salesperson = auth()->user();
 
+        // Freeze the money picture BEFORE the cart is cleared on success.
+        $saleTotal = $this->cartTotal();
+        $change = $this->changeDue();
+
         try {
             $invoice = $saleService->complete($salesperson, $branch, [
                 'customer_id' => $customerId,
@@ -344,6 +411,8 @@ class Checkout extends Component
 
             $this->completedInvoiceId = $invoice->id;
             $this->completedInvoiceNumber = $invoice->invoice_number;
+            $this->completedSaleTotal = $saleTotal;
+            $this->changeToReturn = $change;
             $this->completionSuccess = __('Sale completed: :number', ['number' => $invoice->invoice_number]);
 
             // Clear the local cart + tell PointOfSale to clear its cart too.
@@ -378,6 +447,8 @@ class Checkout extends Component
         $this->cartItems = [];
         $this->dispatch('checkoutClosed', ['items' => []]);
         $this->resetResultState();
+        $this->isOpen = false;
+        $this->payments = [['method' => 'cash', 'amount' => '', 'reference' => null]];
     }
 
     /*
@@ -392,14 +463,61 @@ class Checkout extends Component
 
         $paymentMethods = PaymentMethod::active()->orderBy('sort_order')->get();
 
-        return view('livewire.sales.pos.checkout', [
+        $data = [
             'paymentMethods' => $paymentMethods,
             'cartTotal' => $this->cartTotal(),
             'totalPaid' => $this->totalPaid(),
             'changeDue' => $this->changeDue(),
             'isShort' => $this->isShort(),
             'shortBy' => $this->shortBy(),
-        ])->layout('layouts.app');
+            'quickTenders' => $this->quickTenderOptions(),
+        ];
+
+        $view = config('nondon.pos.layout') === 'boutique'
+            ? 'livewire.sales.pos.checkout-boutique'
+            : 'livewire.sales.pos.checkout';
+
+        return view($view, $data)->layout('layouts.app');
+    }
+
+    /**
+     * Quick-tender buttons for the single-line case: the exact amount plus
+     * the next round steps above it (500 / 1,000 / 2,000 / 5,000), at most
+     * four, never more than 5,000 over the bill.
+     *
+     * e.g. bill 2,500 → Exact 2,500 / 3,000 / 4,000 / 5,000;
+     *      bill 2,450 → Exact 2,450 / 2,500 / 3,000 / 4,000.
+     *
+     * @return array<int, array{amount: float, exact: bool}>
+     */
+    public function quickTenderOptions(): array
+    {
+        if (count($this->payments) !== 1) {
+            return [];
+        }
+
+        $total = (float) $this->cartTotal();
+        if ($total <= 0) {
+            return [];
+        }
+
+        // String keys on purpose: PHP truncates float keys (2450.5 → 2450).
+        $amounts = [number_format($total, 2, '.', '') => true];
+        foreach ([500, 1000, 2000, 5000] as $step) {
+            $next = ceil($total / $step) * $step;
+            if ($next > $total && ($next - $total) <= 5000) {
+                $amounts[number_format($next, 2, '.', '')] = false;
+            }
+        }
+
+        ksort($amounts, SORT_NUMERIC);
+
+        $options = [];
+        foreach (array_slice($amounts, 0, 4, true) as $amount => $exact) {
+            $options[] = ['amount' => (float) $amount, 'exact' => (bool) $exact];
+        }
+
+        return $options;
     }
 
     /*
@@ -438,6 +556,8 @@ class Checkout extends Component
         $this->completedInvoiceNumber = null;
         $this->completionError = '';
         $this->completionSuccess = '';
+        $this->completedSaleTotal = '0.00';
+        $this->changeToReturn = '0.00';
     }
 
     protected function activeBranch(): ?Branch
