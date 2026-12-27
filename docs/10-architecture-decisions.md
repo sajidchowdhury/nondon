@@ -1016,6 +1016,50 @@ Recorded with the implementation (docs/25 §Session 7.3 execution notes); it ref
 
 ---
 
+## ADR-032: Stock Adjustments — the Admin's Explicit Per-Line Decisions, the Missing Flag at Submission, and the Movement-Driven Release (WF-17 steps 5-6, WF-18 step 5, WF-19)
+
+**Status:** Accepted
+**Date:** December 2026
+**Session:** Phase 7.4 (docs/25 §Session 7.4; the Phase 7 gate's planned record — docs/26 §6 "ADR-032 in 7.4"). Decided at the gate (docs/25 §3.7 decisions 3, 4, 5, 8) and landed here with three implementation refinements recorded below. Extends ADR-031's garment model.
+
+### Context
+
+A count proves what is on the shelf; what the ledger says may differ. Phase 7's motto is that official inventory changes ONLY through the Main Branch Admin's approved adjustments (the BRD's fraud rule), through `InventoryMovementService::record()` and never a direct write (ADR-020). Three questions were open at the gate: WHEN a garment the counter could not find becomes `missing` in the ledger (at completion, at submission, or at approval); HOW the admin's decision is recorded when docs/03's `approved_by NOT NULL` could not express a pending row (amended in 7.1); and WHAT the freeze release restores. Phase 7.4 implements the answers.
+
+### Decision
+
+1. **The missing flag is applied at SUBMISSION (docs/25 §3.7 decision 3).** `StockCountService::submit()` requires a non-blank reason per discrepancy line (WF-17 step 5b — the refusal names the count, the number undecided and the first line/garment), then locks the missing lines' garments ascending and records ONE `missing_report` movement each (`available|clearance|frozen → missing`, reference `stock_count`) INSIDE the submission transaction — the status tells the truth the moment the supervisor attests it. A `missing` line whose garment left the registry's from-set between the count and the submission (sold under a `none`-freeze count) refuses the whole submission by name: nothing written. Per-line evidence is optional and lives on the private disk (the 6.5 pattern). `GarmentReportedMissing` per applied line and `StockCountSubmitted` dispatch after the commit.
+2. **A count's discrepancy line is decided ONCE, by the admin, atomically.** `StockAdjustmentService::decide()` (authority `inventory.adjust.approve` — the admin ONLY; the count must be `submitted`) creates exactly ONE `stock_adjustments` row per line (`uq_stock_adjustments_line_decided`, created as `approved` or `rejected`): an approval writes the row AND the governed movement under the garment lock in one transaction; a rejection records the mandatory reason and leaves the garment, its projection and the ledger untouched (WF-19 step 4). A decided line is immutable — a second decision is refused by name; two concurrent decisions on one line serialize on the count row and the retry finds the row.
+3. **Decision 4's mapping, with the registry as the authority under the lock.** `missing → write_off` (`stock_adjustment` → disposed) `| restore` (`recovery`: missing → available at the branch where it was found; the row's `missing_movement_id` points at the original missing report — decision 6); `unexpected → status_change | location_change | write_off`; `wrong_location → location_change`; `wrong_status → status_change`. The `status_change` targets are what a count correction can mean — available, clearance, damaged, under_inspection, missing, returned_to_supplier — never reserved/in_transit/sold/frozen (other flows own them) and never disposed (that is a write_off). A garment outside the type's from-set is refused BY NAME (the canonical case: a reserved garment dispatched mid-count is `in_transit` — the transfer must settle before any correction); the registry's own check under the lock is the last word on a race.
+4. **Finalize: every line decided before approval; the missing flags survive a rejection; the release is driven by the FREEZE MOVEMENTS.** `submitted → approved` requires a decision row for every discrepancy line (named refusal otherwise); `→ rejected` requires the admin's reason and KEEPS the missing flags — the supervisor attested facts, the admin rejects the count's handling. On BOTH decisions the WF-18 release runs: the count's `stock_count_freeze` movements drive it (never the lines — a full-branch freeze on a selective scope froze garments without lines), every garment still `frozen` gets ONE `stock_count_release` movement to the freeze's `from_status` (available|clearance — the pre-freeze status; a clearance garment returns as clearance), a garment that went missing at submission is not released. `freeze_released_at` stamped; `StockCountDecided` after.
+5. **A cancellation is a `rejected` count with a mandatory reason** (docs/03's six-word vocabulary has no "cancelled"): the initiator (or the admin) may cancel `planned|in_progress|counted`; the freeze releases the same way; the lines are retained as history; a submitted count is the admin's rejection, not a cancellation.
+6. **The writers are structurally pinned.** `StockControlWriterGuardTest` (the CashWriterGuard pattern on the movement ledger): the five Phase 7 movement types are named only by `InventoryMovementService` (the registry), `StockCountService` (freeze, release, missing reports), `StockAdjustmentService` (adjustments, recoveries), `TransferService` (Phase 3's WF-7 shortage) and the history screen's display-label map; a new writer must join the allow-list, forcing the decision into review.
+
+### Implementation refinements (recorded in docs/25's execution notes)
+
+- **`decide()` takes the count LINE.** The plan sketched a `StockAdjustment|StockCountLine` union; the two paths have different state guards (a submitted count's line vs a PROPOSED pending out-of-count report), so the out-of-count pending reports (WF-20 recovery, WF-21 misplaced) are decided by Sessions 7.5/7.6 on this service's shared shape — each path's guards stay legible.
+- **`undecidedLines()` carries its context.** One exception shape serves both gates — "without a reason" at submission, "without a decision" at approval — naming the count, the number and the first line/garment.
+- **The release-vs-sale race is decided by the committed STATUS, not by a lock.** A POS sale on a frozen garment is refused before any lock is attempted (the pre-lock read sees `frozen`), so the release can never contend with a sale on the same garment; the two-connection test proves the refusal-before and the success-after instead, plus the second-finalize race on the count row.
+
+### Rejected alternatives
+
+- **Flagging missing at completion (WF-17's "system calculates")**: a careless counter's miss would mark a present garment missing before the supervisor reviewed it.
+- **Flagging only at admin approval**: the POS would accept a barcode for a garment the count already proved absent — the phantom-stock problem.
+- **Supervisor-side or automatic adjustments**: the BRD's fraud rule — only the Main Branch Admin approves; "stock count does not automatically change balances".
+- **A second decision / a soft decision per line**: a decided row is immutable; a mistake is corrected by a NEW adjustment.
+- **A release driven from the lines**: garments frozen by a full-branch freeze on a selective scope have no line and would stay frozen forever.
+- **A `cancelled` status**: docs/03's six-word vocabulary stays exact; `rejected` with the initiator's reason is the honest representation.
+- **`missing` excluded from `status_change` targets**: the admin may decide a found garment is in fact gone — flagged, findable again through WF-20.
+
+### Consequences
+
+- The ledger never shows a garment sellable after the count proved it absent; it never changes a count-discrepant garment without the admin's reasoned decision; both rows of a recovery (the missing report and the recovery) stay forever.
+- The 7.5/7.6 out-of-count reports reuse the shape (pending → decided) on the same service; the recovery's `missing_movement_id` discipline is already proven here.
+- The 7.8 UI renders three screens from these services: the supervisor's reasoned submission, the admin's per-line decision queue, the whole-count decision with the release.
+- Any future writer of the five Phase 7 movement types must join the guard's allow-list; any future release path must keep reading the freeze movements.
+
+---
+
 ## Summary of ADRs
 
 
@@ -1052,6 +1096,7 @@ Recorded with the implementation (docs/25 §Session 7.3 execution notes); it ref
 | ADR-029 | Cash Discrepancy Resolution — Documentation-First, the Adjustment as an Explicit Admin Action, and the No-Automatic-Deduction Red Line (WF-15) | Accepted |
 | ADR-030 | The Supplier-Money Model — Accrual at Receiving, Settlement at Payment Confirm, Append-Only Reversal, Credit Notes as Negative Payments (WF-23) | Accepted |
 | ADR-031 | The Stock-Control Garment Model — Status-Based Freeze, Context-Driven Release, the Governed Registry From-Sets, and the One-Open-Count Branch Lock (WF-17/WF-18) | Accepted |
+| ADR-032 | Stock Adjustments — the Admin's Explicit Per-Line Decisions, the Missing Flag at Submission, and the Movement-Driven Release (WF-17 steps 5-6, WF-18 step 5, WF-19) | Accepted |
 
 ---
 

@@ -61,4 +61,21 @@ return [
         'evidence_allowed_extensions' => ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Stock Count Evidence (Session 7.4 — WF-17 step 5c, docs/25 §Session 7.4)
+    |--------------------------------------------------------------------------
+    |
+    | A submitted count's per-line evidence (optional) uploads to the PRIVATE
+    | disk (storage/app/private — the 6.5 pattern; never the public disk or
+    | the public symlink). The bounds are the same config-backed validation
+    | the expense flow enforces, with NAMED messages.
+    |
+    */
+
+    'stock_counts' => [
+        'evidence_max_kb' => (int) env('NONDON_STOCK_COUNT_EVIDENCE_MAX_KB', 5120),
+        'evidence_allowed_extensions' => ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
+    ],
+
 ];

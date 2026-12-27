@@ -224,6 +224,23 @@ class InventoryMovementService
     ];
 
     /**
+     * Read-only access to the registry's from-set for a governed type —
+     * the Phase 7 flows pre-validate a garment's status against the SAME
+     * table the state machine will enforce under the lock (Session 7.4: the
+     * submission's missing lines and the admin's adjustments refuse by NAME
+     * before any lock when the garment is outside the set; the authoritative
+     * check remains assertTransitionAllowed() inside record()). A type with
+     * no entry (ungoverned) allows any from-status, exactly as record()
+     * does.
+     */
+    public function allowsFrom(string $movementType, string $status): bool
+    {
+        $allowed = self::ALLOWED_FROM_STATUSES[$movementType] ?? null;
+
+        return $allowed === null || in_array($status, $allowed, true);
+    }
+
+    /**
      * Record a new inventory movement.
      *
      * This is the primary — and ONLY — sanctioned path for mutating garment

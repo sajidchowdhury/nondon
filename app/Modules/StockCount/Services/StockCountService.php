@@ -10,14 +10,21 @@ use App\Modules\Inventory\Services\InventoryMovementService;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\FiscalYear;
 use App\Modules\Organization\Services\FiscalYearService;
+use App\Modules\StockCount\Events\GarmentReportedMissing;
 use App\Modules\StockCount\Events\StockCountCompleted;
+use App\Modules\StockCount\Events\StockCountDecided;
 use App\Modules\StockCount\Events\StockCountInitiated;
+use App\Modules\StockCount\Events\StockCountSubmitted;
 use App\Modules\StockCount\Exceptions\StockCountException;
+use App\Modules\StockCount\Models\StockAdjustment;
 use App\Modules\StockCount\Models\StockCount;
 use App\Modules\StockCount\Models\StockCountLine;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * StockCountService — WF-17/WF-18 as a service (docs/25 §Session 7.2).
@@ -576,9 +583,549 @@ class StockCountService
 
     /*
     |--------------------------------------------------------------------------
-    | Scan helpers
+    | WF-17 steps 5-6, the WF-18 release + the cancellation (Session 7.4)
     |--------------------------------------------------------------------------
     */
+
+    /**
+     * WF-17 step 5 — the supervisor's reasoned submission: `counted` →
+     * `submitted`.
+     *
+     * Authority: `stock_count.submit` + the own-branch/channel rule (the
+     * supervisor reviews and verifies — the count's `verified_by` is the
+     * submitting supervisor; the admin's decision is finalize()).
+     *
+     * EVERY discrepancy line carries a NON-BLANK reason (WF-17 step 5b) —
+     * the named refusal names the count, the number of undecided lines and
+     * the first undecided line/garment. Evidence is optional per line and
+     * stored on the PRIVATE disk (the 6.5 pattern: validated against the
+     * config bounds, content-guessed type, deleted again if the
+     * transaction fails).
+     *
+     * THE MISSING LINES APPLIED (docs/25 §3.7 decision 3): each `missing`
+     * line's garment gets ONE `missing_report` movement under its lock
+     * (ascending id order) INSIDE THIS TRANSACTION — the status tells the
+     * truth the moment the supervisor says so (a phantom sellable garment
+     * between count and approval is the alternative the decision rejects).
+     * A `missing` line whose garment is outside the registry's from-set
+     * (sold or moved under a `none`-freeze count) refuses the whole
+     * submission by name — nothing written.
+     *
+     * Audit `stock_count.submit` INSIDE; `GarmentReportedMissing` per
+     * applied line and `StockCountSubmitted` AFTER the commit.
+     *
+     * @param  array<int, string>  $reasons  line id → reason (every discrepant line)
+     * @param  array<int, UploadedFile>  $evidence  line id → optional evidence (discrepant lines only; other keys are ignored)
+     *
+     * @throws StockCountException unauthorized / not_your_branch / not_in_status / undecided_lines / missing_line_unappliable / evidence_rejected
+     */
+    public function submit(StockCount $count, User $supervisor, array $reasons, array $evidence = []): StockCount
+    {
+        if (! $supervisor->can('stock_count.submit')) {
+            throw StockCountException::unauthorized($supervisor, 'stock_count.submit', 'submitting a stock count');
+        }
+
+        if (! $supervisor->can('submit', $count)) {
+            throw StockCountException::notYourBranch($supervisor, $count->branch);
+        }
+
+        // Evidence is validated + stored BEFORE the transaction, for the
+        // discrepant lines only (the count is `counted` — its lines are
+        // final); deleted again if the booking fails (no orphan).
+        $discrepantIds = StockCountLine::where('stock_count_id', $count->id)
+            ->where('discrepancy_type', '<>', StockCountLine::DISCREPANCY_NONE)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $stored = $this->storeEvidenceFiles($evidence, $count, $discrepantIds);
+
+        try {
+            [$reported, $reasoned, $evidenceCount] = DB::transaction(function () use ($count, $supervisor, $reasons, $stored) {
+                $locked = StockCount::whereKey($count->id)->lockForUpdate()->firstOrFail();
+                $this->assertInStatus($locked, [StockCount::STATUS_COUNTED]);
+
+                $discrepant = StockCountLine::where('stock_count_id', $locked->id)
+                    ->where('discrepancy_type', '<>', StockCountLine::DISCREPANCY_NONE)
+                    ->orderBy('id')
+                    ->get();
+
+                // 1. The mandatory reason per discrepancy (WF-17 step 5b).
+                $undecided = [];
+
+                foreach ($discrepant as $line) {
+                    if (trim((string) ($reasons[$line->id] ?? '')) === '') {
+                        $undecided[] = "line #{$line->id} (garment ".($line->garment?->barcode ?? '#'.$line->garment_id).") — {$line->discrepancy_type}";
+                    }
+                }
+
+                if ($undecided !== []) {
+                    throw StockCountException::undecidedLines($locked->count_number, count($undecided), $undecided[0]);
+                }
+
+                // 2. THE MISSING LINES: lock their garments ascending and
+                //    re-validate against the registry's from-set.
+                $missingLines = $discrepant->where('discrepancy_type', StockCountLine::DISCREPANCY_MISSING)->sortBy('garment_id');
+                $missingIds = $missingLines->pluck('garment_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+
+                $garments = $missingIds === []
+                    ? collect()
+                    : Garment::query()->whereIn('id', $missingIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+                foreach ($missingLines as $line) {
+                    $garment = $garments->get((int) $line->garment_id);
+
+                    if ($garment === null
+                        || ! $this->movements->allowsFrom(InventoryMovement::TYPE_MISSING_REPORT, $garment->current_status)) {
+                        throw StockCountException::missingLineUnappliable(
+                            (int) $line->id,
+                            $garment?->barcode ?? ('#'.$line->garment_id),
+                            $garment?->current_status ?? 'missing row'
+                        );
+                    }
+                }
+
+                // 3. The reasons + evidence land on the lines.
+                $evidenceCount = 0;
+
+                foreach ($discrepant as $line) {
+                    $path = $stored[$line->id] ?? null;
+                    $line->update(['reason' => trim((string) $reasons[$line->id]), 'evidence_path' => $path]);
+
+                    if ($path !== null) {
+                        $evidenceCount++;
+                    }
+                }
+
+                // 4. The missing reports — one governed movement per line,
+                //    ascending garment order, referenced to the count.
+                $reported = [];
+
+                foreach ($missingLines as $line) {
+                    $movement = $this->movements->record(
+                        $garments->get((int) $line->garment_id),
+                        InventoryMovement::TYPE_MISSING_REPORT,
+                        [
+                            'reference_type' => StockCountNumberService::DOC_TYPE,
+                            'reference_id' => $locked->id,
+                            'performed_by' => $supervisor->id,
+                            'notes' => __('Missing at count :number: :reason', [
+                                'number' => $locked->count_number,
+                                'reason' => trim((string) $reasons[$line->id]),
+                            ]),
+                        ],
+                    );
+
+                    $reported[] = [(int) $line->garment_id, (int) $movement->id];
+                }
+
+                // 5. The document.
+                $now = now();
+                $locked->update([
+                    'status' => StockCount::STATUS_SUBMITTED,
+                    'submitted_at' => $now,
+                    'verified_by' => $supervisor->id,
+                ]);
+
+                // 6. Audit INSIDE the transaction.
+                event(new AuditableEvent('stock_count.submit', [
+                    'category' => 'stock_count',
+                    'reference_type' => StockCountNumberService::DOC_TYPE,
+                    'reference_id' => $locked->id,
+                    'new_values' => [
+                        'count_number' => $locked->count_number,
+                        'branch_id' => $locked->branch_id,
+                        'discrepancy_count' => $discrepant->count(),
+                        'reasoned_count' => $discrepant->count(),
+                        'missing_applied_count' => count($reported),
+                        'evidence_count' => $evidenceCount,
+                        'status' => StockCount::STATUS_SUBMITTED,
+                    ],
+                    'user_id' => $supervisor->id,
+                    'branch_id' => $locked->branch_id,
+                ]));
+
+                return [$reported, $discrepant->count(), $evidenceCount];
+            });
+        } catch (Throwable $e) {
+            foreach ($stored as $path) {
+                Storage::disk(self::EVIDENCE_DISK)->delete($path);
+            }
+
+            throw $e;
+        }
+
+        // Domain events AFTER the commit only (ADR-021).
+        foreach ($reported as [$garmentId]) {
+            event(new GarmentReportedMissing(
+                garmentId: $garmentId,
+                branchId: (int) $count->branch_id,
+                reportedBy: (int) $supervisor->id,
+                stockCountId: (int) $count->id,
+            ));
+        }
+
+        event(new StockCountSubmitted(
+            countId: (int) $count->id,
+            branchId: (int) $count->branch_id,
+            submittedBy: (int) $supervisor->id,
+            discrepancyCount: (int) $reasoned,
+        ));
+
+        return $count->fresh();
+    }
+
+    /**
+     * WF-17 step 6 — the admin's whole-count decision on a SUBMITTED count:
+     * `submitted` → `approved` (every discrepancy line DECIDED — an
+     * adjustment row, approved or rejected, per non-none line) or
+     * `rejected` (the admin's mandatory reason; the already-applied missing
+     * flags STAY — they are facts the supervisor attested; the admin's
+     * rejection is of the count's handling, not of the shelf).
+     *
+     * THE FREEZE RELEASE (decision 1, WF-18 step 5) on BOTH decisions: the
+     * count's `stock_count_freeze` movements drive it (not the lines — a
+     * full-branch freeze on a selective scope froze garments without lines);
+     * every garment still `frozen` gets ONE `stock_count_release` movement
+     * with `to_status` = the freeze's `from_status` (available|clearance —
+     * the pre-freeze status the snapshot recorded) under ascending locks; a
+     * garment that went MISSING at submission is not released (its truth
+     * stands); a garment already released or adjusted is skipped.
+     *
+     * Audit `stock_count.approve` / `stock_count.reject` INSIDE;
+     * `StockCountDecided` AFTER.
+     *
+     * @throws StockCountException unauthorized / not_in_status / undecided_lines / invalid_adjustment / reason_required
+     */
+    public function finalize(StockCount $count, User $admin, string $decision, ?string $note = null): StockCount
+    {
+        $this->assertAdjustmentAdmin($admin, 'deciding a submitted stock count');
+
+        $decision = strtolower(trim($decision));
+
+        if (! in_array($decision, [self::DECISION_APPROVE, self::DECISION_REJECT], true)) {
+            throw StockCountException::invalidAdjustment('the whole-count decision is "approve" or "reject"');
+        }
+
+        $note = trim((string) $note);
+        $note = $note === '' ? null : $note;
+
+        if ($decision === self::DECISION_REJECT && $note === null) {
+            throw StockCountException::reasonRequired('the whole-count rejection — the admin records WHY (WF-17 step 6)');
+        }
+
+        [$released, $byDecision] = DB::transaction(function () use ($count, $admin, $decision, $note) {
+            $locked = StockCount::whereKey($count->id)->lockForUpdate()->firstOrFail();
+            $this->assertInStatus($locked, [StockCount::STATUS_SUBMITTED]);
+
+            $byDecision = [];
+
+            if ($decision === self::DECISION_APPROVE) {
+                $decidedLineIds = StockAdjustment::where('stock_count_id', $locked->id)
+                    ->whereNotNull('stock_count_line_id')
+                    ->pluck('stock_count_line_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+
+                $undecided = StockCountLine::where('stock_count_id', $locked->id)
+                    ->where('discrepancy_type', '<>', StockCountLine::DISCREPANCY_NONE)
+                    ->when($decidedLineIds !== [], fn ($query) => $query->whereNotIn('id', $decidedLineIds))
+                    ->orderBy('id')
+                    ->get();
+
+                if ($undecided->isNotEmpty()) {
+                    throw StockCountException::undecidedLines(
+                        $locked->count_number,
+                        $undecided->count(),
+                        "line #{$undecided->first()->id} (garment ".($undecided->first()->garment?->barcode ?? '#'.$undecided->first()->garment_id).") — {$undecided->first()->discrepancy_type}",
+                        'decision'
+                    );
+                }
+
+                $byDecision = StockAdjustment::where('stock_count_id', $locked->id)
+                    ->selectRaw('status, count(*) as total')
+                    ->groupBy('status')
+                    ->pluck('total', 'status')
+                    ->all();
+            }
+
+            // THE FREEZE RELEASE — both decisions end the count's hold.
+            $released = $this->releaseFreeze($locked, $admin);
+
+            $now = now();
+            $freezeReleasedAt = $locked->freeze_started_at !== null && $locked->freeze_released_at === null
+                ? $now
+                : $locked->freeze_released_at;
+
+            if ($decision === self::DECISION_APPROVE) {
+                $locked->update([
+                    'status' => StockCount::STATUS_APPROVED,
+                    'approved_by' => $admin->id,
+                    'approved_at' => $now,
+                    'freeze_released_at' => $freezeReleasedAt,
+                ]);
+            } else {
+                $locked->update([
+                    'status' => StockCount::STATUS_REJECTED,
+                    'rejected_by' => $admin->id,
+                    'rejected_at' => $now,
+                    'rejection_reason' => $note,
+                    'freeze_released_at' => $freezeReleasedAt,
+                ]);
+            }
+
+            event(new AuditableEvent($decision === self::DECISION_APPROVE ? 'stock_count.approve' : 'stock_count.reject', [
+                'category' => 'stock_count',
+                'reference_type' => StockCountNumberService::DOC_TYPE,
+                'reference_id' => $locked->id,
+                'new_values' => [
+                    'count_number' => $locked->count_number,
+                    'branch_id' => $locked->branch_id,
+                    'decision' => $decision,
+                    'discrepancy_count' => $locked->discrepancy_count,
+                    'adjustments_by_decision' => $byDecision,
+                    'released_count' => $released,
+                    'missing_kept' => $decision === self::DECISION_REJECT,
+                    'status' => $locked->status,
+                ],
+                'reason' => $note,
+                'user_id' => $admin->id,
+                'branch_id' => $locked->branch_id,
+            ]));
+
+            return [$released, $byDecision];
+        });
+
+        event(new StockCountDecided(
+            countId: (int) $count->id,
+            approved: $decision === self::DECISION_APPROVE,
+            decidedBy: (int) $admin->id,
+        ));
+
+        return $count->fresh();
+    }
+
+    /**
+     * The initiator's cancellation BEFORE submission (docs/25 §3.4: a
+     * "cancelled" count is `rejected` with the initiator's mandatory
+     * reason): `planned|in_progress|counted` → `rejected`; the freeze is
+     * released the same way (WF-18 step 5 — a cancelled count releases);
+     * the lines are RETAINED (history). The Main Branch Admin may cancel
+     * any count too; nobody else.
+     *
+     * @throws StockCountException reason_required / not_your_count / not_in_status
+     */
+    public function cancel(StockCount $count, User $actor, string $reason): StockCount
+    {
+        $reason = trim($reason);
+
+        if ($reason === '') {
+            throw StockCountException::reasonRequired("the cancellation of count {$count->count_number}");
+        }
+
+        $isAdmin = $actor->can('inventory.adjust.approve');
+
+        if (! $isAdmin && (int) $count->initiated_by !== (int) $actor->id) {
+            throw StockCountException::notYourCount($actor, $count->count_number);
+        }
+
+        DB::transaction(function () use ($count, $actor, $reason, $isAdmin) {
+            $locked = StockCount::whereKey($count->id)->lockForUpdate()->firstOrFail();
+            $this->assertInStatus($locked, [StockCount::STATUS_PLANNED, StockCount::STATUS_IN_PROGRESS, StockCount::STATUS_COUNTED]);
+
+            if (! $isAdmin && (int) $locked->initiated_by !== (int) $actor->id) {
+                throw StockCountException::notYourCount($actor, $locked->count_number);
+            }
+
+            $released = $this->releaseFreeze($locked, $actor);
+            $now = now();
+
+            $locked->update([
+                'status' => StockCount::STATUS_REJECTED,
+                'rejected_by' => $actor->id,
+                'rejected_at' => $now,
+                'rejection_reason' => $reason,
+                'freeze_released_at' => $locked->freeze_started_at !== null && $locked->freeze_released_at === null
+                    ? $now
+                    : $locked->freeze_released_at,
+            ]);
+
+            event(new AuditableEvent('stock_count.reject', [
+                'category' => 'stock_count',
+                'reference_type' => StockCountNumberService::DOC_TYPE,
+                'reference_id' => $locked->id,
+                'new_values' => [
+                    'count_number' => $locked->count_number,
+                    'branch_id' => $locked->branch_id,
+                    'cancelled' => true,
+                    'cancelled_by_initiator' => (int) $locked->initiated_by === (int) $actor->id,
+                    'released_count' => $released,
+                    'lines_retained' => StockCountLine::where('stock_count_id', $locked->id)->count(),
+                    'status' => StockCount::STATUS_REJECTED,
+                ],
+                'reason' => $reason,
+                'user_id' => $actor->id,
+                'branch_id' => $locked->branch_id,
+            ]));
+        });
+
+        // Domain event AFTER the commit only (ADR-021).
+        event(new StockCountDecided(
+            countId: (int) $count->id,
+            approved: false,
+            decidedBy: (int) $actor->id,
+        ));
+
+        return $count->fresh();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Submission / decision helpers
+    |--------------------------------------------------------------------------
+    */
+
+    /** The private disk count evidence lives on (root storage/app/private — the 6.5 pattern). */
+    public const EVIDENCE_DISK = 'local';
+
+    public const DECISION_APPROVE = 'approve';
+
+    public const DECISION_REJECT = 'reject';
+
+    protected function assertAdjustmentAdmin(User $actor, string $action): void
+    {
+        if (! $actor->can('inventory.adjust.approve')) {
+            throw StockCountException::unauthorized($actor, 'inventory.adjust.approve', $action);
+        }
+    }
+
+    /**
+     * The WF-18 release: every still-`frozen` garment of the count gets ONE
+     * `stock_count_release` movement back to the freeze's `from_status`,
+     * driven from the count's freeze movements (ascending garment locks).
+     * Garments that went missing at submission are skipped — their truth
+     * stands. Returns the number released.
+     */
+    protected function releaseFreeze(StockCount $count, User $actor): int
+    {
+        $freezes = InventoryMovement::query()
+            ->where('movement_type', InventoryMovement::TYPE_STOCK_COUNT_FREEZE)
+            ->where('reference_type', StockCountNumberService::DOC_TYPE)
+            ->where('reference_id', $count->id)
+            ->orderBy('garment_id')
+            ->get(['id', 'garment_id', 'from_status']);
+
+        if ($freezes->isEmpty()) {
+            return 0;
+        }
+
+        $garments = Garment::query()
+            ->whereIn('id', $freezes->pluck('garment_id')->map(fn ($id) => (int) $id)->all())
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        $released = 0;
+
+        foreach ($freezes->sortBy('garment_id') as $freeze) {
+            $garment = $garments->get((int) $freeze->garment_id);
+
+            if ($garment === null || $garment->current_status !== Garment::STATUS_FROZEN) {
+                continue;
+            }
+
+            $this->movements->record(
+                $garment,
+                InventoryMovement::TYPE_STOCK_COUNT_RELEASE,
+                [
+                    'to_status' => $freeze->from_status,
+                    'reference_type' => StockCountNumberService::DOC_TYPE,
+                    'reference_id' => $count->id,
+                    'performed_by' => $actor->id,
+                    'notes' => __('Release of count :number', ['number' => $count->count_number]),
+                ],
+            );
+
+            $released++;
+        }
+
+        return $released;
+    }
+
+    /**
+     * Validate + store the per-line evidence on the private disk for the
+     * DISCREPANT lines only; a failure deletes everything stored so far.
+     *
+     * @return array<int, string> line id => stored path
+     */
+    protected function storeEvidenceFiles(array $evidence, StockCount $count, array $discrepantIds): array
+    {
+        $stored = [];
+
+        try {
+            foreach ($evidence as $lineId => $file) {
+                if (! $file instanceof UploadedFile || ! in_array((int) $lineId, $discrepantIds, true)) {
+                    continue;
+                }
+
+                $stored[(int) $lineId] = $this->storeEvidence($file, $count, (int) $lineId);
+            }
+        } catch (Throwable $e) {
+            foreach ($stored as $path) {
+                Storage::disk(self::EVIDENCE_DISK)->delete($path);
+            }
+
+            throw $e;
+        }
+
+        return $stored;
+    }
+
+    /**
+     * The 6.5 expense-evidence rules applied to a count line's file: valid
+     * upload, within the config ceiling, content-guessed type among the
+     * allowed kinds, stored under stock-counts/{count_number}/ on the
+     * PRIVATE disk with a line-addressable name.
+     *
+     * @throws StockCountException evidence_rejected
+     */
+    protected function storeEvidence(UploadedFile $file, StockCount $count, int $lineId): string
+    {
+        if (! $file->isValid()) {
+            throw StockCountException::evidenceRejected(sprintf('the upload did not complete (error code %d)', $file->getError()));
+        }
+
+        $maxKb = (int) config('nondon.stock_counts.evidence_max_kb');
+        $sizeKb = (int) ceil($file->getSize() / 1024);
+
+        if ($sizeKb > $maxKb) {
+            throw StockCountException::evidenceRejected(sprintf('%d KB exceeds the %d KB ceiling', $sizeKb, $maxKb));
+        }
+
+        $allowed = (array) config('nondon.stock_counts.evidence_allowed_extensions', []);
+        $extension = strtolower((string) ($file->guessExtension() ?? $file->getClientOriginalExtension()));
+
+        if (! in_array($extension, $allowed, true)) {
+            throw StockCountException::evidenceRejected(sprintf('type "%s" is not among %s', $extension, implode(', ', $allowed)));
+        }
+
+        try {
+            $path = $file->storeAs(
+                'stock-counts/'.$count->count_number,
+                'line-'.$lineId.'-'.now()->format('His').'.'.$extension,
+                self::EVIDENCE_DISK,
+            );
+        } catch (Throwable $e) {
+            throw StockCountException::evidenceRejected($e->getMessage());
+        }
+
+        if (! is_string($path) || $path === '') {
+            throw StockCountException::evidenceRejected('the disk returned no path');
+        }
+
+        return $path;
+    }
 
     /**
      * `stock_count.count` + the own-branch/channel rule (the policy is the

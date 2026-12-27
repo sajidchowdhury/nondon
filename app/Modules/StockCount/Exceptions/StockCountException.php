@@ -59,6 +59,11 @@ use RuntimeException;
  *                              not smuggle a garment into any other
  *                              status (docs/25 §3.7 decision 1; the
  *                              registry's releaseTarget() mirror).
+ *  - missing_line_unappliable — (7.4) a `missing` line's garment left the
+ *                              missing_report from-set before submission.
+ *  - not_your_count          — (7.4) a cancellation by a non-initiator.
+ *  - evidence_rejected       — (7.4) a count evidence file outside the
+ *                              config bounds (the 6.5 pattern).
  */
 class StockCountException extends RuntimeException
 {
@@ -188,13 +193,68 @@ class StockCountException extends RuntimeException
         ));
     }
 
-    public static function undecidedLines(string $countNumber, int $undecided): self
+    public static function undecidedLines(string $countNumber, int $undecided, ?string $firstUndecided = null, string $what = 'reason'): self
+    {
+        [$rule, $pointer] = $what === 'decision'
+            ? ['every discrepancy is DECIDED before the count is approved', 'WF-17 step 6']
+            : ['every discrepancy is reasoned BEFORE submission', 'docs/25 §3.7 decision 3'];
+
+        return new self(sprintf(
+            'Count %s has %d discrepant line(s) without a %s — %s (%s).%s',
+            $countNumber,
+            $undecided,
+            $what,
+            $rule,
+            $pointer,
+            $firstUndecided !== null ? " First undecided: {$firstUndecided}." : ''
+        ));
+    }
+
+    /**
+     * Session 7.4: a `missing` line's garment left the missing_report
+     * from-set between the count and the submission (sold, in transit,
+     * disposed... — possible only under a `none`-freeze count, where the
+     * branch kept trading). The submission refuses: the garment's truth is
+     * no longer "missing from the shelf" — cancel and recount, or let the
+     * admin handle the line.
+     */
+    public static function missingLineUnappliable(int $lineId, string $barcode, string $currentStatus): self
     {
         return new self(sprintf(
-            'Count %s has %d discrepant line(s) without a reason — every discrepancy is reasoned '
-            .'BEFORE submission (docs/25 §3.7 decision 3).',
+            'Missing line #%d (garment %s) cannot be applied at submission — the garment is now "%s", outside the '
+            .'missing_report from-set (in_transit, available, clearance, frozen): it was sold or moved under a '
+            .'none-freeze count. Cancel and recount, or submit after the garment settles (docs/25 §3.7 decision 3).',
+            $lineId,
+            $barcode,
+            $currentStatus
+        ));
+    }
+
+    /**
+     * Session 7.4: only the initiating supervisor or the admin may cancel a
+     * count before submission.
+     */
+    public static function notYourCount(User $actor, string $countNumber): self
+    {
+        return new self(sprintf(
+            'Count %s may be cancelled only by its initiator or the Main Branch Admin — user #%d (%s) is neither '
+            .'(docs/25 §Session 7.4).',
             $countNumber,
-            $undecided
+            $actor->id,
+            $actor->full_name ?? $actor->username
+        ));
+    }
+
+    /**
+     * Session 7.4: a count evidence file rejected by the config-backed
+     * bounds (size / content-guessed type / failed upload) — the 6.5
+     * expense pattern with a named message.
+     */
+    public static function evidenceRejected(string $what): self
+    {
+        return new self(sprintf(
+            'Stock count evidence rejected: %s (docs/25 §Session 7.4 — the private disk, the config bounds).',
+            $what
         ));
     }
 
