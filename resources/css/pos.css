@@ -1,0 +1,492 @@
+/* ===========================================================================
+   Nondon Boutique POS — premium skin (docs/30 §7)
+
+   The owner's mockup palette (rose #D81E7B, deep plum, blush, gold) applied
+   to the boutique POS ONLY. Every rule is namespaced under `.npos` (the
+   wrapper the boutique view renders) or `.npos .ncheckout` (the embedded
+   Checkout pane), so no other page in the ERP changes by one pixel and the
+   system-wide emerald kit (docs/22 §3.1) stays untouched.
+
+   Loaded exclusively on the POS screen: vite.config.js input + a
+   `@push('styles')` in point-of-sale-boutique.blade.php (empty stack
+   elsewhere). No `@import "tailwindcss"` here — this file is plain CSS on
+   purpose: it cannot leak utilities into the app build, and it survives a
+   stale Tailwind scan (docs/30 §5 step 1) with the skin intact.
+
+   Dark mode: class-mode `.dark` on <html> (docs/22 §3.1) — every surface
+   token has a dark override under `.dark .npos`.
+   =========================================================================== */
+
+/* ── Tokens (mockup §2, design notes) ───────────────────────────────────── */
+.npos {
+    --np:      #D81E7B;  /* primary rose          */
+    --npd:     #A9145E;  /* dark rose (hover)     */
+    --ndeep:   #4A0E2E;  /* deep plum (toasts)    */
+    --nink:    #2E1220;  /* ink text              */
+    --nmut:    #8A6B7B;  /* muted text            */
+    --nline:   #F2D8E4;  /* hairlines             */
+    --nsoft:   #FDF0F6;  /* blush fills           */
+    --nbg:     #FFFAFC;  /* page blush            */
+    --ncard:   #FFFFFF;  /* cards                 */
+    --ngold:   #D4A24E;  /* gold accent           */
+    --namber:  #B45309;
+    --nred:    #DC2626;
+    --nokbg:   #E7F6EF;
+    --noktx:   #0B7A55;
+    --nshadow: 0 18px 44px rgba(74, 14, 46, 0.16);
+
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji",
+        "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    color: var(--nink);
+    background:
+        radial-gradient(1200px 400px at 85% -10%, rgba(216, 30, 123, 0.05), transparent 60%),
+        var(--nbg);
+    border: 1px solid var(--nline);
+    border-radius: 20px;
+    padding: clamp(14px, 1.8vw, 22px);
+    font-size: 15px;
+    line-height: 1.45;
+}
+
+.npos * { box-sizing: border-box; }
+.npos button { font: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+.npos input, .npos textarea { font: inherit; outline: none; }
+.npos :focus-visible { outline: 2px solid var(--np); outline-offset: 2px; border-radius: 6px; }
+
+.dark .npos {
+    --nink:    #FBEFF5;
+    --nmut:    #C9A3B6;
+    --nline:   #5C2440;
+    --nsoft:   #3A1530;
+    --nbg:     #2B0D20;
+    --ncard:   #38132B;
+    --nokbg:   #12301F;
+    --noktx:   #6EE7B7;
+    --nshadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+    background:
+        radial-gradient(1200px 400px at 85% -10%, rgba(216, 30, 123, 0.10), transparent 60%),
+        var(--nbg);
+}
+
+/* ── Page header ────────────────────────────────────────────────────────── */
+.npos .npos-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.npos .npos-title { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; color: var(--nink); }
+.npos .npos-sub { margin: 4px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--nmut); }
+.npos .npos-sub svg { width: 16px; height: 16px; color: var(--np); }
+.npos .npos-sub b { color: var(--nink); font-weight: 800; }
+.npos .npos-sub .npos-dot { color: var(--nline); }
+
+/* Retail / Wholesale segmented control */
+.npos .npos-seg { display: inline-flex; gap: 4px; background: var(--nsoft); border: 1px solid var(--nline); border-radius: 12px; padding: 4px; }
+.npos .npos-seg span {
+    display: block; border-radius: 9px; padding: 7px 14px; font-size: 13px;
+    font-weight: 800; color: var(--nmut); cursor: pointer; transition: 0.15s;
+    user-select: none;
+}
+.npos .npos-seg input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.npos .npos-seg input:checked + span { background: var(--ncard); color: var(--npd); box-shadow: 0 2px 8px rgba(74, 14, 46, 0.12); }
+.npos .npos-seg input:focus-visible + span { outline: 2px solid var(--np); outline-offset: 2px; }
+
+/* ── Code search row ────────────────────────────────────────────────────── */
+.npos .npos-searchrow { display: flex; align-items: stretch; gap: 10px; margin-bottom: 16px; }
+.npos .npos-searchwrap { position: relative; flex: 1; min-width: 0; }
+.npos .npos-search {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--ncard); border: 2px solid var(--np); border-radius: 14px;
+    padding: 12px 16px; box-shadow: 0 2px 12px rgba(216, 30, 123, 0.10);
+}
+.npos .npos-search svg { width: 20px; height: 20px; color: var(--np); flex-shrink: 0; }
+.npos .npos-search input { flex: 1; min-width: 0; border: none; background: transparent; font-size: 15.5px; color: var(--nink); }
+.npos .npos-search input::placeholder { color: var(--nmut); opacity: 0.85; }
+.npos .npos-search .npos-spin { color: var(--nmut); display: inline-flex; }
+.npos .npos-search .npos-spin svg { width: 16px; height: 16px; color: inherit; animation: npos-spin 1s linear infinite; }
+@keyframes npos-spin { to { transform: rotate(360deg); } }
+
+.npos .npos-kbd {
+    font-size: 10.5px; color: var(--nmut); border: 1px solid var(--nline);
+    border-radius: 6px; padding: 2px 6px; background: var(--nsoft);
+    white-space: nowrap; font-weight: 700;
+}
+.npos .npos-ghostbtn {
+    background: var(--ncard); border: 1.5px solid var(--nline); border-radius: 14px;
+    padding: 12px 16px; font-weight: 800; font-size: 13.5px; white-space: nowrap;
+    color: var(--nink); transition: 0.15s; display: inline-flex; align-items: center; gap: 8px;
+}
+.npos .npos-ghostbtn:hover { border-color: var(--np); color: var(--npd); }
+.npos .npos-ghostbtn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Search dropdown */
+.npos .npos-dd {
+    position: absolute; top: calc(100% + 8px); left: 0; right: 0; z-index: 40;
+    background: var(--ncard); border: 1px solid var(--nline); border-radius: 16px;
+    box-shadow: var(--nshadow); overflow: hidden;
+}
+.npos .npos-ddhead {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--nmut); font-weight: 800; padding: 12px 16px 4px;
+}
+.npos .npos-ddrow {
+    display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+    padding: 11px 16px; border-bottom: 1px dashed var(--nline); cursor: pointer; font-size: 13.5px;
+    color: var(--nink); transition: background 0.12s;
+}
+.npos .npos-ddrow:last-of-type { border-bottom: none; }
+.npos .npos-ddrow:hover, .npos .npos-ddrow-hl { background: var(--nsoft); }
+.npos .npos-ddname { display: block; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.npos .npos-ddcode { display: block; font-size: 11px; color: var(--nmut); }
+.npos .npos-ddprice { font-weight: 800; color: var(--npd); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.npos .npos-ddstock { font-size: 11px; font-weight: 800; white-space: nowrap; }
+.npos .npos-ddadd {
+    font-size: 11.5px; font-weight: 800; color: #fff; background: var(--np);
+    border-radius: 8px; padding: 6px 12px; white-space: nowrap;
+}
+.npos .npos-ddfoot { padding: 10px 16px; font-size: 11.5px; color: var(--nmut); background: var(--nsoft); line-height: 1.6; }
+.dark .npos .npos-ddfoot { background: rgba(253, 240, 246, 0.06); }
+
+/* Inline alert (scan errors) */
+.npos .npos-alert {
+    display: flex; align-items: flex-start; gap: 10px; margin-bottom: 16px;
+    background: #FEE2E2; border: 1px solid rgba(220, 38, 38, 0.25); border-radius: 12px;
+    padding: 10px 14px; font-size: 13.5px; color: #B91C1C;
+}
+.npos .npos-alert svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 2px; }
+.dark .npos .npos-alert { background: rgba(220, 38, 38, 0.15); color: #FCA5A5; }
+
+/* ── Main grid (mockup: wall 1fr | panel 300–400px) ─────────────────────── */
+.npos .npos-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (min-width: 1024px) {
+    .npos .npos-main { grid-template-columns: minmax(0, 1fr) clamp(310px, 30vw, 400px); }
+    .npos .npos-panel { position: sticky; top: 84px; max-height: calc(100vh - 108px); overflow-y: auto; }
+    .npos .npos-mob { display: none !important; }
+}
+
+/* ── Category chips ─────────────────────────────────────────────────────── */
+.npos .npos-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 4px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.npos .npos-chips::-webkit-scrollbar { height: 0; }
+.npos .npos-chip {
+    white-space: nowrap; padding: 8px 15px; border-radius: 999px;
+    background: var(--ncard); border: 1px solid var(--nline);
+    font-size: 13px; font-weight: 700; color: var(--nmut); transition: 0.15s;
+}
+.npos .npos-chip:hover { border-color: var(--np); color: var(--npd); }
+.npos .npos-chip-active { background: var(--np); color: #fff; border-color: var(--np); }
+.npos .npos-chip-active:hover { color: #fff; }
+
+/* ── Fast movers ────────────────────────────────────────────────────────── */
+.npos .npos-fastmove { display: flex; gap: 8px; align-items: center; overflow-x: auto; padding: 8px 0 4px; margin-bottom: 6px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.npos .npos-fastmove::-webkit-scrollbar { height: 0; }
+.npos .npos-fmlbl { font-size: 12px; font-weight: 800; color: var(--nmut); white-space: nowrap; }
+.npos .npos-fm {
+    white-space: nowrap; display: inline-flex; gap: 7px; align-items: center;
+    background: var(--ncard); border: 1px solid var(--nline); border-radius: 999px;
+    padding: 7px 13px; font-size: 12.5px; font-weight: 700; color: var(--nmut); transition: 0.15s;
+}
+.npos .npos-fm b { color: var(--npd); }
+.npos .npos-fm:hover { border-color: var(--np); background: var(--nsoft); color: var(--nink); }
+.npos .npos-fm:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── Dress wall tiles ───────────────────────────────────────────────────── */
+.npos .npos-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-top: 10px; }
+@media (max-width: 480px) { .npos .npos-wall { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.npos .npos-tile {
+    border: 1px solid var(--nline); border-radius: 16px; padding: 14px; text-align: left;
+    display: flex; flex-direction: column; gap: 6px; transition: 0.15s;
+    cursor: pointer; color: var(--nink);
+}
+.npos .npos-tile:hover { border-color: var(--np); box-shadow: 0 10px 22px rgba(216, 30, 123, 0.18); transform: translateY(-2px); }
+.npos .npos-tile:active { transform: translateY(0); }
+.npos .npos-tile-out { opacity: 0.55; cursor: not-allowed; }
+.npos .npos-tile-out:hover { transform: none; box-shadow: none; border-color: var(--nline); }
+.npos .npos-tile .npos-em { font-size: 30px; line-height: 1.15; filter: drop-shadow(0 3px 4px rgba(74, 14, 46, 0.18)); }
+.npos .npos-tname { font-weight: 800; font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.npos .npos-tcode { font-size: 10.5px; color: var(--nmut); font-weight: 600; }
+.npos .npos-tprice { color: var(--npd); font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; }
+.dark .npos .npos-tname { color: #FBEFF5; }
+.dark .npos .npos-tcode { color: var(--nmut); }
+
+/* Pastel identity gradients (mockup §2: 165deg pastels, radius 16) */
+.npos .npos-grad-0 { background: linear-gradient(165deg, #FFE4F0, #FFD3E2); }
+.npos .npos-grad-1 { background: linear-gradient(165deg, #F3E4F6, #E6D3EE); }
+.npos .npos-grad-2 { background: linear-gradient(165deg, #E2F7EC, #D2F1E1); }
+.npos .npos-grad-3 { background: linear-gradient(165deg, #FFF6D8, #FFEFC0); }
+.npos .npos-grad-4 { background: linear-gradient(165deg, #E4F0FF, #D2E5FF); }
+.npos .npos-grad-5 { background: linear-gradient(165deg, #FBF0DA, #F3E3B9); }
+.dark .npos .npos-grad-0 { background: linear-gradient(165deg, #4E1936, #3D1229); }
+.dark .npos .npos-grad-1 { background: linear-gradient(165deg, #41173F, #32102F); }
+.dark .npos .npos-grad-2 { background: linear-gradient(165deg, #14382A, #0F2A20); }
+.dark .npos .npos-grad-3 { background: linear-gradient(165deg, #463A16, #332B10); }
+.dark .npos .npos-grad-4 { background: linear-gradient(165deg, #16324A, #102438); }
+.dark .npos .npos-grad-5 { background: linear-gradient(165deg, #443618, #332910); }
+
+/* Size chips */
+.npos .npos-sizes { display: flex; gap: 5px; flex-wrap: wrap; }
+.npos .npos-size {
+    font-size: 11px; font-weight: 800; color: var(--nink); background: var(--ncard);
+    border: 1px solid var(--nline); border-radius: 7px; padding: 3px 9px;
+    cursor: pointer; transition: 0.12s; min-width: 24px; min-height: 24px;
+    display: inline-flex; align-items: center; justify-content: center;
+}
+.npos .npos-size:hover { background: var(--np); color: #fff; border-color: var(--np); }
+.npos .npos-size:disabled { opacity: 0.35; cursor: not-allowed; text-decoration: line-through; }
+.npos .npos-size:disabled:hover { background: var(--ncard); color: var(--nmut); border-color: var(--nline); }
+
+/* Stock badges (green / amber / red stay, mockup §2) */
+.npos .npos-badge { font-size: 10.5px; font-weight: 800; border-radius: 999px; padding: 3px 9px; align-self: flex-start; margin-top: 2px; }
+.npos .npos-badge-ok  { background: var(--nokbg); color: var(--noktx); }
+.npos .npos-badge-low { background: #FEF3E2; color: var(--namber); }
+.npos .npos-badge-out { background: #FEE2E2; color: #B91C1C; }
+.dark .npos .npos-badge-low { background: rgba(180, 83, 9, 0.2); color: #FCD34D; }
+.dark .npos .npos-badge-out { background: rgba(220, 38, 38, 0.18); color: #FCA5A5; }
+
+/* Empty wall */
+.npos .npos-wallempty {
+    border: 2px dashed var(--nline); border-radius: 16px; background: var(--ncard);
+    padding: 44px 20px; text-align: center;
+}
+.npos .npos-wallempty .npos-em { font-size: 34px; }
+.npos .npos-wallempty b { display: block; margin-top: 10px; font-weight: 800; color: var(--nink); }
+.npos .npos-wallempty span { display: block; margin-top: 4px; font-size: 13px; color: var(--nmut); }
+
+/* Keyboard legend */
+.npos .npos-legend { display: flex; gap: 6px 16px; flex-wrap: wrap; margin-top: 16px; font-size: 12px; color: var(--nmut); align-items: center; line-height: 2; }
+
+/* ── Right panel: Sale | Customer ───────────────────────────────────────── */
+.npos .npos-panel {
+    background: var(--ncard); border: 1px solid var(--nline);
+    border-radius: 18px; padding: 14px 16px 16px;
+    display: flex; flex-direction: column; gap: 12px;
+    box-shadow: 0 6px 24px rgba(74, 14, 46, 0.06);
+    scrollbar-width: thin;
+}
+.npos .npos-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--nsoft); border-radius: 12px; padding: 4px; }
+.npos .npos-tab { padding: 9px; border-radius: 9px; font-weight: 800; font-size: 13.5px; color: var(--nmut); transition: 0.15s; }
+.npos .npos-tab-active { background: var(--ncard); color: var(--npd); box-shadow: 0 2px 8px rgba(74, 14, 46, 0.10); }
+
+/* Invoice head */
+.npos .npos-invhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.npos .npos-invhead h2 { margin: 0; font-size: 16px; font-weight: 800; }
+.npos .npos-invno { font-size: 11px; font-weight: 800; color: var(--npd); background: var(--nsoft); border: 1px solid var(--nline); padding: 3px 9px; border-radius: 999px; }
+.npos .npos-clear { margin-left: auto; font-size: 12px; color: var(--nmut); border: 1px solid var(--nline); padding: 5px 10px; border-radius: 8px; background: var(--ncard); }
+.npos .npos-clear:hover { color: var(--nred); border-color: var(--nred); }
+
+/* Attached customer chip + held chips */
+.npos .npos-attach {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--nsoft); border: 1px dashed var(--np); border-radius: 12px;
+    padding: 8px 12px; font-size: 12.5px; font-weight: 700; color: var(--npd);
+}
+.npos .npos-attach svg { width: 16px; height: 16px; flex-shrink: 0; }
+.npos .npos-attach button { margin-left: auto; font-size: 11px; color: var(--nmut); font-weight: 700; }
+.npos .npos-attach button:hover { color: var(--nred); }
+.npos .npos-heldrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.npos .npos-heldlbl { font-weight: 800; color: var(--nmut); }
+.npos .npos-heldchip {
+    display: inline-flex; align-items: center; gap: 4px; background: var(--ncard);
+    border: 1px solid var(--nline); border-radius: 999px; padding: 3px 6px 3px 10px;
+}
+.npos .npos-heldchip button { font-weight: 700; color: var(--nink); font-size: 12px; }
+.npos .npos-heldchip button:hover { color: var(--npd); }
+.npos .npos-heldchip .npos-heldx { color: var(--nmut); padding: 2px; border-radius: 999px; }
+.npos .npos-heldchip .npos-heldx:hover { color: var(--nred); }
+.npos .npos-heldchip svg { width: 14px; height: 14px; }
+
+/* Cart rows */
+.npos .npos-cartlist { list-style: none; margin: 0; padding: 0; }
+.npos .npos-crow { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px dashed var(--nline); }
+.npos .npos-crow:last-child { border-bottom: none; }
+.npos .npos-cem { font-size: 18px; line-height: 1.2; }
+.npos .npos-cmeta { flex: 1; min-width: 0; }
+.npos .npos-cname { font-size: 13px; font-weight: 700; color: var(--nink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+.npos .npos-cclear { background: #FEF3E2; color: var(--namber); border-radius: 6px; padding: 1px 7px; font-size: 10px; font-weight: 800; margin-left: 4px; }
+.dark .npos .npos-cclear { background: rgba(180, 83, 9, 0.2); color: #FCD34D; }
+.npos .npos-csub { font-size: 11.5px; color: var(--nmut); margin: 1px 0 0; }
+.npos .npos-csub b { color: var(--npd); }
+.npos .npos-cctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.npos .npos-stepper { display: inline-flex; align-items: center; gap: 6px; }
+.npos .npos-step {
+    width: 26px; height: 26px; border-radius: 8px; background: var(--nsoft);
+    border: 1px solid var(--nline); display: inline-grid; place-items: center;
+    font-weight: 800; color: var(--npd); font-size: 14px; line-height: 1;
+}
+.npos .npos-step:hover:not(:disabled) { background: var(--np); border-color: var(--np); color: #fff; }
+.npos .npos-step:disabled { opacity: 0.4; cursor: not-allowed; }
+.npos .npos-qty { min-width: 18px; text-align: center; font-weight: 800; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.npos .npos-disclbl { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--nmut); }
+.npos .npos-disc {
+    width: 76px; border: 1px solid var(--nline); border-radius: 8px; padding: 4px 8px;
+    font-size: 12px; text-align: right; background: var(--ncard); color: var(--nink);
+    font-variant-numeric: tabular-nums;
+}
+.npos .npos-disc:focus { border-color: var(--np); }
+.npos .npos-diserr { width: 100%; font-size: 11px; color: var(--nred); margin: 0; }
+.npos .npos-cline { font-weight: 800; font-size: 13.5px; min-width: 64px; text-align: right; color: var(--nink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.npos .npos-cline-low { color: var(--namber); }
+.npos .npos-del { color: #B91C1C; font-size: 12px; padding: 4px; border-radius: 6px; flex-shrink: 0; }
+.npos .npos-del:hover { background: #FEE2E2; }
+.npos .npos-del:disabled { opacity: 0.4; cursor: wait; }
+.dark .npos .npos-del:hover { background: rgba(220, 38, 38, 0.15); }
+.npos .npos-emptcart { font-size: 13px; color: var(--nmut); text-align: center; padding: 18px 12px; background: var(--nsoft); border-radius: 12px; margin: 0; }
+
+/* Totals */
+.npos .npos-totals { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; margin: 0; }
+.npos .npos-trow { display: flex; justify-content: space-between; color: var(--nmut); font-variant-numeric: tabular-nums; }
+.npos .npos-tgrand {
+    font-size: 17px; font-weight: 800; color: var(--nink);
+    border-top: 1px solid var(--nline); padding-top: 8px; margin-top: 2px;
+}
+.npos .npos-tgrand dd { color: var(--npd); }
+
+/* Collect button (the rose moment) */
+.npos .npos-collect {
+    background: var(--np); color: #fff; border-radius: 12px; padding: 13px 12px;
+    font-weight: 800; font-size: 14.5px;
+    box-shadow: 0 8px 20px rgba(216, 30, 123, 0.35); transition: 0.15s;
+    display: flex; width: 100%; align-items: center; justify-content: center; gap: 8px;
+}
+.npos .npos-collect:hover:not(:disabled) { background: var(--npd); transform: translateY(-1px); }
+.npos .npos-collect:disabled { opacity: 0.55; cursor: not-allowed; }
+.npos .npos-collect svg { width: 16px; height: 16px; }
+.npos .npos-hint { font-size: 11.5px; color: var(--nmut); line-height: 1.55; margin: 0; }
+
+/* ── Customer pane ──────────────────────────────────────────────────────── */
+.npos .npos-input {
+    min-width: 0; flex: 1; border: 1.5px solid var(--nline); border-radius: 12px;
+    padding: 11px 14px; font-size: 14px; background: var(--ncard); color: var(--nink);
+    width: 100%;
+}
+.npos .npos-input::placeholder { color: var(--nmut); opacity: 0.8; }
+.npos .npos-input:focus { border-color: var(--np); }
+.npos .npos-btn {
+    background: var(--np); color: #fff; font-weight: 800; font-size: 13px;
+    border-radius: 12px; padding: 11px 16px; white-space: nowrap; transition: 0.15s;
+}
+.npos .npos-btn:hover:not(:disabled) { background: var(--npd); }
+.npos .npos-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.npos .npos-btn-sm { padding: 9px 14px; font-size: 12.5px; }
+.npos .npos-state {
+    font-size: 13px; color: var(--nmut); text-align: center; padding: 14px 10px;
+    background: var(--nsoft); border-radius: 12px; line-height: 1.6; margin: 0;
+}
+.npos .npos-ccard { display: flex; flex-direction: column; gap: 10px; background: var(--ncard); border: 1px solid var(--nline); border-radius: 14px; padding: 14px; }
+.npos .npos-cc-top { display: flex; gap: 10px; align-items: center; }
+.npos .npos-av {
+    width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
+    background: linear-gradient(135deg, #F5A6C8, #D81E7B); color: #fff;
+    display: grid; place-items: center; font-weight: 800; font-size: 15px;
+}
+.npos .npos-cc-name { font-weight: 800; font-size: 14.5px; color: var(--nink); display: block; }
+.npos .npos-cc-phone { font-size: 12px; color: var(--nmut); display: block; }
+.npos .npos-cc-visits {
+    margin-left: auto; text-align: center; background: var(--nsoft);
+    border: 1px solid var(--nline); border-radius: 10px; padding: 6px 12px;
+}
+.npos .npos-cc-visits small { display: block; font-size: 10px; font-weight: 800; color: var(--nmut); text-transform: uppercase; letter-spacing: 0.04em; }
+.npos .npos-cc-visits b { font-size: 14px; color: var(--nink); }
+.npos .npos-cc-stats { display: flex; gap: 8px; }
+.npos .npos-cc-stat { flex: 1; background: var(--nsoft); border-radius: 10px; padding: 8px 10px; text-align: center; }
+.npos .npos-cc-stat b { display: block; font-size: 13px; color: var(--nink); font-variant-numeric: tabular-nums; }
+.npos .npos-cc-stat span { font-size: 10.5px; color: var(--nmut); font-weight: 700; }
+.npos .npos-cc-last { font-size: 11.5px; color: var(--nmut); }
+.npos .npos-cc-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.npos .npos-btn-gold { background: var(--ngold); color: #fff; border-radius: 10px; padding: 11px; font-weight: 800; font-size: 12.5px; }
+.npos .npos-btn-gold:hover:not(:disabled) { filter: brightness(0.95); }
+.npos .npos-btn-gold:disabled { opacity: 0.45; cursor: not-allowed; }
+.npos .npos-attached-ok {
+    display: grid; place-items: center; border-radius: 10px; padding: 11px;
+    background: var(--nokbg); color: var(--noktx); font-weight: 800; font-size: 12.5px;
+}
+.npos .npos-cerr { font-size: 12px; color: var(--nred); margin: 0; }
+.npos .npos-okline { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--noktx); margin: 0; }
+.npos .npos-okline svg { width: 14px; height: 14px; }
+
+/* ── Checkout pane (.ncheckout — embedded by the Checkout component) ────── */
+.npos .ncheckout { display: flex; flex-direction: column; gap: 10px; }
+.npos .ncheckout .npos-chead { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--nline); padding-top: 12px; }
+.npos .ncheckout .npos-chead h3 { margin: 0; font-size: 14px; font-weight: 800; }
+.npos .ncheckout .npos-cclose { margin-left: auto; color: var(--nmut); padding: 4px; border-radius: 8px; }
+.npos .ncheckout .npos-cclose:hover { color: var(--nred); background: var(--nsoft); }
+.npos .ncheckout .npos-cclose svg { width: 16px; height: 16px; }
+
+.npos .ncheckout .npos-success {
+    background: var(--nokbg); border-radius: 14px; padding: 18px 16px; text-align: center;
+    border: 1px solid rgba(11, 122, 85, 0.2);
+}
+.npos .ncheckout .npos-success .npos-em { font-size: 34px; }
+.npos .ncheckout .npos-success b { display: block; margin-top: 4px; font-size: 15px; font-weight: 800; color: var(--noktx); }
+.npos .ncheckout .npos-success .npos-success-meta { margin: 2px 0 0; font-size: 13px; color: var(--noktx); opacity: 0.85; font-variant-numeric: tabular-nums; }
+.npos .ncheckout .npos-changeret {
+    margin-top: 12px; background: var(--ncard); border-radius: 12px; padding: 10px 12px;
+    text-align: left; border: 1px solid rgba(11, 122, 85, 0.25);
+}
+.npos .ncheckout .npos-changeret small { display: block; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--noktx); opacity: 0.8; }
+.npos .ncheckout .npos-changeret b { margin-top: 0; font-size: 22px; color: var(--noktx); }
+.npos .ncheckout .npos-success-actions { margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+.npos .ncheckout .npos-lbl { font-size: 11px; font-weight: 800; color: var(--nmut); text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 6px; }
+.npos .ncheckout .npos-paygrid { display: flex; flex-wrap: wrap; gap: 6px; }
+.npos .ncheckout .npos-paychip {
+    border: 1.5px solid var(--nline); background: var(--ncard); border-radius: 10px;
+    padding: 8px 13px; font-size: 12px; font-weight: 800; color: var(--nmut); transition: 0.15s;
+}
+.npos .ncheckout .npos-paychip:hover { border-color: var(--np); color: var(--npd); }
+.npos .ncheckout .npos-paychip-active { background: var(--np); border-color: var(--np); color: #fff; }
+.npos .ncheckout .npos-paychip-active:hover { color: #fff; }
+
+.npos .ncheckout .npos-tenderwrap { position: relative; flex: 1; min-width: 0; }
+.npos .ncheckout .npos-cur { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--nmut); pointer-events: none; }
+.npos .ncheckout .npos-tender {
+    width: 100%; border: 1.5px solid var(--nline); border-radius: 12px;
+    padding: 10px 12px 10px 30px; font-size: 17px; font-weight: 800; text-align: right;
+    background: var(--ncard); color: var(--nink); font-variant-numeric: tabular-nums;
+}
+.npos .ncheckout .npos-tender:focus { border-color: var(--np); }
+.npos .ncheckout .npos-quick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.npos .ncheckout .npos-quicklbl { font-size: 11px; font-weight: 800; color: var(--nmut); }
+.npos .ncheckout .npos-qbtn {
+    border: 1.5px solid var(--nline); background: var(--ncard); border-radius: 999px;
+    padding: 6px 11px; font-size: 12px; font-weight: 800; color: var(--nmut);
+    font-variant-numeric: tabular-nums; transition: 0.15s;
+}
+.npos .ncheckout .npos-qbtn:hover { border-color: var(--np); background: var(--nsoft); color: var(--npd); }
+.npos .ncheckout .npos-qexact { color: var(--npd); }
+
+/* Change / short row */
+.npos .ncheckout .npos-change {
+    background: var(--nsoft); border: 1px dashed var(--np); border-radius: 12px;
+    padding: 10px 14px; display: flex; flex-direction: column; gap: 2px;
+}
+.npos .ncheckout .npos-change-row { display: flex; justify-content: space-between; align-items: center; }
+.npos .ncheckout .npos-change-lbl { font-size: 13px; font-weight: 600; color: var(--nmut); }
+.npos .ncheckout .npos-change-lbl b { font-variant-numeric: tabular-nums; color: var(--nink); }
+.npos .ncheckout .npos-change-amt { font-size: 20px; font-weight: 800; color: var(--npd); font-variant-numeric: tabular-nums; }
+.npos .ncheckout .npos-change-short { font-size: 13px; font-weight: 800; color: var(--nred); margin: 2px 0 0; }
+.npos .ncheckout .npos-change-exact { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 800; color: var(--noktx); margin: 2px 0 0; }
+.npos .ncheckout .npos-change-exact svg { width: 13px; height: 13px; }
+
+.npos .ncheckout .npos-notebtn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--nmut); }
+.npos .ncheckout .npos-notebtn:hover { color: var(--npd); }
+.npos .ncheckout .npos-note { margin-top: 8px; width: 100%; resize: vertical; }
+
+/* ── Mobile bar ─────────────────────────────────────────────────────────── */
+.npos .npos-mob {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 60;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: var(--ncard); border-top: 1px solid var(--nline); padding: 10px 14px;
+    box-shadow: 0 -6px 20px rgba(74, 14, 46, 0.12);
+}
+.npos .npos-mob-info { font-size: 13px; font-weight: 800; color: var(--nink); }
+.npos .npos-mob-info small { display: block; font-size: 11px; color: var(--nmut); font-weight: 600; }
+.npos .npos-mob-btn {
+    background: var(--np); color: #fff; font-weight: 800; font-size: 13px;
+    padding: 10px 16px; border-radius: 10px; white-space: nowrap;
+}
+@media (max-width: 1023px) { .npos { padding-bottom: 74px; border-radius: 14px; } }
+
+/* ── Reduced motion (docs/30: confetti + lifts off) ─────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+    .npos .npos-tile, .npos .npos-collect { transition: none; }
+    .npos .npos-tile:hover, .npos .npos-collect:hover:not(:disabled) { transform: none; }
+    .npos .pos-confetti { display: none; }
+}

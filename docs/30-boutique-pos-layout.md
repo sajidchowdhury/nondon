@@ -73,3 +73,47 @@ files (one inline `<style>` for the confetti keyframe), and (d) was statically c
 bracket/paren balance on every touched file (which caught a real stray `)` before commit), Alpine expression
 syntax via `scripts/check_alpine_syntax.js`, Blade directive balance, HTML tag balance. None of that replaces
 step 1–4 above.
+
+## 7. The premium skin pass (2026-12-28, later the same day)
+
+The owner viewed the boutique layout, found it plain (screenshot: correct arrangement, gray/emerald
+rendering), and asked for the mockup's premium rose boutique LOOK — "check if it's possible with the
+existing CSS kit; if not, integrate the style for the POS page only."
+
+**The kit answer: no.** `--color-brand-600` is pinned emerald `#16a34a` system-wide (docs/22 §3.1) and
+every primary button, link, focus ring and active nav state in the ERP reads it — retinting the tokens
+would repaint all ~76 views and break the F-03 anti-drift rule from the wrong side. The owner's own
+suggested escape was taken: a second palette, SCOPED to this page only.
+
+**What landed (commit `feat(pos): the premium boutique skin`):**
+
+- `resources/css/pos.css` — NEW file, plain CSS on purpose (no `@import "tailwindcss"`: it cannot leak
+  utilities into the app build and survives a stale Tailwind scan with the skin intact). The mockup's
+  tokens — rose `#D81E7B`, dark rose `#A9145E`, deep plum `#4A0E2E`, ink `#2E1220`, muted `#8A6B7B`,
+  hairline `#F2D8E4`, blush `#FDF0F6`, page `#FFFAFC`, gold `#D4A24E` — every rule namespaced under
+  `.npos` (the boutique wrapper) or `.npos .ncheckout` (the embedded Checkout pane). Includes the six
+  pastel tile identity gradients (`.npos-grad-0..5`, 165deg, radius 16), the full `.dark .npos` set
+  (deep-plum surfaces, same rose accents), rose focus rings, and the `prefers-reduced-motion` cut.
+- Loaded ONLY on the POS screen: `vite.config.js` gained the input; `layouts/app.blade.php` gained an
+  (otherwise empty) `@stack('styles')` after `@vite`; the boutique view pushes `@vite(['resources/css/pos.css'])`.
+  Every other page builds and loads byte-for-byte as before.
+- `point-of-sale-boutique.blade.php` + `checkout-boutique.blade.php` — RE-CLASSED, not rewritten. Every
+  `wire:` / `x-` directive, translated string the suite asserts on, `wire:key` and `aria-label` is
+  byte-identical to §2's markup (the docs/29 lesson applied before anything shipped). Tailwind keeps only
+  structural utilities (flex/grid/truncate); all color, shape, shadow, border and type treatment moved to
+  the skin classes.
+- `PointOfSale::boutiqueData()` — `$palettes` now emits the skin gradient class names (`npos-grad-*`)
+  instead of Tailwind gradient utilities; nothing else in the component changed.
+- Confetti recolored to the mockup palette (rose `#D81E7B`, blush, gold, mint, sky, butter).
+
+**Verification in the authoring sandbox (no PHP, no Livewire — iron rule 8 applies):** a real
+`npm install && npm run build` (pos.css bundles at 23.67 kB / 4.76 kB gzip, app.css untouched in
+behavior); a static checker covering Blade directive + chain balance, HTML tag balance, Alpine brace
+balance, ALL `PosBoutiqueLayoutTest`-asserted strings present, all 129 `npos-*` classes used by the
+markup defined in pos.css, 31 wiring anchors intact, zero emerald references in the skin; and a static
+preview page built from the real bundle CSS screenshot at 1440 px (wall + open dropdown + checkout),
+in class-mode dark, and at 390 px — the mockup look confirmed in all three. The owner-side protocol in
+§5 is unchanged and now has ONE extra mandatory first step: `vite.config.js` gained an input, so the
+asset build MUST be rerun (`docker compose run --rm node`) or the POS renders without the skin. If the
+rose look is ever not wanted: `NONDON_POS_LAYOUT=classic` (untouched) — and the skin file can be
+deleted with the `@push` block without any other change.
