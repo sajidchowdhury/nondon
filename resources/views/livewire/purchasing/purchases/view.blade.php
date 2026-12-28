@@ -13,7 +13,7 @@
             @endcan
             @can('confirm', $purchase)
             <button type="button" wire:loading.attr="disabled" wire:target="confirm"
-                    @click="$dispatch('confirm', { id: 'purchase-confirm', tone: 'brand', title: @js(__('Confirm purchase')), message: @js(__('Confirm this purchase? Sizes can still be assigned afterwards, before receiving.')), confirmText: @js(__('Confirm Purchase')) })"
+                    @click="$dispatch('confirm', { id: 'purchase-confirm', tone: 'brand', title: @js(__('Confirm purchase')), message: @js(__('Confirm this purchase?')), confirmText: @js(__('Confirm Purchase')) })"
                     class="inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                 {{ __('Confirm Purchase') }}
             </button>

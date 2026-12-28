@@ -50,7 +50,7 @@ class PurchaseView extends Component
 
         try {
             $purchasingService->confirmPurchase($this->purchase);
-            session()->flash('success', __('Purchase confirmed — assign sizes before receiving goods.'));
+            session()->flash('success', __('Purchase confirmed — ready to receive goods.'));
             $this->refreshPurchase();
         } catch (ValidationException $e) {
             foreach ($e->errors() as $field => $messages) {
