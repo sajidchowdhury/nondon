@@ -5,10 +5,22 @@
             <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('Product catalog with sizes and pricing.') }}</p>
         </div>
         @can('create', \App\Modules\Catalog\Models\Product::class)
-        <a href="{{ route('products.create') }}" wire:navigate
-           class="mt-4 sm:mt-0 inline-flex items-center px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
-            {{ __('Add Product') }}
-        </a>
+        <div class="mt-4 sm:mt-0 flex items-center gap-2">
+            @can('import', \App\Modules\Catalog\Models\Product::class)
+            <a href="{{ route('products.import') }}" wire:navigate
+               class="inline-flex items-center px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+                {{ __('Bulk Import') }}
+            </a>
+            <a href="{{ route('products.images') }}" wire:navigate
+               class="inline-flex items-center px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+                {{ __('Product Images') }}
+            </a>
+            @endcan
+            <a href="{{ route('products.create') }}" wire:navigate
+               class="inline-flex items-center px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
+                {{ __('Add Product') }}
+            </a>
+        </div>
         @endcan
     </div>
 
@@ -55,7 +67,16 @@
             <tbody class="divide-y divide-border" wire:loading.remove.delay>
                 @forelse($products as $product)
                 <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/60">
-                    <x-ui.table.td class="font-medium text-gray-900! dark:text-white!">{{ $product->code }}</x-ui.table.td>
+                    <x-ui.table.td class="font-medium text-gray-900! dark:text-white!">
+                        <div class="flex items-center gap-2">
+                            @if($product->image_url)
+                            <img src="{{ $product->image_url }}" alt="{{ $product->name }}" class="size-8 rounded object-cover border border-border" />
+                            @else
+                            <span class="inline-flex size-8 items-center justify-center rounded bg-gray-100 dark:bg-gray-700 text-xs font-semibold text-gray-500 dark:text-gray-400">{{ mb_substr($product->name, 0, 1) }}</span>
+                            @endif
+                            {{ $product->code }}
+                        </div>
+                    </x-ui.table.td>
                     <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $product->name }}</x-ui.table.td>
                     <x-ui.table.td>{{ $product->category ?? __('N/A') }}</x-ui.table.td>
                     <x-ui.table.td>
