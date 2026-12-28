@@ -328,4 +328,18 @@ class Purchase extends Model
     {
         return (int) $this->items()->sum('received_quantity');
     }
+
+    /**
+     * How many lines are still waiting for a size assignment.
+     *
+     * The deferred-size flow (owner request, 2026-12-28): purchases are
+     * entered product-only, sizes are distributed on the invoice later.
+     * This count drives the "assign sizes before receiving" banner.
+     */
+    public function sizeAssignmentPendingCount(): int
+    {
+        return $this->items
+            ->filter(fn (PurchaseItem $item) => $item->needsSizeAssignment())
+            ->count();
+    }
 }

@@ -68,22 +68,38 @@
                         @php
                             $remaining = $item->remainingQuantity();
                             $isFullyReceived = $remaining <= 0;
+                            $needsSizes = $item->needsSizeAssignment();
                         @endphp
-                        <tr class="{{ $isFullyReceived ? 'opacity-50' : '' }}">
+                        <tr class="{{ ($isFullyReceived || $needsSizes) ? 'opacity-60' : '' }}">
                             <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $item->product?->code }} — {{ $item->product?->name }}</x-ui.table.td>
-                            <x-ui.table.td>{{ $item->productSize?->size_label ?? __('N/A') }}</x-ui.table.td>
+                            <x-ui.table.td>
+                                @if($needsSizes)
+                                    <span class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-600/20 dark:bg-amber-950/50 dark:text-amber-300">
+                                        {{ __('Unassigned') }}
+                                    </span>
+                                @else
+                                    {{ $item->productSize?->size_label ?? __('N/A') }}
+                                @endif
+                            </x-ui.table.td>
                             <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $item->ordered_quantity }}</x-ui.table.td>
                             <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $item->received_quantity }}</x-ui.table.td>
                             <x-ui.table.td numeric class="{{ $remaining > 0 ? 'text-gray-900! dark:text-white!' : 'text-gray-400!' }}">{{ $remaining }}</x-ui.table.td>
                             <x-ui.table.td class="text-right">
-                                <input type="number"
-                                       min="0"
-                                       max="{{ $remaining }}"
-                                       wire:model.live="receivedQuantities.{{ $item->id }}"
-                                       placeholder="0"
-                                       @disabled($isFullyReceived || !$purchase->canBeReceived())
-                                       class="block w-24 ml-auto px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-right focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white">
-                                @error("receivedQuantities.{{ $item->id }}") <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                                @if($needsSizes)
+                                    <a href="{{ route('purchases.show', $purchase) }}" wire:navigate
+                                       class="text-xs text-brand-600 hover:text-brand-700 dark:text-brand-400">
+                                        {{ __('Assign sizes first') }}
+                                    </a>
+                                @else
+                                    <input type="number"
+                                           min="0"
+                                           max="{{ $remaining }}"
+                                           wire:model.live="receivedQuantities.{{ $item->id }}"
+                                           placeholder="0"
+                                           @disabled($isFullyReceived || !$purchase->canBeReceived())
+                                           class="block w-24 ml-auto px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-right focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-700 dark:text-white">
+                                    @error("receivedQuantities.{{ $item->id }}") <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                                @endif
                             </x-ui.table.td>
                         </tr>
                         @endforeach

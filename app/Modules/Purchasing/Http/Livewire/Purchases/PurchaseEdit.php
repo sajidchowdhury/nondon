@@ -118,6 +118,15 @@ class PurchaseEdit extends Component
     {
         $this->authorize('update', $this->purchase);
 
+        // Drop untouched ghost rows (an "Add Item" click appends one) so a
+        // finished edit never needs a delete-click before saving.
+        $this->items = array_values(array_filter(
+            $this->items,
+            fn ($item) => trim((string) ($item['product_id'] ?? '')) !== ''
+                || trim((string) ($item['ordered_quantity'] ?? '')) !== ''
+                || trim((string) ($item['unit_cost'] ?? '')) !== ''
+        ));
+
         $validated = $this->validate();
 
         try {

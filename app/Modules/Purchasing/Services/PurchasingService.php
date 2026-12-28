@@ -222,6 +222,150 @@ class PurchasingService
     }
 
     /**
+     * Split a sizeless purchase line across the product's sizes.
+     *
+     * THE DEFERRED-SIZE STEP (owner request, 2026-12-28). Purchases are
+     * entered WITHOUT sizes — the buyer knows "50 pcs of Product A" but not
+     * the breakdown. When the parcel is sorted, the line is distributed:
+     * 50 pcs → size 32 ×25 + size 34 ×25. Every generated size row inherits
+     * the SAME unit_cost — all sizes of one product are purchased at one
+     * price, so size-wise costing never needs a second thought.
+     *
+     * The split replaces the line with one row per size (qty > 0) plus — if
+     * the distribution covers only part of the order — a leftover row that
+     * keeps product_size_id = null and the remaining quantity, ready for a
+     * later split. Rows already being received (received_quantity > 0) can
+     * never be split: their garments would lose their line.
+     *
+     * @param  array<int, int>  $sizeQuantities  product_size_id => quantity
+     *
+     * @throws ValidationException
+     */
+    public function splitItemSizes(Purchase $purchase, int $itemId, array $sizeQuantities): Purchase
+    {
+        if (! in_array($purchase->status, [Purchase::STATUS_DRAFT, Purchase::STATUS_CONFIRMED], true)) {
+            throw ValidationException::withMessages([
+                'sizes' => __('Only draft or confirmed purchases can have sizes assigned.'),
+            ]);
+        }
+
+        $item = $purchase->items()->whereKey($itemId)->first();
+        if (! $item) {
+            throw ValidationException::withMessages([
+                'sizes' => __('Line not found on this purchase.'),
+            ]);
+        }
+
+        if ($item->product_size_id !== null) {
+            throw ValidationException::withMessages([
+                'sizes' => __('This line already carries a size. Only lines without a size can be assigned.'),
+            ]);
+        }
+
+        if ($item->received_quantity > 0) {
+            throw ValidationException::withMessages([
+                'sizes' => __('Receiving already started on this line — its sizes can no longer be changed.'),
+            ]);
+        }
+
+        $product = $item->product;
+        $activeSizeIds = $product ? $product->sizes()->active()->pluck('id')->all() : [];
+
+        if (empty($activeSizeIds)) {
+            throw ValidationException::withMessages([
+                'sizes' => __('This product has no sizes to assign.'),
+            ]);
+        }
+
+        $assigned = 0;
+        $clean = [];
+
+        foreach ($sizeQuantities as $sizeId => $qty) {
+            $qty = (int) $qty;
+
+            if ($qty <= 0) {
+                continue;
+            }
+
+            if (! in_array((int) $sizeId, array_map('intval', $activeSizeIds), true)) {
+                throw ValidationException::withMessages([
+                    'sizes' => __('A selected size does not belong to :product.', ['product' => $product?->name ?? 'this product']),
+                ]);
+            }
+
+            if (isset($clean[(int) $sizeId])) {
+                throw ValidationException::withMessages([
+                    'sizes' => __('Size :label appears more than once.', ['label' => $sizeId]),
+                ]);
+            }
+
+            $clean[(int) $sizeId] = $qty;
+            $assigned += $qty;
+        }
+
+        if ($assigned === 0) {
+            throw ValidationException::withMessages([
+                'sizes' => __('Enter a quantity for at least one size.'),
+            ]);
+        }
+
+        if ($assigned > $item->ordered_quantity) {
+            throw ValidationException::withMessages([
+                'sizes' => __(
+                    'The size quantities (:assigned) exceed the ordered quantity (:ordered).',
+                    ['assigned' => $assigned, 'ordered' => $item->ordered_quantity]
+                ),
+            ]);
+        }
+
+        $originalOrdered = (int) $item->ordered_quantity;
+
+        return DB::transaction(function () use ($purchase, $item, $clean, $assigned, $originalOrdered) {
+            foreach ($clean as $sizeId => $qty) {
+                PurchaseItem::create([
+                    'purchase_id' => $purchase->id,
+                    'product_id' => $item->product_id,
+                    'product_size_id' => $sizeId,
+                    'ordered_quantity' => $qty,
+                    'received_quantity' => 0,
+                    'unit_cost' => $item->unit_cost,
+                ]);
+            }
+
+            $unassigned = $originalOrdered - $assigned;
+
+            if ($unassigned > 0) {
+                $item->update(['ordered_quantity' => $unassigned]);
+            } else {
+                $item->delete();
+            }
+
+            // The split redistributes the same pieces at the same unit cost,
+            // so the ordered total is unchanged — recomputed anyway as the
+            // single source of truth after every line mutation.
+            $total = round((float) $purchase->items()->get()->sum(fn ($i) => (float) $i->ordered_quantity * (float) $i->unit_cost), 2);
+
+            $purchase->update(['total_cost' => $total]);
+
+            $purchase->auditCustomAction(
+                'sizes_assigned',
+                [
+                    'purchase_item_id' => $item->id,
+                    'product_id' => $item->product_id,
+                    'ordered_quantity' => $originalOrdered,
+                ],
+                [
+                    'sizes' => $clean,
+                    'unassigned' => $unassigned,
+                ],
+                __('Size assignment for purchase :number', ['number' => $purchase->purchase_number]),
+            );
+
+            return $purchase->fresh();
+        });
+    }
+
+    /**
      * Cancel a draft or confirmed purchase.
      *
      * @throws ValidationException
