@@ -3,6 +3,7 @@
 namespace App\Modules\Purchasing\Services;
 
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Catalog\Models\ProductSize;
 use App\Modules\Organization\Models\FiscalYear;
 use App\Modules\Purchasing\Models\Purchase;
 use App\Modules\Purchasing\Models\PurchaseItem;
@@ -25,7 +26,8 @@ class PurchasingService
      *                       - notes: string|null
      *                       - items: array (required, at least 1) {
      *                       - product_id: int
-     *                       - product_size_id: int|null
+     *                       - product_size_id: int|null (when set: an ACTIVE
+     *                       size of this product — sizes are chosen at entry)
      *                       - ordered_quantity: int (> 0)
      *                       - unit_cost: float (>= 0)
      *                       }
@@ -85,6 +87,18 @@ class PurchasingService
                 throw ValidationException::withMessages([
                     "items.{$index}.unit_cost" => __('Unit cost cannot be negative.'),
                 ]);
+            }
+
+            // A size chosen at entry must be an active size of the line's own
+            // product — foreign or inactive sizes are refused, never guessed.
+            if (! empty($item['product_size_id'])) {
+                $size = ProductSize::find($item['product_size_id']);
+
+                if (! $size || ! $size->is_active || (int) $size->product_id !== (int) $item['product_id']) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.product_size_id" => __('The selected size does not belong to this product or is inactive.'),
+                    ]);
+                }
             }
         }
 
