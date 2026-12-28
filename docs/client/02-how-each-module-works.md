@@ -16,7 +16,7 @@ A product is the design — for example a kurti in a certain colour. Each produc
 
 ## 2.3 Purchasing, receiving and labels
 
-A purchase records what you ordered from a supplier and at what cost. When the goods arrive, the receiving step registers the pieces one by one: the system creates the garment record, generates its barcode and fiscal-year serial, and prints the labels. The purchase cost is confidential: only the admin sees it; the other screens show the selling price only. Supplier payments are recorded against the supplier so that you always know what is owed.
+A purchase records what you bought from a supplier and at what cost. Buying is one step: pick the product, enter the sales price, the purchase price, the size and the quantity, add it to the list, and press **Save & Receive** — the purchase is final and the goods are received at that same moment. The system creates every garment record, generates its barcode and fiscal-year serial, books the goods receipt, and puts the pieces into stock automatically; there is no separate receiving step to visit afterwards. The purchase cost is confidential: only the admin sees it; the other screens show the selling price only. Supplier payments are recorded against the supplier so that you always know what is owed.
 
 ## 2.4 Stock: what is where, and whether it can be sold
 

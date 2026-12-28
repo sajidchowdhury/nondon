@@ -13,6 +13,7 @@ use App\Modules\Organization\Models\FiscalYear;
 use App\Modules\Purchasing\Events\PurchaseReceived;
 use App\Modules\Purchasing\Models\GoodsReceipt;
 use App\Modules\Purchasing\Models\Purchase;
+use App\Modules\Purchasing\Models\PurchaseItem;
 use App\Modules\Purchasing\Models\Supplier;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -267,6 +268,63 @@ class ReceivingService
 
             return $receipt->fresh();
         });
+    }
+
+    /**
+     * Receive EVERY outstanding line of a purchase in one atomic receipt —
+     * the auto-receiving step of the one-step flow (owner request,
+     * 2026-12-28): "after final the product will be received automatically,
+     * no need another step". The moment a purchase is confirmed, its goods
+     * are in stock — there is no separate receiving visit.
+     *
+     * This is a thin full-quantity wrapper over receiveGoods(): the same
+     * WF-1 transaction (garment identities, goods_receipt movements, the
+     * GoodsReceipt row, the supplier-money accrual, the status flip, the
+     * audit trail and the PurchaseReceived event) runs unchanged — only the
+     * quantity map is built here, as "every line, everything remaining".
+     *
+     * @throws ValidationException when a line still waits for its size
+     *                             assignment (legacy data only — one-step
+     *                             entry decides the size at the cart) or
+     *                             when nothing remains to receive
+     */
+    public function receiveAll(Purchase $purchase, User $receivedBy, ?string $notes = null): GoodsReceipt
+    {
+        $purchase->load('items');
+
+        // A line whose sized product still has no size can never be received
+        // (a garment identity always carries a size). One-step entry makes
+        // this impossible; only legacy rows can hit it.
+        $pending = $purchase->items->filter(fn (PurchaseItem $item) => $item->needsSizeAssignment());
+
+        if ($pending->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'purchase' => __('This purchase still has lines without a size assignment — assign their sizes first.'),
+            ]);
+        }
+
+        $quantities = [];
+
+        foreach ($purchase->items as $item) {
+            $remaining = $item->remainingQuantity();
+
+            if ($remaining > 0) {
+                $quantities[$item->id] = $remaining;
+            }
+        }
+
+        if ($quantities === []) {
+            throw ValidationException::withMessages([
+                'purchase' => __('There is nothing left to receive on this purchase.'),
+            ]);
+        }
+
+        return $this->receiveGoods(
+            $purchase,
+            $quantities,
+            $receivedBy,
+            $notes ?? __('Auto-received when the purchase was finalized.'),
+        );
     }
 
     /**

@@ -4,6 +4,8 @@ use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductPrice;
 use App\Modules\Catalog\Models\ProductSize;
 use App\Modules\Catalog\Services\PriceService;
+use App\Modules\Inventory\Models\Garment;
+use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Organization\Models\FiscalYear;
 use App\Modules\Purchasing\Http\Livewire\Purchases\PurchaseCreate;
 use App\Modules\Purchasing\Http\Livewire\Purchases\PurchaseEdit;
@@ -290,7 +292,11 @@ describe('purchase quick entry — create screen', function () {
 
         expect($purchase->status)->toBe(Purchase::STATUS_DRAFT)
             ->and($item->product_size_id)->toBe((int) $size32->id)
-            ->and((float) $item->unit_cost)->toBe(400.00);
+            ->and((float) $item->unit_cost)->toBe(400.00)
+            // A draft is NOT the final purchase: nothing is received yet —
+            // goods only land the moment the purchase is finalized.
+            ->and(GoodsReceipt::count())->toBe(0)
+            ->and($purchase->items->first()->received_quantity)->toBe(0);
 
         // The buying moment set the selling price: a size-specific active
         // price with standard = minimum = the entered sales price.
@@ -301,7 +307,7 @@ describe('purchase quick entry — create screen', function () {
             ->and((float) $price->minimum_price)->toBe(500.00);
     });
 
-    it('creates and confirms in one action — sizes and prices decided on the cart', function () {
+    it('creates, confirms and receives in one action — goods are in stock the moment the purchase is final', function () {
         $admin = adminUser();
         $supplier = Supplier::factory()->create();
         $fiscalYear = FiscalYear::active()->first();
@@ -324,9 +330,27 @@ describe('purchase quick entry — create screen', function () {
 
         $purchase = Purchase::first();
 
-        expect($purchase->status)->toBe(Purchase::STATUS_CONFIRMED)
+        expect($purchase->status)->toBe(Purchase::STATUS_RECEIVED)
             ->and($purchase->items->first()->product_size_id)->toBe((int) $size32->id)
+            ->and($purchase->items->first()->received_quantity)->toBe(50)
             ->and((float) app(PriceService::class)->getCurrentPrice($product, $size32)->standard_price)->toBe(500.00);
+
+        // The extra step is gone: the finalize click itself produced the
+        // goods receipt, one garment identity (with barcode) per piece and
+        // the goods_receipt stock movement.
+        $receipt = GoodsReceipt::first();
+
+        expect(GoodsReceipt::count())->toBe(1)
+            ->and($receipt->purchase_id)->toBe($purchase->id)
+            ->and($receipt->received_by)->toBe($admin->id)
+            ->and($receipt->total_received_quantity)->toBe(50)
+            ->and(Garment::where('purchase_id', $purchase->id)->count())->toBe(50)
+            ->and(Garment::where('purchase_id', $purchase->id)->whereNull('barcode')->count())->toBe(0)
+            ->and(InventoryMovement::where('movement_type', InventoryMovement::TYPE_GOODS_RECEIPT)
+                ->where('reference_type', 'purchase')->where('reference_id', $purchase->id)->count())->toBe(50);
+
+        // The supplier accrual booked by the auto-receive: 50 pcs × 400.00.
+        expect((float) $supplier->fresh()->outstanding_balance)->toBe(20000.00);
     });
 });
 
@@ -616,16 +640,48 @@ describe('purchase invoice — deferred size assignment', function () {
         expect($leftover->ordered_quantity)->toBe(25);
     });
 
-    it('confirms a draft purchase directly from the invoice', function () {
+    it('confirms and auto-receives a fully-sized draft straight from the invoice', function () {
         $admin = adminUser();
-        $purchase = draftPurchaseWithSizelessLine();
+        $product = sizedProduct();
+        $size32 = $product->sizes->firstWhere('size_label', '32');
+
+        test()->actingAs($admin);
+
+        $purchase = app(PurchasingService::class)->createPurchase([
+            'supplier_id' => Supplier::factory()->create()->id,
+            'fiscal_year_id' => FiscalYear::active()->first()->id,
+            'purchase_date' => '2025-08-15',
+            'items' => [
+                ['product_id' => $product->id, 'product_size_id' => $size32->id, 'ordered_quantity' => 20, 'unit_cost' => 400.00],
+            ],
+        ])->fresh(['items', 'supplier']);
 
         Livewire::actingAs($admin)
             ->test(PurchaseView::class, ['purchase' => $purchase])
             ->call('confirm')
             ->assertHasNoErrors();
 
-        expect($purchase->fresh()->status)->toBe(Purchase::STATUS_CONFIRMED);
+        expect($purchase->fresh()->status)->toBe(Purchase::STATUS_RECEIVED)
+            ->and($purchase->items->first()->fresh()->received_quantity)->toBe(20)
+            ->and(GoodsReceipt::count())->toBe(1)
+            ->and(GoodsReceipt::first()->total_received_quantity)->toBe(20)
+            ->and(Garment::where('purchase_id', $purchase->id)->count())->toBe(20);
+    });
+
+    it('refuses to confirm a draft whose sized line still has no size — it stays a draft', function () {
+        $admin = adminUser();
+        $purchase = draftPurchaseWithSizelessLine();
+
+        Livewire::actingAs($admin)
+            ->test(PurchaseView::class, ['purchase' => $purchase])
+            ->call('confirm')
+            ->assertHasErrors(['purchase']);
+
+        // The refusal happens BEFORE confirming: the purchase keeps its
+        // draft state (its sizes can still be assigned on the invoice, the
+        // legacy path) instead of landing confirmed-but-unreceivable.
+        expect($purchase->fresh()->status)->toBe(Purchase::STATUS_DRAFT)
+            ->and(GoodsReceipt::count())->toBe(0);
     });
 
     it('blocks receiving on a line that still needs sizes', function () {
@@ -682,5 +738,31 @@ describe('purchase edit — ghost rows', function () {
             ->assertHasNoErrors();
 
         expect($purchase->fresh('items')->items->count())->toBe(1);
+    });
+
+    it('confirms and auto-receives from the edit screen too', function () {
+        $admin = adminUser();
+        $product = sizedProduct();
+        $size32 = $product->sizes->firstWhere('size_label', '32');
+
+        test()->actingAs($admin);
+
+        $purchase = app(PurchasingService::class)->createPurchase([
+            'supplier_id' => Supplier::factory()->create()->id,
+            'fiscal_year_id' => FiscalYear::active()->first()->id,
+            'purchase_date' => '2025-08-15',
+            'items' => [
+                ['product_id' => $product->id, 'product_size_id' => $size32->id, 'ordered_quantity' => 10, 'unit_cost' => 250.00],
+            ],
+        ])->fresh('items');
+
+        Livewire::actingAs($admin)
+            ->test(PurchaseEdit::class, ['purchase' => $purchase])
+            ->call('confirm')
+            ->assertHasNoErrors();
+
+        expect($purchase->fresh()->status)->toBe(Purchase::STATUS_RECEIVED)
+            ->and(GoodsReceipt::count())->toBe(1)
+            ->and(Garment::where('purchase_id', $purchase->id)->count())->toBe(10);
     });
 });

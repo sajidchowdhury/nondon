@@ -158,15 +158,17 @@ class PurchaseEdit extends Component
     }
 
     /**
-     * Confirm the draft purchase.
+     * Confirm the draft purchase — and receive the goods automatically in
+     * the same click (owner request, 2026-12-28): a final purchase is in
+     * stock, no receiving visit.
      */
     public function confirm(PurchasingService $purchasingService)
     {
         $this->authorize('confirm', $this->purchase);
 
         try {
-            $purchasingService->confirmPurchase($this->purchase);
-            session()->flash('success', __('Purchase confirmed.'));
+            $purchasingService->confirmAndReceive($this->purchase);
+            session()->flash('success', __('Purchase confirmed — goods received automatically, stock is up to date.'));
 
             return $this->redirect(route('purchases.show', $this->purchase->fresh()), navigate: true);
         } catch (ValidationException $e) {

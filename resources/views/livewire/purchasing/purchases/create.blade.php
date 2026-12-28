@@ -194,7 +194,7 @@
                 <span wire:loading wire:target="save">{{ __('Saving...') }}</span>
             </x-ui.button>
             <x-ui.button type="button" wire:click="saveAndConfirm" wire:loading.attr="disabled" wire:target="saveAndConfirm">
-                <span wire:loading.remove wire:target="saveAndConfirm">{{ __('Save & Confirm') }}</span>
+                <span wire:loading.remove wire:target="saveAndConfirm">{{ __('Save & Receive') }}</span>
                 <span wire:loading wire:target="saveAndConfirm">{{ __('Saving...') }}</span>
             </x-ui.button>
         </div>

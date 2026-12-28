@@ -4,6 +4,7 @@ namespace App\Modules\Purchasing\Services;
 
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductSize;
+use App\Modules\Identity\Models\User;
 use App\Modules\Organization\Models\FiscalYear;
 use App\Modules\Purchasing\Models\Purchase;
 use App\Modules\Purchasing\Models\PurchaseItem;
@@ -233,6 +234,53 @@ class PurchasingService
 
             return $purchase->fresh('items');
         });
+    }
+
+    /**
+     * Confirm AND receive in one action — the final button of the one-step
+     * purchase (owner request, 2026-12-28): "after final the product will
+     * be received automatically, no need another step". The goods are in
+     * stock the moment the purchase is final: garment records, barcodes,
+     * the goods receipt, the supplier accrual and the stock movement all
+     * happen here — there is no separate receiving visit.
+     *
+     * confirmPurchase() itself stays a pure primitive (status → confirmed,
+     * nothing else) — it is reused as setup by the receiving, payment and
+     * label flows; the auto-receive is orchestrated ON TOP of it and only
+     * the UI's finalize buttons call this method.
+     *
+     * Refusal order: a purchase whose sized product still waits for a size
+     * (legacy rows only — one-step entry decides the size at the cart) is
+     * refused BEFORE confirming, so it stays a draft with a clear error
+     * instead of landing in a confirmed-but-unreceivable limbo.
+     *
+     * @throws ValidationException
+     */
+    public function confirmAndReceive(Purchase $purchase): Purchase
+    {
+        $purchase->load('items');
+
+        $pending = $purchase->items->filter(fn (PurchaseItem $item) => $item->needsSizeAssignment());
+
+        if ($pending->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'purchase' => __('Assign sizes to every line first — goods are received the moment a purchase is confirmed.'),
+            ]);
+        }
+
+        $user = Auth::user();
+
+        if (! $user instanceof User) {
+            throw ValidationException::withMessages([
+                'purchase' => __('You must be signed in to finalize a purchase.'),
+            ]);
+        }
+
+        $this->confirmPurchase($purchase);
+
+        app(ReceivingService::class)->receiveAll($purchase, $user);
+
+        return $purchase->fresh(['items']);
     }
 
     /**
