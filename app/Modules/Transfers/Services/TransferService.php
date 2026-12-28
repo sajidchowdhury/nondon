@@ -224,6 +224,283 @@ class TransferService
     }
 
     /**
+     * Create AND dispatch a size-wise quantity transfer in ONE action —
+     * the owner's challan flow (2026-12-28).
+     *
+     * The UI asks in the buyer's language: "Product A, size 35, stock 23,
+     * transfer 10". This method is its engine:
+     *
+     *  1. duplicate product/size rows on the form are merged (two 5s of the
+     *     same pair are one transfer of 10);
+     *  2. a fast pre-transaction count refuses overselling BEFORE any lock,
+     *     with the live numbers named ("size 35 has 8, you asked 10");
+     *  3. inside ONE transaction the candidate garments (qty lowest ids per
+     *     pair) are locked in ascending id order and RE-VALIDATED — a sale
+     *     or a competing transfer that won the race between our count and
+     *     our lock is refused here, never silently substituted;
+     *  4. each picked garment is reserved then dispatched (the state
+     *     machine's reserved → in_transit path), so the source branch's
+     *     sellable stock drops the moment this commits — the goods leave
+     *     with the printed challan;
+     *  5. the request lands as STATUS_DISPATCHED ("pending receipt at the
+     *     destination"), skipping the manual approve/dispatch steps — the
+     *     from-branch person prints, signs, hands the challan to the
+     *     delivery man, and the to-branch receives against it.
+     *
+     * The pieces picked are the OLDEST stock (lowest garment ids) of each
+     * size — FIFO, so serials flow out in shelf order.
+     *
+     * @param  array<int, array{product_id: int|string, product_size_id: int|string|null, qty: int|string}>  $sizeLines
+     *
+     * @throws AuthorizationException|ValidationException
+     */
+    public function createSizeTransfer(User $requester, Branch $fromBranch, Branch $toBranch, array $sizeLines, ?string $notes = null): TransferRequest
+    {
+        $this->authorize('create', $requester, $fromBranch);
+
+        if ($fromBranch->id === $toBranch->id) {
+            throw ValidationException::withMessages([
+                'branches' => __('From and to branches must be different.'),
+            ]);
+        }
+
+        // Normalize + merge duplicate product/size rows into one need per pair.
+        $pairs = [];
+        foreach ($sizeLines as $line) {
+            $productId = (int) ($line['product_id'] ?? 0);
+            $sizeId = isset($line['product_size_id']) && $line['product_size_id'] !== '' && $line['product_size_id'] !== null
+                ? (int) $line['product_size_id']
+                : null;
+            $qty = (int) ($line['qty'] ?? 0);
+
+            if ($productId === 0 || $qty <= 0) {
+                continue;
+            }
+
+            $key = $productId.'|'.($sizeId ?? 0);
+            $pairs[$key]['product_id'] = $productId;
+            $pairs[$key]['product_size_id'] = $sizeId;
+            $pairs[$key]['qty'] = ($pairs[$key]['qty'] ?? 0) + $qty;
+        }
+
+        if ($pairs === []) {
+            throw ValidationException::withMessages([
+                'garments' => __('Enter a transfer quantity for at least one size.'),
+            ]);
+        }
+
+        // Deterministic pair order (ascending product id, then size id —
+        // PostgreSQL sorts NULLs last ascending, which keeps this stable).
+        $pairs = collect($pairs)->sortBy([['product_id', 'asc'], ['product_size_id', 'asc']])->all();
+
+        // Product/size existence + activity (clear errors before any lock).
+        $productIds = array_unique(array_column($pairs, 'product_id'));
+        $products = Product::with('sizes')->whereIn('id', $productIds)->get()->keyBy('id');
+
+        foreach ($pairs as $pair) {
+            $product = $products->get($pair['product_id']);
+
+            if (! $product || ! $product->is_active) {
+                throw ValidationException::withMessages([
+                    'garments' => __('Product :id does not exist or is not active.', ['id' => $pair['product_id']]),
+                ]);
+            }
+
+            if ($pair['product_size_id'] !== null) {
+                $size = $product->sizes->firstWhere('id', $pair['product_size_id']);
+
+                if (! $size || ! $size->is_active) {
+                    throw ValidationException::withMessages([
+                        'garments' => __('Size :id is not an active size of product :product.', [
+                            'id' => $pair['product_size_id'],
+                            'product' => $product->name,
+                        ]),
+                    ]);
+                }
+            }
+        }
+
+        $fiscalYear = FiscalYear::active()->first();
+        if (! $fiscalYear) {
+            throw ValidationException::withMessages([
+                'fiscal_year' => __('No active fiscal year. Cannot create a transfer request.'),
+            ]);
+        }
+
+        $sizeLabel = fn (array $pair): ?string => $pair['product_size_id'] === null
+            ? null
+            : (string) ($products->get($pair['product_id'])?->sizes->firstWhere('id', $pair['product_size_id'])?->size_label ?? $pair['product_size_id']);
+
+        // PHASE 1 — propose the lock set WITHOUT locks: per pair the qty
+        // lowest-id available garments at the source branch. A short count
+        // refuses here, before any lock, with the live numbers named.
+        $candidateIds = [];
+
+        foreach ($pairs as $pair) {
+            $ids = Garment::query()
+                ->available()
+                ->forBranch($fromBranch->id)
+                ->forProduct($pair['product_id'])
+                ->forSize($pair['product_size_id'])
+                ->orderBy('id')
+                ->limit($pair['qty'])
+                ->pluck('id')
+                ->all();
+
+            if (count($ids) < $pair['qty']) {
+                throw ValidationException::withMessages([
+                    'garments' => __('Cannot transfer :qty piece(s) of :product (:size) — only :available in stock at :branch. Transfers cannot exceed stock.', [
+                        'qty' => $pair['qty'],
+                        'product' => $products->get($pair['product_id'])?->name,
+                        'size' => $sizeLabel($pair) ?? 'no size',
+                        'available' => count($ids),
+                        'branch' => $fromBranch->name,
+                    ]),
+                ]);
+            }
+
+            $candidateIds = array_merge($candidateIds, $ids);
+        }
+
+        $request = DB::transaction(function () use (
+            $requester, $fromBranch, $toBranch, $pairs, $candidateIds,
+            $products, $sizeLabel, $fiscalYear, $notes,
+        ) {
+            // PHASE 2 — one deterministic lock acquisition: every candidate
+            // garment, ascending id (the same hierarchy as createRequest /
+            // dispatch / receive, so a concurrent POS sale and this transfer
+            // serialize instead of deadlocking).
+            $garments = $this->lockGarmentsByIds($candidateIds);
+
+            // Re-validate per pair UNDER the lock: the authoritative check.
+            $picked = collect();
+
+            foreach ($pairs as $pair) {
+                $wanted = $garments->filter(function (Garment $garment) use ($fromBranch, $pair) {
+                    return $garment->current_status === Garment::STATUS_AVAILABLE
+                        && (int) $garment->current_branch_id === $fromBranch->id
+                        && (int) $garment->product_id === $pair['product_id']
+                        && ($pair['product_size_id'] === null
+                            ? $garment->product_size_id === null
+                            : (int) $garment->product_size_id === $pair['product_size_id']);
+                })->sortBy('id')->take($pair['qty']);
+
+                if ($wanted->count() < $pair['qty']) {
+                    // A concurrent transaction consumed stock between the
+                    // pre-count and this lock — refuse with live numbers.
+                    throw ValidationException::withMessages([
+                        'garments' => __('Cannot transfer :qty piece(s) of :product (:size) — stock changed while confirming; only :available piece(s) remain at :branch. Please review the quantities.', [
+                            'qty' => $pair['qty'],
+                            'product' => $products->get($pair['product_id'])?->name,
+                            'size' => $sizeLabel($pair) ?? 'no size',
+                            'available' => $wanted->count(),
+                            'branch' => $fromBranch->name,
+                        ]),
+                    ]);
+                }
+
+                $picked = $picked->merge($wanted->values());
+            }
+
+            // Ascending garment id across ALL pairs — the movement writer's
+            // obligation (ADR-020 §2: lock and mutate in id order).
+            $picked = $picked->sortBy('id')->values();
+
+            $requestNumber = $this->transferNumberService->generateNextRequestNumber($fiscalYear);
+
+            $request = TransferRequest::create([
+                'request_number' => $requestNumber,
+                'from_branch_id' => $fromBranch->id,
+                'to_branch_id' => $toBranch->id,
+                'status' => TransferRequest::STATUS_PENDING,
+                'requested_by' => $requester->id,
+                'requested_at' => now(),
+                'notes' => $notes,
+            ]);
+
+            // Reserve every picked garment (the state machine's entry point).
+            foreach ($picked as $garment) {
+                $this->inventoryMovementService->record(
+                    garment: $garment,
+                    movementType: InventoryMovement::TYPE_RESERVATION,
+                    context: [
+                        'reference_type' => 'transfer_request',
+                        'reference_id' => $request->id,
+                        'performed_by' => $requester->id,
+                        'notes' => 'Transfer request '.$requestNumber,
+                    ],
+                );
+            }
+
+            // Item rows in the same deterministic order, then dispatch —
+            // the goods leave with the printed challan the moment this
+            // transaction commits.
+            foreach ($picked as $garment) {
+                $item = $request->items()->create([
+                    'garment_id' => $garment->id,
+                    'product_id' => $garment->product_id,
+                    'product_size_id' => $garment->product_size_id,
+                    'dispatched' => false,
+                    'received' => false,
+                ]);
+
+                $this->inventoryMovementService->record(
+                    garment: $garment,
+                    movementType: InventoryMovement::TYPE_TRANSFER_DISPATCH,
+                    context: [
+                        'reference_type' => 'transfer_request',
+                        'reference_id' => $request->id,
+                        'to_branch_id' => $toBranch->id,
+                        'performed_by' => $requester->id,
+                        'notes' => 'Instant dispatch (challan flow) '.$requestNumber,
+                    ],
+                );
+
+                $item->update(['dispatched' => true]);
+            }
+
+            $request->update([
+                'status' => TransferRequest::STATUS_DISPATCHED,
+                'dispatched_by' => $requester->id,
+                'dispatched_at' => now(),
+            ]);
+
+            event(new AuditableEvent('transfer.request', [
+                'category' => 'transfers',
+                'reference_type' => 'transfer_request',
+                'reference_id' => $request->id,
+                'new_values' => [
+                    'request_number' => $requestNumber,
+                    'from_branch_id' => $fromBranch->id,
+                    'to_branch_id' => $toBranch->id,
+                    'item_count' => $picked->count(),
+                    'flow' => 'size-quantity',
+                ],
+                'reason' => null,
+            ]));
+
+            event(new AuditableEvent('transfer.dispatch', [
+                'category' => 'transfers',
+                'reference_type' => 'transfer_request',
+                'reference_id' => $request->id,
+                'new_values' => [
+                    'request_number' => $requestNumber,
+                    'flow' => 'instant-dispatch',
+                ],
+                'reason' => null,
+            ]));
+
+            return $request->fresh();
+        });
+
+        // The commit is the boundary — both lifecycle events fire now.
+        event(new TransferRequested($request));
+        event(new TransferDispatched($request));
+
+        return $request;
+    }
+
+    /**
      * Approve a pending transfer request (source-branch supervisor/admin).
      * Garments remain reserved.
      */
@@ -636,6 +913,84 @@ class TransferService
             ]);
 
             event(new AuditableEvent('transfer.cancel', [
+                'category' => 'transfers',
+                'reference_type' => 'transfer_request',
+                'reference_id' => $request->id,
+                'new_values' => ['request_number' => $request->request_number],
+                'reason' => $reason,
+            ]));
+
+            return $request->fresh();
+        });
+    }
+
+    /**
+     * Cancel a DISPATCHED (in transit) transfer back to the source branch's
+     * stock — the instant-dispatch challan flow's mistake-escape.
+     *
+     * The challan flow dispatches goods at creation, so a WRONG transfer can
+     * no longer be caught in the pending/approved window that cancel()
+     * covers. Until the destination receives, the source branch can undo
+     * the whole transfer: every in-transit garment records a governed
+     * transfer_cancel movement (in_transit → available, branch → source)
+     * and the request becomes cancelled. Once ANY garment has been received
+     * the window is closed — receive() owns the document from there.
+     *
+     * @throws AuthorizationException|ValidationException
+     */
+    public function cancelInTransit(TransferRequest $request, User $actor, string $reason): TransferRequest
+    {
+        // Same authority as cancel(): the requester or an admin.
+        if ((int) $request->requested_by !== $actor->id && ! $actor->hasRole('main_branch_admin')) {
+            throw new AuthorizationException(__('Only the requester or an admin can cancel a transfer request.'));
+        }
+
+        return DB::transaction(function () use ($request, $actor, $reason) {
+            $request = $this->lockRequest($request);
+
+            if (! $request->canCancelInTransit()) {
+                throw ValidationException::withMessages([
+                    'request' => __('Only a dispatched transfer that has not been received yet can be cancelled back to stock.'),
+                ]);
+            }
+
+            $request->load('items.garment');
+
+            $garments = $this->lockGarmentsByIds($request->items->pluck('garment_id')->all());
+            $fromBranch = Branch::find($request->from_branch_id);
+            $fromLocationId = $fromBranch?->stockLocations()->first()?->id;
+
+            foreach ($request->items as $item) {
+                $garment = $garments->get($item->garment_id);
+
+                if (! $garment || $garment->current_status !== Garment::STATUS_IN_TRANSIT) {
+                    throw ValidationException::withMessages([
+                        'request' => __('Garment :barcode is not in transit — this transfer cannot be cancelled as a whole.', [
+                            'barcode' => $garment?->barcode ?? ('#'.$item->garment_id),
+                        ]),
+                    ]);
+                }
+
+                $this->inventoryMovementService->record(
+                    garment: $garment,
+                    movementType: InventoryMovement::TYPE_TRANSFER_CANCEL,
+                    context: [
+                        'reference_type' => 'transfer_request',
+                        'reference_id' => $request->id,
+                        'to_branch_id' => (int) $request->from_branch_id,
+                        'to_location_id' => $fromLocationId,
+                        'performed_by' => $actor->id,
+                        'notes' => 'Cancelled in transit: '.$reason,
+                    ],
+                );
+            }
+
+            $request->update([
+                'status' => TransferRequest::STATUS_CANCELLED,
+                'rejection_reason' => $reason,
+            ]);
+
+            event(new AuditableEvent('transfer.cancel_in_transit', [
                 'category' => 'transfers',
                 'reference_type' => 'transfer_request',
                 'reference_id' => $request->id,

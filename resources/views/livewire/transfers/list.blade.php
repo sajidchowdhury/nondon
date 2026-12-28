@@ -92,8 +92,14 @@
                                 'discrepancy' => 'red',
                                 default      => 'gray',
                             };
+                            // The challan flow's dispatched means "goods with
+                            // the delivery man" — the owner reads it as
+                            // pending receipt at the destination.
+                            $transferLabel = $transfer->status === 'dispatched'
+                                ? __('Pending receipt')
+                                : ucfirst($transfer->status);
                         @endphp
-                        <x-ui.badge :variant="$transferVariant">{{ ucfirst($transfer->status) }}</x-ui.badge>
+                        <x-ui.badge :variant="$transferVariant">{{ $transferLabel }}</x-ui.badge>
                     </x-ui.table.td>
                     <x-ui.table.td class="text-gray-900! dark:text-white!">{{ $transfer->requestedBy?->full_name ?? $transfer->requestedBy?->username }}</x-ui.table.td>
                     <x-ui.table.td>{{ $transfer->requested_at?->format('Y-m-d H:i') }}</x-ui.table.td>

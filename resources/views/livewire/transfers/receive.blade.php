@@ -15,16 +15,16 @@
     </div>
     @endif
 
-    {{-- Mode toggle --}}
+    {{-- Mode toggle — quantity is the default (the challan speaks sizes + counts) --}}
     <x-ui.card class="mb-6">
         <div class="flex space-x-4">
             <label class="inline-flex items-center text-sm text-gray-700 dark:text-gray-300">
-                <x-ui.radio wire:model.live="mode" value="scan" class="mr-2" />
-                {{ __('Scan mode') }}
-            </label>
-            <label class="inline-flex items-center text-sm text-gray-700 dark:text-gray-300">
                 <x-ui.radio wire:model.live="mode" value="quantity" class="mr-2" />
                 {{ __('Quantity mode') }}
+            </label>
+            <label class="inline-flex items-center text-sm text-gray-700 dark:text-gray-300">
+                <x-ui.radio wire:model.live="mode" value="scan" class="mr-2" />
+                {{ __('Scan mode') }}
             </label>
         </div>
     </x-ui.card>
@@ -43,19 +43,15 @@
             </x-ui.card>
             @else
             <x-ui.card>
-                <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ __('Enter received quantities') }}</h3>
-                @php
-                    $groups = $expectedItems->groupBy(function ($item) {
-                        return ($item->product?->name ?? 'product') . ' / ' . ($item->productSize?->size_label ?? 'no-size');
-                    });
-                @endphp
-                @foreach($groups as $key => $items)
+                <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Enter received quantities') }}</h3>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">{{ __('Counts start at the dispatched quantity — lower a number only for what did not arrive. Confirming with everything as-is means the delivery was complete.') }}</p>
+                @foreach($quantityGroups as $key => $items)
                 <div class="mb-3">
                     <label class="block text-xs text-gray-600 dark:text-gray-400 mb-1">{{ $key }} ({{ __('dispatched') }}: {{ $items->count() }})</label>
-                    <x-ui.input wire:model="quantityInputs.{{ $key }}" type="number" min="0" max="{{ $items->count() }}" placeholder="0" />
+                    <x-ui.input wire:model="quantityInputs.{{ $key }}" type="number" min="0" max="{{ $items->count() }}" />
                 </div>
                 @endforeach
-                <button wire:click="applyQuantities" class="mt-2 text-sm text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ __('Apply quantities') }}</button>
+                <button wire:click="applyQuantities" class="mt-2 text-sm text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ __('Update the summary') }}</button>
             </x-ui.card>
             @endif
         </div>

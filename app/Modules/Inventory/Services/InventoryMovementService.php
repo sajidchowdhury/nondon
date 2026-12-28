@@ -49,6 +49,14 @@ class InventoryMovementService
         // WF-7: dispatch moves reserved → in_transit.
         InventoryMovement::TYPE_TRANSFER_DISPATCH => [Garment::STATUS_RESERVED],
 
+        // The instant-dispatch challan flow's mistake-escape (owner request,
+        // 2026-12-28): a cancelled in-transit transfer returns its goods to
+        // the SOURCE branch's sellable stock. The ONLY legal from-status is
+        // in_transit — the transfer path (TransferService::cancelInTransit)
+        // is the sole writer, and the to_branch stays the dispatch's origin,
+        // so the ledger reads dispatch → undo symmetrically.
+        InventoryMovement::TYPE_TRANSFER_CANCEL => [Garment::STATUS_IN_TRANSIT],
+
         // WF-7: receive/missing act on in-transit garments only — the
         // TRANSFER path (TransferService, Phase 3). Session 7.1 (docs/25
         // §3.7 decision 11) WIDENS missing_report to the stock-control
@@ -438,6 +446,7 @@ class InventoryMovementService
             InventoryMovement::TYPE_GOODS_RECEIPT => Garment::STATUS_AVAILABLE,
             InventoryMovement::TYPE_TRANSFER_DISPATCH => Garment::STATUS_IN_TRANSIT,
             InventoryMovement::TYPE_TRANSFER_RECEIVE => Garment::STATUS_AVAILABLE,
+            InventoryMovement::TYPE_TRANSFER_CANCEL => Garment::STATUS_AVAILABLE,
             InventoryMovement::TYPE_RESERVATION => Garment::STATUS_RESERVED,
             InventoryMovement::TYPE_RESERVATION_RELEASE => Garment::STATUS_AVAILABLE,
             InventoryMovement::TYPE_SALE, InventoryMovement::TYPE_SALE_OFFLINE => Garment::STATUS_SOLD,
