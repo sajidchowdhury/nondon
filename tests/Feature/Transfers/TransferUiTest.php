@@ -191,65 +191,52 @@ describe('transfer create — authorization', function () {
     });
 });
 
-describe('transfer create — cross-branch stock picker', function () {
-    it('searchStock returns only available garments at the source branch', function () {
+describe('transfer create — size-quantity flow (owner request 2026-12-28)', function () {
+    it('the product-search feed returns only products with stock at the source branch, with size-wise counts', function () {
         $main = Branch::where('code', 'M')->first();
         $b1 = Branch::where('code', 'B1')->first();
         $supervisor = supervisor($main);
         [$product] = productWithPrice(1000, 500);
-        $atMain = availableGarmentAtBranch($main, $product);
-        $atB1 = availableGarmentAtBranch($b1, $product);
-        $sold = availableGarmentAtBranch($main, $product);
-        $sold->update(['current_status' => Garment::STATUS_SOLD]);
+        availableGarmentAtBranch($main, $product);
+        availableGarmentAtBranch($main, $product);
+        availableGarmentAtBranch($b1, $product);
 
-        $component = Livewire::actingAs($supervisor)
-            ->test(TransferCreate::class)
-            ->set('fromBranchId', $main->id)
-            ->set('productSearch', $product->name)
-            ->call('searchStock');
+        $response = $this->actingAs($supervisor)
+            ->getJson(route('transfers.product-search', ['from_branch_id' => $main->id, 'q' => $product->name]));
 
-        $ids = collect($component->get('searchResults'))->pluck('garment_id');
-        expect($ids)->toContain($atMain->id)
-            ->and($ids)->not->toContain($atB1->id)
-            ->and($ids)->not->toContain($sold->id);
+        $response->assertOk();
+        $results = $response->json('results');
+        expect(count($results))->toBe(1)
+            ->and($results[0]['id'])->toBe($product->id)
+            ->and($results[0]['total_stock'])->toBe(2)
+            ->and($results[0]['sizes'])->toHaveCount(1)
+            ->and($results[0]['sizes'][0]['stock'])->toBe(2);
     });
 
-    it('does not expose purchase_cost in search results', function () {
+    it('the feed counts only AVAILABLE pieces — sold ones never show', function () {
         $main = Branch::where('code', 'M')->first();
         $supervisor = supervisor($main);
         [$product] = productWithPrice(1000, 500);
-        $g = availableGarmentAtBranch($main, $product);
-        $g->update(['purchase_cost' => 250.00]);
+        availableGarmentAtBranch($main, $product);
+        $sold = availableGarmentAtBranch($main, $product);
+        $sold->update(['current_status' => Garment::STATUS_SOLD]);
 
-        $component = Livewire::actingAs($supervisor)
-            ->test(TransferCreate::class)
-            ->set('fromBranchId', $main->id)
-            ->set('productSearch', $product->name)
-            ->call('searchStock');
+        $response = $this->actingAs($supervisor)
+            ->getJson(route('transfers.product-search', ['from_branch_id' => $main->id, 'q' => $product->name]));
 
-        $results = $component->get('searchResults');
-        foreach ($results as $row) {
-            expect($row)->not->toHaveKey('purchase_cost');
-        }
+        expect($response->json('results.0.total_stock'))->toBe(1);
     });
 
-    it('requires a source branch before searching', function () {
+    it('the feed is 403 for a salesperson (no transfer permissions)', function () {
         $main = Branch::where('code', 'M')->first();
-        $supervisor = supervisor($main);
+        $salesperson = salesperson($main);
 
-        $component = Livewire::actingAs($supervisor)
-            ->test(TransferCreate::class)
-            ->set('fromBranchId', 0)
-            ->set('productSearch', 'test')
-            ->call('searchStock');
-
-        $component->assertSet('searchResults', [])
-            ->assertSee('Select a source branch');
+        $this->actingAs($salesperson)
+            ->getJson(route('transfers.product-search', ['from_branch_id' => $main->id, 'q' => 'x']))
+            ->assertForbidden();
     });
-});
 
-describe('transfer create — submit', function () {
-    it('creates a transfer request via the UI', function () {
+    it('creates a DISPATCHED size-quantity transfer via the UI', function () {
         $main = Branch::where('code', 'M')->first();
         $b1 = Branch::where('code', 'B1')->first();
         $supervisor = supervisor($main);
@@ -260,33 +247,39 @@ describe('transfer create — submit', function () {
             ->test(TransferCreate::class)
             ->set('fromBranchId', $main->id)
             ->set('toBranchId', $b1->id)
-            ->set('selectedGarmentIds', [$g->id])
-            ->set('notes', 'Test transfer')
-            ->call('submit')
+            ->call('submitLines', [
+                ['product_id' => $product->id, 'product_size_id' => null, 'qty' => 1],
+            ])
             ->assertHasNoErrors();
 
-        expect(TransferRequest::count())->toBe(1);
-        expect($g->fresh()->current_status)->toBe(Garment::STATUS_RESERVED);
+        $request = TransferRequest::sole();
+        expect($request->status)->toBe(TransferRequest::STATUS_DISPATCHED)
+            ->and($request->dispatched_by)->toBe($supervisor->id)
+            ->and($request->dispatched_at)->not->toBeNull()
+            ->and($request->items()->count())->toBe(1);
+
+        // The goods left the building the moment it committed.
+        expect($g->fresh()->current_status)->toBe(Garment::STATUS_IN_TRANSIT);
     });
 
     it('rejects when source and destination are the same', function () {
         $main = Branch::where('code', 'M')->first();
         $supervisor = supervisor($main);
         [$product] = productWithPrice(1000, 500);
-        $g = availableGarmentAtBranch($main, $product);
 
         Livewire::actingAs($supervisor)
             ->test(TransferCreate::class)
             ->set('fromBranchId', $main->id)
             ->set('toBranchId', $main->id)
-            ->set('selectedGarmentIds', [$g->id])
-            ->call('submit')
+            ->call('submitLines', [
+                ['product_id' => $product->id, 'product_size_id' => null, 'qty' => 1],
+            ])
             ->assertHasErrors(['branches']);
 
         expect(TransferRequest::count())->toBe(0);
     });
 
-    it('rejects when no garments are selected', function () {
+    it('rejects when no line carries a quantity', function () {
         $main = Branch::where('code', 'M')->first();
         $b1 = Branch::where('code', 'B1')->first();
         $supervisor = supervisor($main);
@@ -295,9 +288,31 @@ describe('transfer create — submit', function () {
             ->test(TransferCreate::class)
             ->set('fromBranchId', $main->id)
             ->set('toBranchId', $b1->id)
-            ->set('selectedGarmentIds', [])
-            ->call('submit')
+            ->call('submitLines', [])
             ->assertHasErrors(['garments']);
+    });
+
+    it('refuses a transfer LARGER than stock — the negative-stock guard names the live numbers', function () {
+        $main = Branch::where('code', 'M')->first();
+        $b1 = Branch::where('code', 'B1')->first();
+        $supervisor = supervisor($main);
+        [$product] = productWithPrice(1000, 500);
+        $g = availableGarmentAtBranch($main, $product);
+
+        $component = Livewire::actingAs($supervisor)
+            ->test(TransferCreate::class)
+            ->set('fromBranchId', $main->id)
+            ->set('toBranchId', $b1->id)
+            ->call('submitLines', [
+                ['product_id' => $product->id, 'product_size_id' => null, 'qty' => 2],
+            ])
+            ->assertHasErrors(['garments']);
+
+        expect($component->errors()->first('garments'))->toContain('only 1');
+
+        // Nothing happened: the piece is untouched and no request exists.
+        expect($g->fresh()->current_status)->toBe(Garment::STATUS_AVAILABLE)
+            ->and(TransferRequest::count())->toBe(0);
     });
 });
 
@@ -499,12 +514,13 @@ describe('online supervisor', function () {
             ->test(TransferCreate::class)
             ->set('fromBranchId', $online->id)
             ->set('toBranchId', $main->id)
-            ->set('selectedGarmentIds', [$g->id])
-            ->call('submit')
+            ->call('submitLines', [
+                ['product_id' => $product->id, 'product_size_id' => null, 'qty' => 1],
+            ])
             ->assertHasNoErrors();
 
         expect(TransferRequest::count())->toBe(1);
-        expect($g->fresh()->current_status)->toBe(Garment::STATUS_RESERVED);
+        expect($g->fresh()->current_status)->toBe(Garment::STATUS_IN_TRANSIT);
     });
 
     it('cannot request a transfer sourcing stock from another branch (branch scope, Session 3.11)', function () {
@@ -520,8 +536,9 @@ describe('online supervisor', function () {
             ->test(TransferCreate::class)
             ->set('fromBranchId', $main->id)
             ->set('toBranchId', $online->id)
-            ->set('selectedGarmentIds', [$g->id])
-            ->call('submit')
+            ->call('submitLines', [
+                ['product_id' => $product->id, 'product_size_id' => null, 'qty' => 1],
+            ])
             ->assertHasErrors(['branches']);
 
         expect(TransferRequest::count())->toBe(0);

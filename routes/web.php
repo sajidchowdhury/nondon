@@ -14,6 +14,7 @@ use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverCreate;
 use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverList;
 use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverView;
 use App\Modules\Catalog\Http\Controllers\ProductTemplateController;
+use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Http\Livewire\Products\ProductCreate;
 use App\Modules\Catalog\Http\Livewire\Products\ProductEdit;
 use App\Modules\Catalog\Http\Livewire\Products\ProductImageUpload;
@@ -29,6 +30,8 @@ use App\Modules\Customers\Http\Livewire\Customers\CustomerList;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerMerge;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerView;
 use App\Modules\DamagedStock\Http\Controllers\DamageReportController;
+use App\Modules\Inventory\Models\Garment;
+use App\Modules\Organization\Models\Branch;
 use App\Modules\DamagedStock\Http\Livewire\DamagedStockBrowser;
 use App\Modules\DamagedStock\Http\Livewire\DamageReportCreate;
 use App\Modules\DamagedStock\Http\Livewire\DamageReportList;
@@ -404,6 +407,88 @@ Route::middleware('auth')->group(function () {
 
         Route::get('/', TransferList::class)->name('index');
         Route::get('/create', TransferCreate::class)->name('create');
+
+        // The size-wise quantity picker feed (owner request, 2026-12-28):
+        // products the SOURCE branch can actually send, with their size-wise
+        // available stock. The create screen's Alpine picker queries it
+        // directly — a 1000-product catalog stays instant. Fixed path before
+        // the {transfer} wildcard below; gated like the create surface.
+        Route::get('/product-search', function (\Illuminate\Http\Request $request) {
+            abort_unless(auth()->user()?->can('create', TransferRequest::class), 403);
+
+            $fromBranchId = (int) $request->query('from_branch_id', '0');
+            $term = trim((string) $request->query('q', ''));
+
+            if ($fromBranchId === 0 || $term === '') {
+                return response()->json(['results' => []]);
+            }
+
+            $fromBranch = Branch::find($fromBranchId);
+
+            if (! $fromBranch) {
+                return response()->json(['results' => []]);
+            }
+
+            // Escape LIKE wildcards — a literal "%" is a literal "%".
+            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
+
+            $products = Product::query()
+                ->where(function ($query) use ($like) {
+                    $query->where('name', 'ILIKE', $like)
+                        ->orWhere('code', 'ILIKE', $like);
+                })
+                ->whereHas('garments', function ($query) use ($fromBranch) {
+                    $query->available()->forBranch($fromBranch->id);
+                })
+                ->with('sizes:id,product_id,size_label,is_active')
+                ->orderBy('code')
+                ->limit(12)
+                ->get(['id', 'code', 'name']);
+
+            // One aggregate query: available pieces per product/size at the branch.
+            $counts = Garment::query()
+                ->available()
+                ->forBranch($fromBranch->id)
+                ->whereIn('product_id', $products->pluck('id'))
+                ->selectRaw('product_id, product_size_id, COUNT(*) as cnt')
+                ->groupBy('product_id', 'product_size_id')
+                ->get();
+
+            $countMap = [];
+            foreach ($counts as $row) {
+                $countMap[$row->product_id.'|'.($row->product_size_id ?? 0)] = (int) $row->cnt;
+            }
+
+            $results = $products->map(function (Product $product) use ($countMap) {
+                $activeSizes = $product->sizes->where('is_active', true)->sortBy('id')->values();
+
+                if ($activeSizes->isNotEmpty()) {
+                    $sizes = $activeSizes->map(fn ($size) => [
+                        'id' => $size->id,
+                        'label' => $size->size_label,
+                        'stock' => $countMap[$product->id.'|'.$size->id] ?? 0,
+                    ])->values();
+                } else {
+                    // A product without sizes transfers as one sizeless line.
+                    $sizes = [[
+                        'id' => null,
+                        'label' => null,
+                        'stock' => $countMap[$product->id.'|0'] ?? 0,
+                    ]];
+                }
+
+                return [
+                    'id' => $product->id,
+                    'code' => $product->code,
+                    'name' => $product->name,
+                    'total_stock' => collect($sizes)->sum('stock'),
+                    'sizes' => $sizes,
+                ];
+            })->values();
+
+            return response()->json(['results' => $results]);
+        })->name('product-search');
+
         Route::get('/{transfer}', TransferView::class)->name('show');
         Route::get('/{transfer}/receive', TransferReceive::class)->name('receive');
         Route::get('/{transfer}/dispatch-note', function (TransferRequest $transfer) {
@@ -412,6 +497,33 @@ Route::middleware('auth')->group(function () {
 
             return view('transfers.dispatch-note', ['transfer' => $transfer]);
         })->name('dispatch-note');
+
+        // The transfer challan (owner request, 2026-12-28): the invoice-style
+        // delivery document the challan flow prints at dispatch — product,
+        // size, qty, from → to, signature blocks. The from-branch person
+        // prints and signs it for the delivery man; the receiving branch
+        // signs the same copy and keeps it on file. Grouped qty rows (the
+        // challan speaks in quantities, not barcodes).
+        Route::get('/{transfer}/challan', function (TransferRequest $transfer) {
+            abort_unless(auth()->user()?->can('view', $transfer), 403);
+            $transfer->load(['fromBranch', 'toBranch', 'requestedBy', 'items.product', 'items.productSize']);
+
+            $rows = $transfer->items
+                ->groupBy(fn ($item) => $item->product_id.'|'.($item->product_size_id ?? ''))
+                ->map(fn ($group) => [
+                    'product' => $group->first()->product?->name ?? '',
+                    'size' => $group->first()->productSize?->size_label,
+                    'qty' => $group->count(),
+                ])
+                ->values()
+                ->map(fn ($row, $i) => ['sl' => $i + 1] + $row);
+
+            return view('transfers.challan', [
+                'transfer' => $transfer,
+                'rows' => $rows,
+                'totalPieces' => $transfer->items->count(),
+            ]);
+        })->name('challan');
     });
 
     // Expense evidence download (Session 6.5 — WF-22 step 3): the PRIVATE-disk

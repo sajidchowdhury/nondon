@@ -4,6 +4,7 @@ namespace App\Modules\Catalog\Models;
 
 use App\Modules\Audit\Traits\Auditable;
 use App\Modules\Identity\Models\User;
+use App\Modules\Inventory\Models\Garment;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -93,6 +94,15 @@ class Product extends Model
     public function deactivatedByUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'deactivated_by');
+    }
+
+    /**
+     * The physical pieces (garments) of this product — the stock layer.
+     * Used by the transfer size-board and any per-product stock lookups.
+     */
+    public function garments(): HasMany
+    {
+        return $this->hasMany(Garment::class);
     }
 
     /*

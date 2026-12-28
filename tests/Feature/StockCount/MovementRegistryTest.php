@@ -22,7 +22,7 @@
 |    (releaseTarget(), decision 1 — a release may not smuggle a garment
 |    into any other status);
 |  - the drift guard: the ENTIRE ALLOWED_FROM_STATUSES map pinned by
-|    constant comparison — 18 governed types, no more, no less;
+|    constant comparison — 19 governed types, no more, no less;
 |  - exactly ONE known-but-ungoverned type remains: sale_offline
 |    (the Phase 8 offline-POS sync — the extension point, still passing);
 |  - the GarmentWriterGuard allow-list stays at FOUR entries (no growth —
@@ -437,12 +437,65 @@ describe('missing_report (the Session 7.1 widening — decision 11)', function (
 
 /*
 |--------------------------------------------------------------------------
+| transfer_cancel — the challan flow's undo: in_transit → available (2026-12-28)
+|--------------------------------------------------------------------------
+*/
+
+describe('transfer_cancel (the instant-dispatch undo — owner request 2026-12-28)', function () {
+    it('returns an IN-TRANSIT garment to available at the SOURCE branch, three-way', function () {
+        $garment = regGarment(Garment::STATUS_IN_TRANSIT, $this->other);
+
+        $movement = $this->service->record($garment, InventoryMovement::TYPE_TRANSFER_CANCEL, [
+            'reference_type' => 'transfer_request',
+            'reference_id' => 7,
+            'to_branch_id' => $this->main->id,
+            'notes' => 'Cancelled in transit: wrong transfer',
+        ]);
+
+        regAssertWrites($garment, $movement, Garment::STATUS_IN_TRANSIT, Garment::STATUS_AVAILABLE);
+        expect($movement->reference_type)->toBe('transfer_request')
+            ->and($movement->to_branch_id)->toBe($this->main->id, 'the undo lands the garment back at the source branch')
+            ->and($movement->notes)->toBe('Cancelled in transit: wrong transfer');
+    });
+
+    it('refuses EVERY non-in-transit from-status with zero side effects', function () {
+        $illegal = [
+            Garment::STATUS_AVAILABLE, 'available stock is not on any delivery',
+            Garment::STATUS_RESERVED, 'a reserved garment belongs to a pending transfer — cancel() owns it',
+            Garment::STATUS_SOLD, 'a sold garment belongs to a customer',
+            Garment::STATUS_DAMAGED, 'the damage flow owns it',
+            Garment::STATUS_UNDER_INSPECTION, 'Main-Branch custody owns it',
+            Garment::STATUS_MISSING, 'missing is already flagged — the recovery flow owns it',
+            Garment::STATUS_FROZEN, 'a frozen garment belongs to an open count',
+            Garment::STATUS_DISPOSED, 'disposed is terminal',
+            Garment::STATUS_RETURNED_TO_SUPPLIER, 'with the supplier',
+        ];
+
+        for ($i = 0; $i < count($illegal); $i += 2) {
+            $status = $illegal[$i];
+            $garment = regGarment($status, $this->main);
+            $before = InventoryMovement::where('garment_id', $garment->id)->count();
+
+            try {
+                $this->service->record($garment, InventoryMovement::TYPE_TRANSFER_CANCEL);
+                $this->fail("transfer_cancel from {$status} must be refused ({$illegal[$i + 1]})");
+            } catch (ValidationException $e) {
+                expect($e->errors()['movement'][0])->toContain('transfer_cancel');
+            }
+
+            regAssertNoWrites($garment, InventoryMovement::TYPE_TRANSFER_CANCEL, $status, $before);
+        }
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
 | THE DRIFT GUARD — the whole map pinned; the extension point honest
 |--------------------------------------------------------------------------
 */
 
 describe('the registry drift guard (the Phase 5 pattern)', function () {
-    it('pins ALLOWED_FROM_STATUSES EXACTLY — 18 governed types, no more, no less', function () {
+    it('pins ALLOWED_FROM_STATUSES EXACTLY — 19 governed types, no more, no less', function () {
         $map = (new ReflectionClass(InventoryMovementService::class))
             ->getConstant('ALLOWED_FROM_STATUSES');
 
@@ -453,6 +506,7 @@ describe('the registry drift guard (the Phase 5 pattern)', function () {
             InventoryMovement::TYPE_RESERVATION_RELEASE => [Garment::STATUS_RESERVED],
             InventoryMovement::TYPE_TRANSFER_DISPATCH => [Garment::STATUS_RESERVED],
             InventoryMovement::TYPE_TRANSFER_RECEIVE => [Garment::STATUS_IN_TRANSIT],
+            InventoryMovement::TYPE_TRANSFER_CANCEL => [Garment::STATUS_IN_TRANSIT],
             InventoryMovement::TYPE_MISSING_REPORT => [
                 Garment::STATUS_IN_TRANSIT,
                 Garment::STATUS_AVAILABLE,
@@ -500,8 +554,8 @@ describe('the registry drift guard (the Phase 5 pattern)', function () {
         expect($movement->to_status)->toBe(Garment::STATUS_SOLD);
     });
 
-    it('keeps InventoryMovement::TYPES the CLOSED 19-type vocabulary — no type added', function () {
-        expect(count(InventoryMovement::TYPES))->toBe(19);
+    it('keeps InventoryMovement::TYPES the CLOSED 20-type vocabulary — no undeclared type added', function () {
+        expect(count(InventoryMovement::TYPES))->toBe(20);
     });
 
     it('keeps the GarmentWriterGuard allow-list at FOUR entries — no growth', function () {

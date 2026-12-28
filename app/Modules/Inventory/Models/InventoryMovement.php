@@ -21,6 +21,16 @@ class InventoryMovement extends Model
 
     public const TYPE_TRANSFER_RECEIVE = 'transfer_receive';
 
+    /**
+     * The source-branch mistake-escape (owner request, 2026-12-28): the
+     * instant-dispatch challan flow dispatches goods at creation, so a
+     * WRONG transfer can no longer be caught in the pending/approved
+     * window. transfer_cancel returns an in-transit garment to `available`
+     * at the SOURCE branch — the ledger shows the dispatch AND the undo
+     * forever, nothing deleted or overwritten.
+     */
+    public const TYPE_TRANSFER_CANCEL = 'transfer_cancel';
+
     public const TYPE_RESERVATION = 'reservation';
 
     public const TYPE_RESERVATION_RELEASE = 'reservation_release';
@@ -60,6 +70,7 @@ class InventoryMovement extends Model
         self::TYPE_GOODS_RECEIPT,
         self::TYPE_TRANSFER_DISPATCH,
         self::TYPE_TRANSFER_RECEIVE,
+        self::TYPE_TRANSFER_CANCEL,
         self::TYPE_RESERVATION,
         self::TYPE_RESERVATION_RELEASE,
         self::TYPE_SALE,

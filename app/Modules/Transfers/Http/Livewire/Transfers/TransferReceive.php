@@ -14,13 +14,17 @@ use Livewire\Component;
 /**
  * TransferReceive — the destination-branch receiving UI (WF-7).
  *
- * Two modes (toggle):
+ * Two modes (toggle, QUANTITY is the default):
+ *  - Quantity mode (default, owner request 2026-12-28): enter received count
+ *    per product/size group — the same size-wise language the challan speaks
+ *    and the transfer was created in. Inputs arrive PRE-FILLED with the
+ *    dispatched counts, so a complete delivery is one click on "Confirm
+ *    Receipt" — anything short of that is typed down, never up. The system
+ *    marks the first N garments received and the rest missing (per WF-7
+ *    step 2d "optionally scans individual barcodes, not mandatory" — when
+ *    not scanned, missing-garment identification is by serial order).
  *  - Scan mode: scan each garment barcode → marks it received; un-scanned
  *    remain missing.
- *  - Quantity mode: enter received count per product/size group; system marks
- *    the first N garments as received and the rest missing (per WF-7 step 2d
- *    "optionally scans individual barcodes, not mandatory" — when not
- *    scanned, missing-garment identification is by serial order).
  *
  * On "Confirm Receipt": calls TransferService::receive(). Missing garments
  * are flagged `missing` — the UI must NOT offer "mark all as received" without
@@ -31,7 +35,7 @@ class TransferReceive extends Component
 {
     public TransferRequest $transfer;
 
-    public string $mode = 'scan';
+    public string $mode = 'quantity';
 
     public string $scanInput = '';
 
@@ -56,6 +60,39 @@ class TransferReceive extends Component
         }
 
         $this->transfer = $transfer->load(['items.garment.product', 'items.garment.productSize', 'fromBranch', 'toBranch']);
+
+        // Quantity mode starts at "everything arrived": every group is
+        // pre-filled with its dispatched count, so the happy path is one
+        // click. Shortages are typed DOWN from here — the receiving branch
+        // consciously lowers a number, the system never silently raises one.
+        foreach ($this->groupedItems() as $key => $items) {
+            $this->quantityInputs[$key] = $items->count();
+        }
+    }
+
+    /**
+     * The product/size grouping shared by the quantity inputs, the apply
+     * step and the view — ONE key format everywhere, so a pre-filled input
+     * can never miss its group.
+     *
+     * @return \Illuminate\Support\Collection<string, \Illuminate\Support\Collection>
+     */
+    private function groupedItems()
+    {
+        return $this->transfer->items
+            ->where('dispatched', true)
+            ->groupBy(fn ($item) => $this->groupKey($item))
+            ->sortBy(fn ($items, $key) => $key)
+            ->values()
+            ->keyBy(fn ($items) => $this->groupKey($items->first()));
+    }
+
+    private function groupKey($item): string
+    {
+        $product = $item->product?->name ?? 'product-'.$item->product_id;
+        $size = $item->productSize?->size_label ?? 'no-size';
+
+        return $product.' / '.$size;
     }
 
     /**
@@ -116,15 +153,9 @@ class TransferReceive extends Component
 
         $this->receivedGarmentIds = [];
 
-        // Group dispatched items by product+size, then take the first N per group.
-        $groups = $this->transfer->items
-            ->where('dispatched', true)
-            ->groupBy(function ($item) {
-                $product = $item->product?->name ?? 'product-'.$item->product_id;
-                $size = $item->productSize?->size_label ?? 'no-size';
-
-                return $product.' / '.$size;
-            });
+        // Group dispatched items by product+size (the ONE shared key format),
+        // then take the first N per group.
+        $groups = $this->groupedItems();
 
         foreach ($groups as $key => $items) {
             $qty = (int) ($this->quantityInputs[$key] ?? 0);
@@ -146,15 +177,21 @@ class TransferReceive extends Component
     }
 
     /**
-     * Confirm the receipt → TransferService::receive().
+     * Confirm the receipt → TransferService::receive(). In quantity mode the
+     * typed numbers are the source of truth and are resolved at confirm time
+     * — no separate "apply" click needed.
      */
     public function confirmReceipt(TransferService $transferService)
     {
         $this->authorize('receive', $this->transfer);
         $this->scanError = '';
 
+        if ($this->mode === 'quantity') {
+            $this->applyQuantities();
+        }
+
         if (empty($this->receivedGarmentIds)) {
-            $this->scanError = __('No garments have been confirmed received. Mark at least one or confirm all are missing.');
+            $this->scanError = __('Nothing is confirmed received — every quantity is zero. Enter the received counts, or cancel the transfer back to stock instead.');
 
             return;
         }
@@ -201,6 +238,7 @@ class TransferReceive extends Component
 
         return view('livewire.transfers.receive', [
             'expectedItems' => $expectedItems,
+            'quantityGroups' => $this->groupedItems(),
             'receivedCount' => count(array_intersect($expectedIds, $this->receivedGarmentIds)),
             'missingCount' => count($missing),
             'excessCount' => count($excess),
