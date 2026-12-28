@@ -16,6 +16,7 @@ use Livewire\Component;
  *  - pending + source supervisor → Approve / Reject (reason)
  *  - approved + source supervisor → Dispatch
  *  - dispatched + destination supervisor → Receive (routes to 3.8)
+ *  - dispatched + requester/admin → Cancel back to stock (challan-flow undo)
  *  - pending/approved + requester → Cancel
  */
 class TransferView extends Component
@@ -122,6 +123,36 @@ class TransferView extends Component
         }
     }
 
+    /**
+     * Cancel a dispatched (in transit) transfer back to the source branch's
+     * stock — the challan flow's mistake-escape. Same reason field, same
+     * requester-or-admin authority as cancel(); the window closes the moment
+     * anything has been received.
+     */
+    public function cancelInTransit(TransferService $service): void
+    {
+        $this->actionError = '';
+        $this->actionSuccess = '';
+
+        if (trim($this->cancelReason) === '') {
+            $this->addError('cancelReason', __('A cancellation reason is required.'));
+
+            return;
+        }
+
+        try {
+            /** @var User $user */
+            $user = auth()->user();
+            $this->transfer = $service->cancelInTransit($this->transfer, $user, $this->cancelReason);
+            $this->actionSuccess = __('Transfer cancelled — the goods are back in the source branch\'s stock.');
+            $this->cancelReason = '';
+        } catch (AuthorizationException $e) {
+            $this->actionError = $e->getMessage();
+        } catch (ValidationException $e) {
+            $this->actionError = collect($e->errors())->flatten()->first();
+        }
+    }
+
     public function render()
     {
         $this->authorize('view', $this->transfer);
@@ -132,6 +163,8 @@ class TransferView extends Component
             'canDispatch' => auth()->user()?->can('dispatch', $this->transfer),
             'canReceive' => auth()->user()?->can('receive', $this->transfer),
             'canCancel' => auth()->user()?->can('cancel', $this->transfer),
+            'canCancelInTransit' => auth()->user()?->can('cancel', $this->transfer)
+                && $this->transfer->canCancelInTransit(),
         ])->layout('layouts.app');
     }
 }

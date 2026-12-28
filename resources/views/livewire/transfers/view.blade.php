@@ -26,7 +26,13 @@
         <dl class="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div>
                 <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Status') }}</dt>
-                <dd class="mt-1 text-sm capitalize font-medium">{{ $transfer->status }}</dd>
+                <dd class="mt-1 text-sm font-medium">
+                    @if($transfer->isDispatched())
+                        <span class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-600/20 dark:bg-amber-950/50 dark:text-amber-300">{{ __('Pending receipt at destination') }}</span>
+                    @else
+                        <span class="capitalize">{{ $transfer->status }}</span>
+                    @endif
+                </dd>
             </div>
             <div>
                 <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Requested by') }}</dt>
@@ -132,6 +138,9 @@
         @endif
 
         @if($transfer->isDispatched())
+        <a href="{{ route('transfers.challan', $transfer) }}" target="_blank" rel="noopener" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
+            {{ __('Print challan') }}
+        </a>
         <a href="{{ route('transfers.dispatch-note', $transfer) }}" target="_blank" rel="noopener" class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
             {{ __('Print dispatch note') }}
         </a>
@@ -141,6 +150,17 @@
         <a href="{{ route('transfers.receive', $transfer) }}" wire:navigate class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
             {{ __('Receive') }}
         </a>
+        @endif
+
+        @if($canCancel && $transfer->isDispatched() && $transfer->canCancelInTransit())
+        <div class="flex items-center gap-2">
+            <input wire:model="cancelReason" type="text" placeholder="{{ __('Cancellation reason') }}" class="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm dark:bg-gray-700 dark:text-white">
+            <button wire:click="cancelInTransit" wire:loading.attr="disabled" wire:confirm="{{ __('Return ALL goods of this transfer to the source branch stock? Use this only if the transfer was a mistake.') }}" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
+                <span wire:loading.remove wire:target="cancelInTransit">{{ __('Cancel & return to stock') }}</span>
+                <span wire:loading wire:target="cancelInTransit">{{ __('...') }}</span>
+            </button>
+        </div>
+        @error('cancelReason') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
         @endif
 
         @if($canCancel && $transfer->canCancel())

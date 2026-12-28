@@ -864,7 +864,7 @@ describe('the transfer-discrepancy queue — investigate, resolve, the garment l
 */
 
 describe('the freeze refusal on the operational screens', function () {
-    it('TransferCreate renders the named frozen refusal verbatim when a count froze a picked garment', function () {
+    it('TransferCreate cannot move count-frozen stock — frozen pieces are not stock the size board can send', function () {
         $garment = scuGarment($this->b1);
         scuCount($this->b1, supervisor($this->b1), [], StockCount::SCOPE_FULL, StockCount::FREEZE_FULL_BRANCH);
 
@@ -872,15 +872,19 @@ describe('the freeze refusal on the operational screens', function () {
 
         auth()->login(supervisor($this->b1)->fresh());
 
-        Livewire::test(TransferCreate::class)
+        // The size-quantity flow refuses in counts: the frozen piece is
+        // invisible to the transferable-stock count, so the transfer of it
+        // is refused before any lock — frozen stock can never leave.
+        $component = Livewire::test(TransferCreate::class)
             ->set('fromBranchId', $this->b1->id)
             ->set('toBranchId', $this->b2->id)
-            ->set('selectedGarmentIds', [$garment->id])
-            ->call('submit')
-            ->assertHasErrors(['garments'])
-            ->assertSee('frozen for stock count', false);
+            ->call('submitLines', [
+                ['product_id' => $garment->product_id, 'product_size_id' => $garment->product_size_id, 'qty' => 1],
+            ])
+            ->assertHasErrors(['garments']);
 
-        expect(TransferRequest::count())->toBe(0);
+        expect($component->errors()->first('garments'))->toContain('only 0')
+            ->and(TransferRequest::count())->toBe(0);
     });
 });
 

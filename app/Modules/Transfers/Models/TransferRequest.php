@@ -259,6 +259,17 @@ class TransferRequest extends Model
         return $this->isPending() || $this->isApproved();
     }
 
+    /**
+     * The instant-dispatch challan flow's undo window (owner request,
+     * 2026-12-28): a dispatched transfer can still be cancelled back to the
+     * source branch's stock while NOTHING has been received — receive()
+     * owns the document from the first received piece onward.
+     */
+    public function canCancelInTransit(): bool
+    {
+        return $this->isDispatched() && $this->received_at === null;
+    }
+
     public function getDisplayNameAttribute(): string
     {
         return $this->request_number;
