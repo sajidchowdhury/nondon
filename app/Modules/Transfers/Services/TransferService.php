@@ -3,6 +3,7 @@
 namespace App\Modules\Transfers\Services;
 
 use App\Modules\Audit\Events\AuditableEvent;
+use App\Modules\Catalog\Models\Product;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\GarmentCurrentStock;
