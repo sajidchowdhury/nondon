@@ -153,12 +153,19 @@ class PurchaseCreate extends Component
             return;
         }
 
+        // The line carries its own display labels: the cart table renders
+        // from the line itself, so the page never needs the whole product
+        // catalog in memory (owner request, 2026-12-28 — searchable picker).
         $this->items[] = [
             'product_id' => (string) $product->id,
             'product_size_id' => $sizeId !== null ? (string) $sizeId : '',
             'ordered_quantity' => (string) $qty,
             'unit_cost' => (string) (float) $this->newCost,
             'sales_price' => (string) (float) $this->newSalesPrice,
+            'product_label' => trim($product->code.' — '.$product->name),
+            'size_label' => $sizeId !== null
+                ? (string) ($product->sizes->firstWhere('id', $sizeId)?->size_label ?? '')
+                : '',
         ];
 
         $this->newSize = '';
@@ -406,14 +413,16 @@ class PurchaseCreate extends Component
     {
         $this->authorize('create', Purchase::class);
 
+        // No catalog load here: the product picker searches /products/search
+        // on demand (owner request, 2026-12-28) — a 1000-product catalog must
+        // not ride on every page render, and cart lines carry their own
+        // display labels (set in addLine).
         $suppliers = Supplier::active()->orderBy('name')->get();
         $fiscalYears = FiscalYear::orderBy('start_date', 'desc')->get();
-        $products = Product::active()->with('sizes')->orderBy('name')->get();
 
         return view('livewire.purchasing.purchases.create', [
             'suppliers' => $suppliers,
             'fiscalYears' => $fiscalYears,
-            'products' => $products,
         ])->layout('layouts.app');
     }
 }
