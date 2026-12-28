@@ -13,6 +13,7 @@ use App\Modules\Cash\Http\Livewire\Discrepancies\CashHandoverResolve;
 use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverCreate;
 use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverList;
 use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverView;
+use App\Modules\Catalog\Http\Controllers\ProductSearchController;
 use App\Modules\Catalog\Http\Controllers\ProductTemplateController;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Http\Livewire\Products\ProductCreate;
@@ -224,6 +225,13 @@ Route::middleware('auth')->group(function () {
         Route::get('/import', ProductImport::class)->name('import');
         Route::get('/import-template', ProductTemplateController::class)->name('import.template');
         Route::get('/images', ProductImageUpload::class)->name('images');
+
+        // The searchable picker feed (owner request, 2026-12-28): a fast JSON
+        // search for the purchase/transfer entry screens — a typed query
+        // returns a handful of catalog identity rows, never the 1000-product
+        // <select> the entry screens used to carry. Fixed path before the
+        // {product} wildcard below.
+        Route::get('/search', ProductSearchController::class)->name('search');
 
         Route::get('/{product}/edit', ProductEdit::class)->name('edit');
         Route::get('/{product}', ProductView::class)->name('show');
