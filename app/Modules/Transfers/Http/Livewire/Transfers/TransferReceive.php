@@ -179,14 +179,16 @@ class TransferReceive extends Component
     /**
      * Confirm the receipt → TransferService::receive(). In quantity mode the
      * typed numbers are the source of truth and are resolved at confirm time
-     * — no separate "apply" click needed.
+     * — no separate "apply" click needed. Only when NOTHING has been scanned
+     * or applied yet: a scanned/excess set (or a force-fed one) is never
+     * overwritten by the inputs.
      */
     public function confirmReceipt(TransferService $transferService)
     {
         $this->authorize('receive', $this->transfer);
         $this->scanError = '';
 
-        if ($this->mode === 'quantity') {
+        if ($this->mode === 'quantity' && empty($this->receivedGarmentIds)) {
             $this->applyQuantities();
         }
 
