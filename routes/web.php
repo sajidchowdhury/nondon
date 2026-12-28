@@ -13,8 +13,11 @@ use App\Modules\Cash\Http\Livewire\Discrepancies\CashHandoverResolve;
 use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverCreate;
 use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverList;
 use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverView;
+use App\Modules\Catalog\Http\Controllers\ProductTemplateController;
 use App\Modules\Catalog\Http\Livewire\Products\ProductCreate;
 use App\Modules\Catalog\Http\Livewire\Products\ProductEdit;
+use App\Modules\Catalog\Http\Livewire\Products\ProductImageUpload;
+use App\Modules\Catalog\Http\Livewire\Products\ProductImport;
 use App\Modules\Catalog\Http\Livewire\Products\ProductList;
 use App\Modules\Catalog\Http\Livewire\Products\ProductView;
 use App\Modules\Courier\Http\Livewire\Settlements\CourierSettlementCreate;
@@ -211,6 +214,14 @@ Route::middleware('auth')->group(function () {
     Route::prefix('products')->name('products.')->group(function () {
         Route::get('/', ProductList::class)->name('index');
         Route::get('/create', ProductCreate::class)->name('create');
+
+        // Bulk setup (owner request, 2026-12-28): the workbook import surface,
+        // its template download and the bulk image upload. Fixed paths MUST be
+        // registered before the {product} wildcard routes below.
+        Route::get('/import', ProductImport::class)->name('import');
+        Route::get('/import-template', ProductTemplateController::class)->name('import.template');
+        Route::get('/images', ProductImageUpload::class)->name('images');
+
         Route::get('/{product}/edit', ProductEdit::class)->name('edit');
         Route::get('/{product}', ProductView::class)->name('show');
     });

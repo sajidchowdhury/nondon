@@ -42,6 +42,32 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Catalog bulk setup (owner request, 2026-12-28)
+    |--------------------------------------------------------------------------
+    |
+    | Two upload systems keep the server load flat:
+    |   1. Bulk product import — a filled Excel/CSV workbook (rows = products,
+    |      Sizes cell = comma-separated labels, ONE price per product that
+    |      every size shares, Image cell = file NAME only, e.g. 001.png).
+    |      import_max_kb bounds the workbook upload.
+    |   2. Bulk image upload — drag-and-drop photos (≤5 per drop, each
+    |      < 1 MB) stored under product-images/ on the public disk with
+    |      their original names. A file whose name equals a product's
+    |      `image` value links to it automatically.
+    |
+    */
+
+    'catalog' => [
+        'import_max_kb' => (int) env('NONDON_CATALOG_IMPORT_MAX_KB', 2048),
+        'product_image_max_kb' => (int) env('NONDON_PRODUCT_IMAGE_MAX_KB', 1024),
+        'product_image_max_files' => (int) env('NONDON_PRODUCT_IMAGE_MAX_FILES', 5),
+        'product_image_allowed_extensions' => ['jpg', 'jpeg', 'png', 'webp'],
+        'product_image_disk' => 'public',
+        'product_image_dir' => 'product-images',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Expense Evidence (Session 6.5 — WF-22 step 3, docs/23 §3.7 decision 9)
     |--------------------------------------------------------------------------
     |

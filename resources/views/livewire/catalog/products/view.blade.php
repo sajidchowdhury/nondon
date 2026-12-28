@@ -17,6 +17,9 @@
                 <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Code') }}</dt><dd class="text-sm text-gray-900 dark:text-white">{{ $product->code }}</dd></div>
                 <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Name') }}</dt><dd class="text-sm text-gray-900 dark:text-white">{{ $product->name }}</dd></div>
                 <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Category') }}</dt><dd class="text-sm text-gray-900 dark:text-white">{{ $product->category ?? __('N/A') }}</dd></div>
+                <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Standard price') }}</dt><dd class="text-sm text-gray-900 dark:text-white">@if($currentPrice){{ number_format((float) $currentPrice->standard_price, 2) }}@else{{ __('Not set') }}@endif</dd></div>
+                <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Minimum price') }}</dt><dd class="text-sm text-gray-900 dark:text-white">@if($currentPrice){{ number_format((float) $currentPrice->minimum_price, 2) }}@else{{ __('Not set') }}@endif</dd></div>
+                <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Photo') }}</dt><dd class="text-sm text-gray-900 dark:text-white">{{ $product->image ?? __('N/A') }}</dd></div>
                 <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Description') }}</dt><dd class="text-sm text-gray-900 dark:text-white">{{ $product->description ?? __('N/A') }}</dd></div>
                 <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Status') }}</dt><dd class="text-sm">@if($product->is_active)<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">{{ __('Active') }}</span>@else<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ __('Inactive') }}</span>@endif</dd></div>
                 <div><dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Created') }}</dt><dd class="text-sm text-gray-900 dark:text-white">{{ $product->created_at->format('M d, Y') }}</dd></div>
@@ -32,6 +35,16 @@
             </div>
             @else
             <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No sizes defined.') }}</p>
+            @endif
+        </div>
+        <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+            <h3 class="text-lg font-medium text-gray-900 dark:text-white mb-4">{{ __('Photo') }}</h3>
+            @if($product->image_url)
+            <img src="{{ $product->image_url }}" alt="{{ $product->name }}" class="max-h-64 rounded-md border border-border object-contain" />
+            @elseif($product->image)
+            <p class="text-sm text-amber-700 dark:text-amber-300">{{ __('Photo file :name is referenced but not uploaded yet — send it from Product Images and it appears here.', ['name' => $product->image]) }}</p>
+            @else
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('No photo — set the file name on the create form, then upload the file from Product Images.') }}</p>
             @endif
         </div>
     </div>

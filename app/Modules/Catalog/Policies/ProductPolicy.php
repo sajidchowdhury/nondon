@@ -66,6 +66,26 @@ class ProductPolicy
     }
 
     /**
+     * Determine whether the user can bulk-import products from a workbook
+     * (and download its template — the same authority guards the download
+     * route). Admin only, matching create.
+     */
+    public function import(User $user): bool
+    {
+        return $user->hasRole('main_branch_admin');
+    }
+
+    /**
+     * Determine whether the user can bulk-upload catalog photos
+     * (the drag-and-drop surface that matches products by file name).
+     * Admin only.
+     */
+    public function uploadImages(User $user): bool
+    {
+        return $user->hasRole('main_branch_admin');
+    }
+
+    /**
      * Determine whether the user can delete a product.
      * Products are never deleted — they are deactivated.
      */

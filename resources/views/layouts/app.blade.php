@@ -123,7 +123,11 @@
 
                 <x-ui.sidebar-group :title="__('Catalog & Stock')">
                     @can('viewAny', \App\Modules\Inventory\Models\Garment::class)
-                    <x-ui.sidebar-item href="{{ route('products.index') }}" icon="package" label="{{ __('Products') }}" :active="request()->routeIs('products.*')" />
+                    <x-ui.sidebar-item href="{{ route('products.index') }}" icon="package" label="{{ __('Products') }}" :active="request()->routeIs('products.index') || request()->routeIs('products.create') || request()->routeIs('products.show') || request()->routeIs('products.edit')" />
+                    @can('import', \App\Modules\Catalog\Models\Product::class)
+                    <x-ui.sidebar-item href="{{ route('products.import') }}" icon="upload" label="{{ __('Bulk Import') }}" :active="request()->routeIs('products.import') || request()->routeIs('products.import.template')" />
+                    <x-ui.sidebar-item href="{{ route('products.images') }}" icon="image" label="{{ __('Product Images') }}" :active="request()->routeIs('products.images')" />
+                    @endcan
                     <x-ui.sidebar-item href="{{ route('garments.index') }}" icon="shirt" label="{{ __('Garments') }}" :active="request()->routeIs('garments.*')" />
                     <x-ui.sidebar-item href="{{ route('stock.availability') }}" icon="boxes" label="{{ __('Stock') }}" :active="request()->routeIs('stock.availability') || request()->routeIs('stock.overview') || request()->routeIs('stock.reservations')" />
                     <x-ui.sidebar-item href="{{ route('stock.cross-branch') }}" icon="warehouse" label="{{ __('All-Branch Stock') }}" :active="request()->routeIs('stock.cross-branch')" />

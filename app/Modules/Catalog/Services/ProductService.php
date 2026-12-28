@@ -13,15 +13,33 @@ use Illuminate\Validation\ValidationException;
 
 class ProductService
 {
+    public function __construct(private PriceService $prices)
+    {
+    }
+
     /**
-     * Create a new product with optional sizes.
+     * Create a new product with optional sizes, image pointer and ONE price.
+     *
+     * The price is PRODUCT-LEVEL (product_size_id = null): every size of
+     * the product sells at it — size-wise pricing is not needed (the owner's
+     * bulk-setup contract; the PriceService resolution handles the lookup).
+     * It is written inside the SAME transaction as the product + sizes, so
+     * a product created from the setup form or a workbook row never exists
+     * without its price (the "save, then hunt for the edit screen" flow is
+     * gone).
      *
      * @param  array  $data  {
      *                       - code: string (required, unique)
      *                       - name: string (required)
      *                       - description: string|null
      *                       - category: string|null
+     *                       - image: string|null (catalog photo FILE NAME —
+     *                       e.g. "001.png"; the file arrives via the bulk
+     *                       image upload and matches by name)
      *                       - sizes: array (optional, list of size labels)
+     *                       - standard_price: float|null (optional; requires minimum_price)
+     *                       - minimum_price: float|null (optional; requires standard_price)
+     *                       - created_by: int|null
      *                       }
      *
      * @throws ValidationException
@@ -35,14 +53,17 @@ class ProductService
             ]);
         }
 
-        return DB::transaction(function () use ($data) {
+        $hasPrice = isset($data['standard_price']) && isset($data['minimum_price']);
+
+        return DB::transaction(function () use ($data, $hasPrice) {
             $product = Product::create([
                 'code' => $data['code'],
                 'name' => $data['name'],
                 'description' => $data['description'] ?? null,
                 'category' => $data['category'] ?? null,
+                'image' => $data['image'] ?? null,
                 'is_active' => true,
-                'created_by' => Auth::id(),
+                'created_by' => $data['created_by'] ?? Auth::id(),
             ]);
 
             // Add sizes if provided
@@ -50,6 +71,16 @@ class ProductService
                 foreach ($data['sizes'] as $sizeLabel) {
                     $this->addSize($product, $sizeLabel);
                 }
+            }
+
+            // One price for the whole product — every size shares it.
+            if ($hasPrice) {
+                $this->prices->setPrice(
+                    $product,
+                    null,
+                    (float) $data['standard_price'],
+                    (float) $data['minimum_price'],
+                );
             }
 
             return $product->fresh('sizes');
