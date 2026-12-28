@@ -59,6 +59,22 @@ class PurchasePolicy
     }
 
     /**
+     * Determine whether the user can assign sizes to a purchase's lines.
+     *
+     * The deferred size-assignment step: a purchase may be entered WITHOUT
+     * sizes (the buyer does not know the breakdown yet) and have its line
+     * quantities distributed across sizes later — on the invoice itself.
+     * Allowed while the purchase is a draft OR confirmed but not yet being
+     * received (splitting a line that is already received would orphan its
+     * garments). Admin only, like every other purchase mutation.
+     */
+    public function assignSizes(User $user, Purchase $purchase): bool
+    {
+        return $user->hasRole('main_branch_admin')
+            && in_array($purchase->status, [Purchase::STATUS_DRAFT, Purchase::STATUS_CONFIRMED], true);
+    }
+
+    /**
      * Determine whether the user can cancel a purchase.
      * Admin only, AND the purchase must be draft or confirmed.
      */

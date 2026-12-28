@@ -20,7 +20,7 @@ class ReceiveGoods extends Component
     {
         $this->authorize('receive', $purchase);
 
-        $this->purchase = $purchase->load(['supplier', 'items.product', 'items.productSize']);
+        $this->purchase = $purchase->load(['supplier', 'items.product.sizes', 'items.productSize']);
 
         // Initialize received quantities to empty for each item
         foreach ($this->purchase->items as $item) {
@@ -58,6 +58,18 @@ class ReceiveGoods extends Component
             $item = $this->purchase->items->firstWhere('id', $itemId);
             if (! $item) {
                 $this->addError("receivedQuantities.{$itemId}", __('Invalid item.'));
+
+                return;
+            }
+
+            // Deferred-size guard: a line without sizes cannot be received —
+            // every garment identity carries a size, so the breakdown must be
+            // assigned on the purchase first (PurchaseView → "Assign sizes").
+            if ($item->needsSizeAssignment()) {
+                $this->addError(
+                    "receivedQuantities.{$itemId}",
+                    __('Assign sizes to this product line before receiving — open the purchase and use "Assign sizes".')
+                );
 
                 return;
             }

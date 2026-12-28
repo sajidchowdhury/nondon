@@ -152,4 +152,33 @@ class PurchaseItem extends Model
     {
         return number_format((float) $this->unit_cost * $this->ordered_quantity, 2, '.', '');
     }
+
+    /**
+     * Does this line still need its size assignment?
+     *
+     * Purchases are entered WITHOUT sizes — the buyer often only knows
+     * "50 pcs of Product A" until the parcel is sorted. Such a line
+     * (product_size_id = null) must be split across the product's active
+     * sizes before its goods can be received, because a garment identity
+     * always carries a size. Products that simply have no sizes are not
+     * affected — their lines receive as-is.
+     */
+    public function needsSizeAssignment(): bool
+    {
+        if ($this->product_size_id !== null) {
+            return false;
+        }
+
+        $product = $this->product;
+
+        if ($product === null) {
+            return false;
+        }
+
+        if ($product->relationLoaded('sizes')) {
+            return $product->sizes->where('is_active', true)->isNotEmpty();
+        }
+
+        return $product->sizes()->where('is_active', true)->exists();
+    }
 }
