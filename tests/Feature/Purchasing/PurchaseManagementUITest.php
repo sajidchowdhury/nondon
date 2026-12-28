@@ -169,7 +169,7 @@ describe('purchase edit — UI access', function () {
         $purchase = createDraftPurchaseForUi();
 
         $response = $this->actingAs($admin)->get(route('purchases.edit', $purchase));
-        $response->assertSee('Confirm Purchase');
+        $response->assertSee('Confirm & Receive');
     });
 
     it('shows cancel button for draft purchase', function () {

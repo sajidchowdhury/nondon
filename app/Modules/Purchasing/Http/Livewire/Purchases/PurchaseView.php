@@ -41,16 +41,17 @@ class PurchaseView extends Component
     }
 
     /**
-     * Confirm the draft purchase straight from the invoice — the last step
-     * of the old create → edit → confirm detour, now one click here.
+     * Confirm the draft purchase straight from the invoice — and receive
+     * the goods automatically in the same click (owner request,
+     * 2026-12-28): a final purchase is in stock, no receiving visit.
      */
     public function confirm(PurchasingService $purchasingService)
     {
         $this->authorize('confirm', $this->purchase);
 
         try {
-            $purchasingService->confirmPurchase($this->purchase);
-            session()->flash('success', __('Purchase confirmed — ready to receive goods.'));
+            $purchasingService->confirmAndReceive($this->purchase);
+            session()->flash('success', __('Purchase confirmed — goods received automatically, stock is up to date.'));
             $this->refreshPurchase();
         } catch (ValidationException $e) {
             foreach ($e->errors() as $field => $messages) {

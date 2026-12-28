@@ -255,9 +255,11 @@ class PurchaseCreate extends Component
     }
 
     /**
-     * Create AND confirm in one action — the whole purchase (products,
-     * sizes, purchase prices, sales prices) is decided on this screen and
-     * nothing is left for later.
+     * Create, confirm AND receive in one action — the whole purchase
+     * (products, sizes, purchase prices, sales prices) is decided on this
+     * screen and the goods are in stock the moment it is final: garment
+     * records, barcodes and the goods receipt happen automatically, with no
+     * receiving visit (owner request, 2026-12-28).
      */
     public function saveAndConfirm(PurchasingService $purchasingService)
     {
@@ -268,7 +270,7 @@ class PurchaseCreate extends Component
         }
 
         try {
-            $purchasingService->confirmPurchase($purchase);
+            $purchasingService->confirmAndReceive($purchase);
         } catch (ValidationException $e) {
             foreach ($e->errors() as $field => $messages) {
                 foreach ($messages as $message) {
@@ -279,7 +281,7 @@ class PurchaseCreate extends Component
             return;
         }
 
-        session()->flash('success', __('Purchase :number created and confirmed.', [
+        session()->flash('success', __('Purchase :number created and received — the goods are in stock.', [
             'number' => $purchase->purchase_number,
         ]));
 
