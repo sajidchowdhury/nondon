@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Storage;
 
 class Product extends Model
 {
@@ -36,6 +37,7 @@ class Product extends Model
         'name',
         'description',
         'category',
+        'image',
         'is_active',
         'deactivated_at',
         'deactivated_by',
@@ -179,6 +181,27 @@ class Product extends Model
     public function getDisplayNameAttribute(): string
     {
         return "{$this->code} — {$this->name}";
+    }
+
+    /**
+     * Public URL of the catalog photo, or null when the product has none.
+     *
+     * The photo lives on the PUBLIC disk (storage/app/public/product-images/)
+     * — unlike expense/stock-count evidence (private disk + authorized
+     * controller), catalog photos are product presentation for every viewer
+     * of the catalog (POS included), so the /storage URL is deliberate.
+     * The match is by file NAME: the bulk image upload keeps uploaded files'
+     * original names, so any upload whose name equals `image` lights this
+     * product up without a per-product attachment step.
+     */
+    public function getImageUrlAttribute(): ?string
+    {
+        if (blank($this->image)) {
+            return null;
+        }
+
+        return Storage::disk(config('nondon.catalog.product_image_disk'))
+            ->url(config('nondon.catalog.product_image_dir').'/'.$this->image);
     }
 
     /**
