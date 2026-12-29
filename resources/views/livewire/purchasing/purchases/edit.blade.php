@@ -172,7 +172,7 @@
             <div class="flex gap-3">
                 @can('confirm', $purchase)
                 <button type="button" wire:loading.attr="disabled" wire:target="confirm"
-                        @click="$dispatch('confirm', { id: 'purchase-confirm', tone: 'brand', title: @js(__('Confirm purchase')), message: @js(__('Confirm this purchase? The goods will be received automatically and it cannot be edited after confirmation.')), confirmText: @js(__('Confirm & Receive')) })"
+                        @click="$dispatch('confirm', { id: 'purchase-confirm', tone: 'brand', title: {{ Js::from(__('Confirm purchase')) }}, message: {{ Js::from(__('Confirm this purchase? The goods will be received automatically and it cannot be edited after confirmation.')) }}, confirmText: {{ Js::from(__('Confirm & Receive')) }} })"
                         class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                     {{ __('Confirm & Receive') }}
                 </button>
@@ -180,7 +180,7 @@
                 @endcan
                 @can('cancel', $purchase)
                 <button type="button" wire:loading.attr="disabled" wire:target="cancel"
-                        @click="$dispatch('confirm', { id: 'purchase-cancel', title: @js(__('Cancel purchase')), message: @js(__('Cancel this purchase? This action cannot be undone.')), confirmText: @js(__('Cancel Purchase')) })"
+                        @click="$dispatch('confirm', { id: 'purchase-cancel', title: {{ Js::from(__('Cancel purchase')) }}, message: {{ Js::from(__('Cancel this purchase? This action cannot be undone.')) }}, confirmText: {{ Js::from(__('Cancel Purchase')) }} })"
                         class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                     {{ __('Cancel Purchase') }}
                 </button>

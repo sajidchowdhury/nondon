@@ -36,7 +36,7 @@
                 @endif
                 @if($user->is_active)
                 <button type="button" wire:loading.attr="disabled"
-                        @click="$dispatch('confirm', { id: 'user-deactivate', title: @js(__('Deactivate user')), message: @js(__('Are you sure you want to deactivate this user?')), confirmText: @js(__('Deactivate')) })"
+                        @click="$dispatch('confirm', { id: 'user-deactivate', title: {{ Js::from(__('Deactivate user')) }}, message: {{ Js::from(__('Are you sure you want to deactivate this user?')) }}, confirmText: {{ Js::from(__('Deactivate')) }} })"
                         class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md disabled:opacity-50">
                     {{ __('Deactivate') }}
                 </button>

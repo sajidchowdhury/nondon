@@ -1,7 +1,7 @@
 {{-- Toggle primitive (docs/22 §3.2). A styled checkbox: the real input
      stays in the DOM (sr-only) so wire:model binding keeps working; the
      track reacts via peer-checked. Optional visible label via slot. --}}
-<label class="inline-flex cursor-pointer items-center gap-2" {{ $attributes }}>
+<label {{ $attributes->merge(['class' => 'inline-flex cursor-pointer items-center gap-2']) }}>
     <input type="checkbox" class="peer sr-only" />
     <span
         class="relative h-5 w-9 shrink-0 rounded-full bg-gray-300 transition-colors

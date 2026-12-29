@@ -29,7 +29,7 @@
             <div class="flex space-x-3">
                 @if($customer->is_active)
                 <button type="button" wire:loading.attr="disabled"
-                        @click="$dispatch('confirm', { id: 'customer-deactivate', title: @js(__('Deactivate customer')), message: @js(__('Deactivate this customer? They will be excluded from POS lookup.')), confirmText: @js(__('Deactivate')) })"
+                        @click="$dispatch('confirm', { id: 'customer-deactivate', title: {{ Js::from(__('Deactivate customer')) }}, message: {{ Js::from(__('Deactivate this customer? They will be excluded from POS lookup.')) }}, confirmText: {{ Js::from(__('Deactivate')) }} })"
                         class="px-4 py-2 border border-red-300 dark:border-red-700 text-red-700 dark:text-red-300 text-sm font-medium rounded-md shadow-sm hover:bg-red-50 dark:hover:bg-red-900 disabled:opacity-50">
                     <span wire:loading.remove wire:target="deactivate">{{ __('Deactivate') }}</span>
                     <span wire:loading wire:target="deactivate">{{ __('Working...') }}</span>

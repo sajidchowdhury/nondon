@@ -11,7 +11,7 @@
     ];
 @endphp
 
-<div class="rounded-lg border border-border bg-surface p-5 shadow-xs" {{ $attributes }}>
+<div {{ $attributes->merge(['class' => 'rounded-lg border border-border bg-surface p-5 shadow-xs']) }}>
     <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
             <p class="truncate text-sm font-medium text-gray-500 dark:text-gray-400">{{ $label }}</p>

@@ -7,7 +7,7 @@
         <div class="flex space-x-3 mt-4 sm:mt-0">
             @if($branch->is_active)
             <button type="button" wire:loading.attr="disabled"
-                    @click="$dispatch('confirm', { id: 'branch-deactivate', title: @js(__('Deactivate branch')), message: @js(__('Deactivate this branch?')), confirmText: @js(__('Deactivate')) })"
+                    @click="$dispatch('confirm', { id: 'branch-deactivate', title: {{ Js::from(__('Deactivate branch')) }}, message: {{ Js::from(__('Deactivate this branch?')) }}, confirmText: {{ Js::from(__('Deactivate')) }} })"
                     class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                 {{ __('Deactivate') }}
             </button>

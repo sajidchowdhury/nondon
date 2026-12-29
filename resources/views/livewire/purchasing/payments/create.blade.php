@@ -72,7 +72,7 @@
         <div class="mt-6 flex flex-col sm:flex-row sm:justify-end gap-3">
             <x-ui.button
                 x-data
-                @click="$dispatch('confirm', { id: 'payment-record', title: @js($recordTitle), message: @js(__('Recording creates a draft. Confirming is the money event — you do that on the payment page.')), confirmText: @js(__('Record draft')) })">
+                @click="$dispatch('confirm', { id: 'payment-record', title: {{ Js::from($recordTitle) }}, message: {{ Js::from(__('Recording creates a draft. Confirming is the money event — you do that on the payment page.')) }}, confirmText: {{ Js::from(__('Record draft')) }} })">
                 {{ __('Record draft') }}
             </x-ui.button>
         </div>

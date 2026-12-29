@@ -119,7 +119,7 @@
                     <x-ui.button
                         x-data
                         class="w-full"
-                        @click="$dispatch('confirm', { id: 'closing-submit', title: @js(__('Submit this closing?')), message: @js(__('A closing is a snapshot — it cannot be changed afterwards. Make sure the count is right.')), confirmText: @js(__('Submit closing')) })">
+                        @click="$dispatch('confirm', { id: 'closing-submit', title: {{ Js::from(__('Submit this closing?')) }}, message: {{ Js::from(__('A closing is a snapshot — it cannot be changed afterwards. Make sure the count is right.')) }}, confirmText: {{ Js::from(__('Submit closing')) }} })">
                         {{ __('Submit closing') }}
                     </x-ui.button>
                 </div>

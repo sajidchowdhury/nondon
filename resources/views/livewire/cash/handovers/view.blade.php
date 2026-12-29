@@ -38,7 +38,7 @@
                     <dd class="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{{ number_format((float) $handover->salesperson_entered_amount, 2) }}</dd>
                 </div>
                 <div>
-                    <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Supervisor counted') }}</dt>
+                    <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Counted amount') }}</dt>
                     <dd class="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{{ $handover->status === 'pending' ? '—' : number_format((float) $handover->supervisor_entered_amount, 2) }}</dd>
                 </div>
                 <div>
@@ -50,7 +50,7 @@
                 <div>
                     <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Money moved') }}</dt>
                     <dd class="mt-1 text-sm text-gray-900 dark:text-white">
-                        {{ $handover->status === 'pending' ? __('Nothing yet — money moves when the supervisor counts.') : __('The counted amount moved to the branch drawer.') }}
+                        {{ $handover->status === 'pending' ? __('Nothing yet — money moves when the counter confirms the count.') : __('The counted amount moved to the branch drawer.') }}
                     </dd>
                 </div>
             </dl>
@@ -94,14 +94,14 @@
                     <x-ui.button
                         x-data
                         class="w-full"
-                        @click="$dispatch('confirm', { id: 'handover-receive', title: @js(__('Confirm the counted amount?')), message: @js(__('The counted amount moves to the branch drawer now — a difference stays on the salesperson account.')), confirmText: @js(__('Confirm count')) })">
+                        @click="$dispatch('confirm', { id: 'handover-receive', title: {{ Js::from(__('Confirm the counted amount?')) }}, message: {{ Js::from(__('The counted amount moves to the branch drawer now — a difference stays on the salesperson account.')) }}, confirmText: {{ Js::from(__('Confirm count')) }} })">
                         {{ __('Confirm count') }}
                     </x-ui.button>
                 </div>
             </x-ui.card>
             @elseif($handover->status === 'pending')
             <x-ui.card title="{{ __('Waiting to be counted') }}">
-                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('Only the supervisor named on this handover can count it.') }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('Only the colleague named on this handover can count it.') }}</p>
             </x-ui.card>
             @endif
 
