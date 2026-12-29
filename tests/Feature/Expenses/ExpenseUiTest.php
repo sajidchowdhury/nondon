@@ -30,11 +30,14 @@ use App\Modules\Expenses\Http\Livewire\ExpenseCreate;
 use App\Modules\Expenses\Http\Livewire\ExpenseList;
 use App\Modules\Expenses\Http\Livewire\ExpenseView;
 use App\Modules\Expenses\Models\Expense;
+use App\Modules\Expenses\Models\ExpenseCategory;
+use App\Modules\Expenses\Services\ExpenseCategoryService;
 use App\Modules\Expenses\Services\ExpenseService;
 use App\Modules\Organization\Models\Branch;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\Compilers\BladeCompiler;
@@ -67,7 +70,7 @@ function euiPending(?Branch $branch = null, ?string $category = 'Shop rent', flo
     $branch ??= test()->b1;
     $submitter ??= supervisor($branch);
 
-    return app(ExpenseService::class)->submit($submitter, $branch, $category, $amount, now()->toDateString(), 'eui fixture');
+    return app(ExpenseService::class)->submit($submitter, $branch, expenseHead($category), $amount, now()->toDateString(), 'eui fixture');
 }
 
 /*
@@ -139,8 +142,10 @@ describe('the expense screens walk the real service path', function () {
 
         $photo = UploadedFile::fake()->image('receipt.jpg');
 
+        $rent = ExpenseCategory::query()->where('name', expenseHead('Shop rent'))->value('id');
+
         Livewire::test(ExpenseCreate::class)
-            ->set('category', 'Shop rent')
+            ->set('categoryId', (string) $rent)
             ->set('amount', '1200')
             ->set('description', 'July rent')
             ->set('evidence', $photo)
@@ -156,22 +161,76 @@ describe('the expense screens walk the real service path', function () {
             ->and($expense->expense_number)->toMatch('/^EXP-\d{2}-\d{5}$/');
     });
 
-    it('CREATE: the service refusals render verbatim — an inactive salesperson account never blocks a submit', function () {
+    it('CREATE: no head chosen — the form refuses before the service is asked', function () {
         auth()->login($this->supervisor->fresh());
 
         Livewire::test(ExpenseCreate::class)
-            ->set('category', '')
             ->set('amount', '100')
             ->call('submitExpense')
-            ->assertSet('errorMessage', fn ($m) => str_contains($m, 'category is REQUIRED'));
+            ->assertHasErrors(['categoryId']);
+
+        // A retired head is not on the picker, so its id is refused the same way.
+        $retired = ExpenseCategory::query()->create(['name' => 'Retired head', 'is_active' => false]);
+        Livewire::test(ExpenseCreate::class)
+            ->set('categoryId', (string) $retired->id)
+            ->set('amount', '100')
+            ->call('submitExpense')
+            ->assertHasErrors(['categoryId']);
+
+        expect(Expense::count())->toBe(0);
+    });
+
+    it('CREATE: the service refusals render verbatim — an amount that is not positive', function () {
+        auth()->login($this->supervisor->fresh());
+
+        $rent = ExpenseCategory::query()->where('name', expenseHead('Rent'))->value('id');
 
         Livewire::test(ExpenseCreate::class)
-            ->set('category', 'Rent')
+            ->set('categoryId', (string) $rent)
             ->set('amount', '0')
             ->call('submitExpense')
             ->assertSet('errorMessage', fn ($m) => str_contains($m, 'not POSITIVE'));
 
         expect(Expense::count())->toBe(0);
+    });
+
+    it('CREATE: "+" creates a head through the service, selects it and lists it — a duplicate name is refused by name, a salesperson may not define heads', function () {
+        auth()->login($this->supervisor->fresh());
+        $shopRent = expenseHead('Shop rent');   // a head that already exists — it must be offered
+
+        Livewire::test(ExpenseCreate::class)
+            ->assertViewHas('categories', fn ($c) => collect($c)->contains('name', $shopRent))
+            ->set('newCategoryName', '  Courier top-up  ')
+            ->set('newCategoryDescription', 'Courier charges')
+            ->call('createCategory')
+            ->assertSet('categoryModalOpen', false)
+            ->assertSet('categoryError', null)
+            ->assertSet('newCategoryName', '');
+
+        $head = ExpenseCategory::query()->where('name', 'Courier top-up')->first();
+        expect($head)->not->toBeNull()
+            ->and($head->description)->toBe('Courier charges')
+            ->and((int) $head->created_by)->toBe((int) $this->supervisor->id);
+
+        // The same head again, other spelling: refused BY NAME, the slide-over stays open, nothing new.
+        Livewire::test(ExpenseCreate::class)
+            ->set('categoryModalOpen', true)
+            ->set('newCategoryName', 'COURIER TOP-UP')
+            ->call('createCategory')
+            ->assertSet('categoryModalOpen', true)
+            ->assertSet('categoryError', fn ($m) => str_contains($m, 'already exists') && str_contains($m, 'Courier top-up'));
+
+        expect(ExpenseCategory::query()->where('name', 'Courier top-up')->count())->toBe(1);
+
+        expect(AuditLog::where('action', 'expense_category.created')->count())->toBe(1);
+
+        // A salesperson neither books expenses nor defines heads — the screen and the service agree.
+        $salesperson = salesperson($this->b1);
+        $this->actingAs($salesperson)->get(route('expenses.create'))->assertForbidden();
+        Livewire::actingAs($salesperson)->test(ExpenseCreate::class)->assertForbidden();
+        expect(fn () => app(ExpenseCategoryService::class)->create($salesperson, 'Salespersons head'))
+            ->toThrow(AuthorizationException::class);
+        expect(ExpenseCategory::query()->where('name', 'Salespersons head')->exists())->toBeFalse();
     });
 
     it('VIEW: the admin approves → ONE expense ledger row, the money trail on the page, the drawer debited; reject needs a reason', function () {

@@ -24,6 +24,10 @@ use RuntimeException;
  *                             branch only (WF-22 step 2: "branch (own branch
  *                             only)").
  *  - category_required       — the category is blank / over 100 characters.
+ *  - category_exists         — the head is already on the list (owner
+ *                             request 2026-12-29: heads are managed).
+ *  - unknown_category        — the submitted category is not an ACTIVE
+ *                             head; the form only offers active heads.
  *  - invalid_amount          — the amount must be POSITIVE (the ledger's
  *                             amount <> 0 CHECK's app-side mirror).
  *  - invalid_expense_date    — not a real calendar day.
@@ -86,6 +90,20 @@ class ExpenseException extends RuntimeException
             'Expense submission refused: a category is REQUIRED (up to 100 characters — '
             .'e.g. "Shop rent", "Electricity", "Courier", "Repairs").'
         );
+    }
+
+    public static function categoryExists(string $name): self
+    {
+        return new self(__('Expense head ":name" already exists — pick it from the list.', ['name' => $name]));
+    }
+
+    public static function unknownCategory(string $category): self
+    {
+        return new self(sprintf(
+            'Expense submission refused: "%s" is not an active expense head. '
+            .'Create the head first (the + button on the expense form), then submit under it.',
+            $category
+        ));
     }
 
     public static function invalidAmount(float $amount): self

@@ -169,7 +169,7 @@ function expcSeedHandoverInToday(CashAccount $branchAccount, float $amount): voi
 /** A COMMITTED pending expense through the REAL submit. */
 function expcPendingExpense(ExpenseService $service, Branch $branch, User $supervisor, float $amount): Expense
 {
-    return $service->submit($supervisor, $branch, 'Shop rent', $amount, now()->toDateString(), 'expc fixture');
+    return $service->submit($supervisor, $branch, expenseHead('Shop rent'), $amount, now()->toDateString(), 'expc fixture');
 }
 
 /*

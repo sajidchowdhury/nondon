@@ -12,6 +12,7 @@ use App\Modules\Expenses\Events\ExpenseRejected;
 use App\Modules\Expenses\Events\ExpenseSubmitted;
 use App\Modules\Expenses\Exceptions\ExpenseException;
 use App\Modules\Expenses\Models\Expense;
+use App\Modules\Expenses\Models\ExpenseCategory;
 use App\Modules\Identity\Models\User;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\FiscalYear;
@@ -98,6 +99,13 @@ class ExpenseService
 
         if ($category === '' || mb_strlen($category) > 100) {
             throw ExpenseException::categoryRequired();
+        }
+
+        // The category is a MANAGED head (owner request, 2026-12-29): the form
+        // offers the active heads only, and a name that is not one of them is
+        // refused here as well — the rule lives in the service, not the view.
+        if (! ExpenseCategory::query()->active()->whereRaw('LOWER(name) = ?', [mb_strtolower($category)])->exists()) {
+            throw ExpenseException::unknownCategory($category);
         }
 
         $amount = round($amount, 2);

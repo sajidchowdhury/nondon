@@ -4,8 +4,10 @@ namespace App\Modules\Expenses\Http\Livewire;
 
 use App\Modules\Expenses\Exceptions\ExpenseException;
 use App\Modules\Expenses\Models\Expense;
+use App\Modules\Expenses\Services\ExpenseCategoryService;
 use App\Modules\Expenses\Services\ExpenseService;
 use App\Modules\Organization\Models\Branch;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -14,6 +16,13 @@ use Livewire\WithFileUploads;
  * ExpenseCreate — "New Expense" (WF-22 step 1-3, Session 6.8). ZERO business
  * logic: the supervisor's own-branch submission — category, amount, date,
  * description and the OPTIONAL evidence upload (Livewire's temporary upload;
+ *
+ * The category is a MANAGED head (owner request, 2026-12-29): a searchable
+ * select over the active heads (ExpenseCategoryService::options) plus a "+"
+ * slide-over that creates a head through ExpenseCategoryService::create and
+ * selects it. The free-text input is gone; the expense stores the head's
+ * name and the service refuses anything that is not an active head.
+ *
  * the file is handed to ExpenseService::submit() which validates it against
  * the config bounds — size + content-guessed type — and stores it on the
  * PRIVATE disk). The upload shows its size against the ceiling and the
@@ -23,7 +32,19 @@ class ExpenseCreate extends Component
 {
     use WithFileUploads;
 
-    public string $category = '';
+    /** @var array<int, array{id: int, name: string}> the active heads the picker offers */
+    public array $categories = [];
+
+    /** The chosen head (its id) — the expense stores its NAME. */
+    public ?string $categoryId = null;
+
+    public bool $categoryModalOpen = false;
+
+    public string $newCategoryName = '';
+
+    public string $newCategoryDescription = '';
+
+    public ?string $categoryError = null;
 
     public string $amount = '';
 
@@ -43,6 +64,33 @@ class ExpenseCreate extends Component
 
         $this->expenseDate = now()->toDateString();
         $this->evidenceMaxKb = (int) config('nondon.expenses.evidence_max_kb');
+        $this->categories = app(ExpenseCategoryService::class)->options()->all();
+    }
+
+    /** "+" — create a head from the slide-over and select it. */
+    public function createCategory()
+    {
+        $this->authorize('submit', Expense::class);
+        $this->categoryError = null;
+
+        try {
+            $category = app(ExpenseCategoryService::class)->create(
+                auth()->user(),
+                $this->newCategoryName,
+                $this->newCategoryDescription !== '' ? $this->newCategoryDescription : null,
+            );
+        } catch (AuthorizationException|ExpenseException $e) {
+            $this->categoryError = $e->getMessage();
+
+            return;
+        }
+
+        $this->categories = app(ExpenseCategoryService::class)->options()->all();
+        $this->categoryId = (string) $category->id;
+        $this->categoryModalOpen = false;
+        $this->newCategoryName = '';
+        $this->newCategoryDescription = '';
+        $this->resetErrorBag('categoryId');
     }
 
     public function updatedEvidence(): void
@@ -88,11 +136,19 @@ class ExpenseCreate extends Component
             return;
         }
 
+        $head = collect($this->categories)->firstWhere('id', (int) $this->categoryId);
+
+        if ($head === null) {
+            $this->addError('categoryId', __('Choose an expense head — or add one with the + button.'));
+
+            return;
+        }
+
         try {
             $expense = app(ExpenseService::class)->submit(
                 $user,
                 $branch,
-                $this->category,
+                (string) $head['name'],
                 (float) $this->amount,
                 $this->expenseDate,
                 trim($this->description) !== '' ? trim($this->description) : null,

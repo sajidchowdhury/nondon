@@ -21,6 +21,8 @@ use App\Modules\Customers\Policies\CustomerPolicy;
 use App\Modules\DamagedStock\Models\DamageReport;
 use App\Modules\DamagedStock\Policies\DamageReportPolicy;
 use App\Modules\Expenses\Models\Expense;
+use App\Modules\Expenses\Models\ExpenseCategory;
+use App\Modules\Expenses\Policies\ExpenseCategoryPolicy;
 use App\Modules\Expenses\Policies\ExpensePolicy;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Policies\UserPolicy;
@@ -87,6 +89,7 @@ class AuthServiceProvider extends ServiceProvider
         CashHandover::class => CashHandoverPolicy::class,     // Session 6.1
         CashClosing::class => CashClosingPolicy::class,       // Session 6.1
         Expense::class => ExpensePolicy::class,               // Session 6.1
+        ExpenseCategory::class => ExpenseCategoryPolicy::class, // expense heads, 2026-12-29
         SupplierPayment::class => SupplierPaymentPolicy::class, // Session 6.1 (Purchasing — decision 2)
         StockCount::class => StockCountPolicy::class,         // Session 7.1 — the stock-count policy surface (docs/25 §3.5)
         StockAdjustment::class => StockAdjustmentPolicy::class, // Session 7.1 — the adjustment/recovery/misplaced policy surface

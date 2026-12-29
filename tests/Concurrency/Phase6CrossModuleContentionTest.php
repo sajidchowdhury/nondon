@@ -195,7 +195,7 @@ describe('the Phase 6 cross-module race — handover receive vs sale collection 
         $drawer = pc6Drawer();
 
         // A pending expense for the approve leg (committed).
-        $expense = app(ExpenseService::class)->submit($supervisor->fresh(), $branch, 'Repairs', 200, now()->toDateString(), 'pc6 fixture');
+        $expense = app(ExpenseService::class)->submit($supervisor->fresh(), $branch, expenseHead('Repairs'), 200, now()->toDateString(), 'pc6 fixture');
 
         // ── THE IN-FLIGHT RECEIVE (alt) ──────────────────────────────────
         // The REAL CashHandoverService::receive() on the alt connection: the
