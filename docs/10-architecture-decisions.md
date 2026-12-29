@@ -1267,3 +1267,39 @@ Behind (2) sat a second cause besides the pending stage: even an APPROVED expens
 - Separation of duties on expenses (ADR-009's approve-by-admin) is relaxed at the owner's instruction. What remains: immutability (decision 9's rule — a wrong expense is corrected by a new expense, never an edit), the audit trail naming the paying box, and the admin's discrepancy resolution.
 - The approve / reject suites keep every assertion on pre-decision rows (`expPending`, `euiPending`, `expcPendingExpense`, `p6LegacyPendingExpense` write the old shape); the booking path gained the "who pays" suite and two real-PostgreSQL races — a booking vs the closing submit, and a till-paid booking reading the box under its lock.
 - Suite on a freshly created PostgreSQL: 2,377 passed / 0 failed (15,654 assertions); proven in a real browser (sale → expense → the balance drops; hand-over → the colleague counts from the list → "Close the day" with difference 0.00; a seller still holding cash is named in step 1 and the hint explains the mismatch before it is saved).
+
+## ADR-037: Production-Ready by Construction — a Fresh Clone Boots, Debug Mode Is Opt-In, the Audit IP Cannot Be Forged, and URLs Belong to APP_URL
+
+**Status:** Accepted (the owner's request)
+**Date:** 30 December 2026
+**Session:** Production-readiness pass (2026-12-29/30, branch `chore/production-readiness`)
+
+### Context
+
+The owner: "check the full project and if there any laravel error finding mode … remove this, we are going to upload the software into vps … make sure all good to go to production phase then give me instruction to upload in the vps." The audit found no debug package installed — the exposure was configuration, and four defects that the Docker development flow had been hiding: `.env.example` shipped `APP_DEBUG=true` / `APP_ENV=local` / `LOG_LEVEL=debug` (copied verbatim by composer's `post-root-package-install` and by `docker/init.sh`); `storage/` was not tracked in git at all (a `.gitignore` negation under an excluded directory — git cannot re-include it), so a fresh `git clone` had no `storage/` and crashed on the first request; `php artisan storage:link` was never run anywhere, so every product photo (`Product::imageUrl()` → `/storage/…`) was a 404; and `trustProxies(at: '*')` was hard-coded in `bootstrap/app.php`, so any client could forge the IP written to `audit_logs` and `login_attempts` with an `X-Forwarded-For` header. Two more surfaced during the rehearsal: the first admin's password was a public constant on a public server, and Laravel 11's URL generator derives every URL from the REQUEST's root (`UrlGenerator::formatRoot` → `$request->root()`), so a forged `Host:` header would be echoed into generated links.
+
+### Decision
+
+1. **Production is the default; debug is opt-in.** `.env.example` carries `APP_ENV=production`, `APP_DEBUG=false`, daily logs, secure cookies, `MAIL_MAILER=log`. `docker/init.sh` flips the four development keys EXPLICITLY after copying it (the Docker stack is the development stack); `deploy/deploy.sh` refuses to run while `APP_DEBUG=true`.
+2. **The empty storage skeleton is part of the repository** (eight `.gitkeep` files; `.gitignore` re-includes directories before their contents). `ProductionReadinessTest` pins it with `git ls-files`, so the negation can never silently regress.
+3. **`storage:link` is a deploy step**, in `deploy/deploy.sh` (idempotent) and in `docker/init.sh`; permissions are settled group-writable with the setgid bit for the deploying user and `www-data`.
+4. **Trusted proxies are configuration, not code.** `config/trustedproxy.php` (`TRUSTED_PROXIES`, empty by default) is read at REQUEST time by the framework's always-on `TrustProxies` middleware — the only safe place, because `bootstrap/app.php`'s `withMiddleware` callback runs before config is loaded and `env()` is dead under `config:cache`.
+5. **The first admin never needs a public password.** `NONDON_ADMIN_PASSWORD` (config `nondon.seed_admin_password`) is used by the seeder when set; `deploy.sh --seed` runs the seeders BEFORE the caches are built and empties the line itself, so the password never reaches `bootstrap/cache/config.php` or outlives the deploy. Seeders are not run on later releases (they would re-create seed data an admin removed).
+6. **Generated URLs are pinned to `APP_URL`** (`AppServiceProvider`: `URL::forceRootUrl` + `forceScheme` when https). On the real server (port 443) nothing changes for the user; behind a mis-reporting proxy or a forged Host header everything does.
+7. **Static files are files.** `favicon.ico/.svg` and `robots.txt` live in `public/` (nginx serves them — before, every new tab cost a full Laravel 404 render); all three layouts declare the icon and `noindex`.
+8. **The server stack is nginx → PHP-FPM → PostgreSQL on the host, with `deploy/deploy.sh` as the only release path.** Docker stays the development stack and is labelled so; its Postgres port binds to loopback only. No queue worker and no scheduler cron exist because the app has no queued jobs and no scheduled tasks.
+9. **OPcache and the framework caches are the performance plan.** Measured on the identical stack: 15 ms login page with both, 21 ms with OPcache only, 121 ms with neither.
+
+### Rejected alternatives
+
+- **A production Docker Compose**: another moving body (image builds on a small VPS, volume ownership, a TCP hop between nginx and PHP) for no measurable gain on one server, and untestable for the owner at the moment of deploy. The Docker dev stack stays for development.
+- **`CACHE_STORE`/`SESSION_DRIVER` on Redis**: another service to install, secure and back up for a few milliseconds a request at this scale.
+- **A Content-Security-Policy header**: Livewire and Alpine evaluate expressions at runtime; a policy strict enough to matter breaks every form. Laravel's signed CSRF tokens are the protection.
+- **`validate_timestamps=0`** (zero stat calls): fastest, but a hand-edited hotfix would not take effect until an FPM reload — confusing for a small team; `revalidate_freq=60` self-heals within a minute and `deploy.sh` reloads FPM on every release anyway.
+
+### Consequences
+
+- A fresh clone on a bare server boots; `deploy/deploy.sh --assets --seed` on an empty database is the whole first release (≈15 s in the rehearsal).
+- In production a real exception shows the client only `500 — SERVER ERROR`; the full trace is in the daily-rotated `storage/logs/laravel-*.log`.
+- `tests/Feature/Production/ProductionReadinessTest.php` (19 tests) pins every item above; the full suite on the final tree is recorded in `docs/CURRENT-STATUS.md`.
+- Known and left alone: `/expenses/create` and `/cash/handovers/create` fall into a show route with a non-numeric id and end in a 500 (the entry routes are `/expenses/new` and `/cash/handovers/new`; nothing links to the broken form) — a 404 would be tidier, another pass; `phpunit.xml` still carries two harmless `TELESCOPE_ENABLED`/`PULSE_ENABLED=false` lines.

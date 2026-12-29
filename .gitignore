@@ -12,14 +12,35 @@
 /public/build
 /public/hot
 
-# Storage (runtime data)
-/storage/*
-!/storage/app/.gitkeep
-!/storage/framework/.gitkeep
+# Storage (runtime data). The EMPTY skeleton ships with the repository so a
+# fresh clone boots; everything the app writes is ignored. Each rule pair
+# below works because a parent directory is never excluded — only entries
+# inside it are (a negation cannot re-include a file under an excluded
+# directory, which is how the skeleton went missing in the first place).
+/storage/app/*
+!/storage/app/public/
+!/storage/app/private/
+!/storage/app/evidence/
+/storage/app/public/*
+!/storage/app/public/.gitkeep
+/storage/app/private/*
+!/storage/app/private/.gitkeep
+/storage/app/evidence/*
+!/storage/app/evidence/.gitkeep
+/storage/framework/*
+!/storage/framework/cache/
+!/storage/framework/sessions/
+!/storage/framework/views/
+/storage/framework/cache/*
+!/storage/framework/cache/data/
 !/storage/framework/cache/.gitkeep
+/storage/framework/cache/data/*
 !/storage/framework/cache/data/.gitkeep
+/storage/framework/sessions/*
 !/storage/framework/sessions/.gitkeep
+/storage/framework/views/*
 !/storage/framework/views/.gitkeep
+/storage/logs/*
 !/storage/logs/.gitkeep
 
 # Database

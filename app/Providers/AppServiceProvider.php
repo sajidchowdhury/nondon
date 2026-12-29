@@ -18,6 +18,7 @@ use App\Modules\Returns\ReturnsServiceProvider;
 use App\Modules\Sales\SalesServiceProvider;
 use App\Modules\StockCount\StockCountServiceProvider;
 use App\Modules\Transfers\TransfersServiceProvider;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -36,7 +37,33 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        $this->pinGeneratedUrlsToAppUrl();
+    }
+
+    /**
+     * Every generated URL (assets, routes, Livewire's update endpoint) follows
+     * APP_URL — never whatever `Host:` header the request happens to carry.
+     *
+     * Laravel 11 derives the URL root from the request (UrlGenerator::formatRoot
+     * → $request->root()), so a forged Host header would otherwise be echoed
+     * back into links, and a non-standard port would be lost because nginx
+     * passes HTTP_HOST as "$host" without the port. Pinning also makes the
+     * scheme deterministic (https when APP_URL is https), independent of how a
+     * proxy reports it.
+     */
+    protected function pinGeneratedUrlsToAppUrl(): void
+    {
+        $url = config('app.url');
+
+        if (! is_string($url) || $url === '') {
+            return;
+        }
+
+        URL::forceRootUrl(rtrim($url, '/'));
+
+        if (str_starts_with($url, 'https://')) {
+            URL::forceScheme('https');
+        }
     }
 
     /**

@@ -20,8 +20,12 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Trust all proxies (adjust for production)
-        $middleware->trustProxies(at: '*');
+        // Trusted proxies are NOT set here any more: this callback runs before
+        // config is loaded, so the old hard-coded `trustProxies(at: '*')` could
+        // not be made environment-specific — and '*' let any client forge the
+        // IP written to the audit log with an X-Forwarded-For header. The list
+        // now lives in config/trustedproxy.php (env TRUSTED_PROXIES), read at
+        // request time by the TrustProxies middleware that is always on.
 
         // Branch scope middleware - applies to all authenticated routes
         $middleware->append(SetActiveBranchScope::class);
