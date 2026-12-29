@@ -37,11 +37,14 @@ use App\Modules\Cash\Models\CashAccount;
 use App\Modules\Cash\Models\CashClosing;
 use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\Cash\Services\CashClosingService;
+use App\Modules\Cash\Services\CashLedgerService;
 use App\Modules\Expenses\Exceptions\ExpenseException;
 use App\Modules\Expenses\Models\Expense;
+use App\Modules\Expenses\Services\ExpenseNumberService;
 use App\Modules\Expenses\Services\ExpenseService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Organization\Models\Branch;
+use App\Modules\Organization\Services\FiscalYearService;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
 use Database\Seeders\RolePermissionSeeder;
@@ -166,10 +169,29 @@ function expcSeedHandoverInToday(CashAccount $branchAccount, float $amount): voi
     CashAccount::query()->whereKey($branchAccount->id)->update(['current_balance' => $balance]);
 }
 
-/** A COMMITTED pending expense through the REAL submit. */
+/**
+ * A COMMITTED pending expense in the PRE-DECISION shape. Since the owner's
+ * decision of 2026-12-29 the REAL submit records AND pays (races C and D
+ * below), so the legacy approval races A and B run on a row written exactly
+ * as the old submit wrote it.
+ */
 function expcPendingExpense(ExpenseService $service, Branch $branch, User $supervisor, float $amount): Expense
 {
-    return $service->submit($supervisor, $branch, expenseHead('Shop rent'), $amount, now()->toDateString(), 'expc fixture');
+    $today = now()->toDateString();
+    $number = DB::transaction(fn () => app(ExpenseNumberService::class)->generateNextExpenseNumber(app(FiscalYearService::class)->findContainingDate($today)));
+
+    return Expense::create([
+        'expense_number' => $number,
+        'branch_id' => $branch->id,
+        'category' => expenseHead('Shop rent'),
+        'amount' => $amount,
+        'expense_date' => $today,
+        'description' => 'expc fixture',
+        'submitted_by' => $supervisor->id,
+        'submitted_at' => now(),
+        'created_at' => now(),
+        'status' => Expense::STATUS_PENDING,
+    ]);
 }
 
 /*
@@ -296,5 +318,116 @@ describe('race B — two approvals of ONE expense serialize on the document row 
             ->and((float) $branchAccount->fresh()->current_balance)->toBe(-1200.0, 'the drawer was debited ONCE')
             ->and((float) $branchAccount->fresh()->current_balance)->toBe(expcLedgerSum($branchAccount->id))
             ->and(AuditLog::where('action', 'expense.approve')->count())->toBe(1, 'ONE audit — the loser\'s rolled back with its blocked transaction');
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| C. A BOOKING (paid at once) vs the closing submit — the owner's decision
+|    of 2026-12-29 made the booking the money event
+|--------------------------------------------------------------------------
+*/
+
+describe('race C — an in-flight BOOKING vs the closing submit on ONE branch', function () {
+    it('blocks the submit on the account lock (55P03); after the booking commits the window INCLUDES the expense — stored expected == the ledger afterward', function () {
+        $service = app(ExpenseService::class);
+        $branch = expcBranch();
+        $branchAccount = expcBranchAccount($branch);
+        $supervisor = expcSupervisor($branch);
+
+        expcSeedHandoverInToday($branchAccount, 2000);
+        expenseHead('Shop rent');
+
+        $alt = expcAltConnection();
+
+        // The in-flight BOOKING on the alt connection — the REAL service: the
+        // document row + the drawer debit + audit uncommitted (no cash box →
+        // the drawer pays).
+        $alt->beginTransaction();
+        $alt->statement("set lock_timeout to '".EXPC_LOCK_TIMEOUT_MS."ms'");
+        config(['database.default' => 'pgsql_alt']);
+
+        $inFlight = $service->submit($supervisor, $branch, 'Shop rent', 1200, now()->toDateString(), 'expc in-flight');
+
+        config(['database.default' => 'pgsql']);
+
+        expect($inFlight->status)->toBe(Expense::STATUS_APPROVED);
+
+        // The closing submit on the DEFAULT connection blocks on the
+        // branch-account lock (55P03, bounded) — nothing is written mid-flight.
+        $blocked = false;
+
+        try {
+            DB::statement("set lock_timeout to '".EXPC_LOCK_TIMEOUT_MS."ms'");
+            app(CashClosingService::class)->submit($branch, $supervisor, now()->toDateString(), 800);
+        } catch (QueryException $e) {
+            $blocked = str_contains($e->getMessage(), '55P03');
+        }
+
+        expect($blocked)->toBeTrue('the in-flight booking serialized the closing submit on the account lock')
+            ->and(CashClosing::count())->toBe(0, 'no closing row while the booking is mid-flight');
+
+        $alt->commit();
+
+        // The retry computes the window WITH the committed expense: opening 0
+        // + handover_in 2000 − expense 1200 = 800 — the counted drawer.
+        $closing = app(CashClosingService::class)->submit($branch, $supervisor, now()->toDateString(), 800);
+        $afterward = app(CashClosingService::class)->computeExpected($branch, now()->toDateString());
+
+        expect((float) $closing->expected_closing_cash)->toBe(800.0, 'the booked expense landed inside the closing\'s computed window')
+            ->and((float) $closing->discrepancy)->toBe(0.0, 'expected == counted — coherent')
+            ->and((float) $afterward['expenses'])->toBe(1200.0)
+            ->and((float) $afterward['expected_closing_cash'])->toBe((float) $closing->expected_closing_cash, 'the stored expected matches the ledger afterward')
+            ->and((float) $branchAccount->fresh()->current_balance)->toBe(800.0)
+            ->and((float) $branchAccount->fresh()->current_balance)->toBe(expcLedgerSum($branchAccount->id), 'the mirror never drifts from the ledger')
+            ->and(CashTransaction::where('transaction_type', CashTransaction::TYPE_EXPENSE)->count())->toBe(1)
+            ->and(AuditLog::where('action', 'expense.submit')->count())->toBe(1);
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| D. A till-paid BOOKING reads the cash box UNDER its lock
+|--------------------------------------------------------------------------
+*/
+
+describe('race D — a till-paid BOOKING reads the cash box under the lock', function () {
+    it('waits for an in-flight writer holding the box (55P03); the retry pays from the box at its serialized balance — 120 → 110', function () {
+        $service = app(ExpenseService::class);
+        $branch = expcBranch();
+        $supervisor = expcSupervisor($branch);
+
+        $till = app(CashLedgerService::class)->resolveSalespersonAccount($supervisor);
+        app(CashLedgerService::class)->post($till, CashTransaction::TYPE_SALE_COLLECTION, 120, 'sale', 9000001, $supervisor, 'expc fixture — cash in hand');
+        expenseHead('Shop rent');
+
+        $alt = expcAltConnection();
+
+        // An in-flight writer holds the booker's cash box — the row lock every
+        // ledger writer takes on that account (a handover receive mid-flight).
+        $alt->beginTransaction();
+        $alt->statement("set lock_timeout to '".EXPC_LOCK_TIMEOUT_MS."ms'");
+        $alt->table('cash_accounts')->where('id', $till->id)->lockForUpdate()->first();
+
+        $blocked = false;
+
+        try {
+            DB::statement("set lock_timeout to '".EXPC_LOCK_TIMEOUT_MS."ms'");
+            $service->submit($supervisor, $branch, 'Shop rent', 10, now()->toDateString(), 'expc till');
+        } catch (QueryException $e) {
+            $blocked = str_contains($e->getMessage(), '55P03');
+        }
+
+        expect($blocked)->toBeTrue('the booking waited on the cash box — the payer decision is never a stale read')
+            ->and(Expense::count())->toBe(0, 'nothing written while blocked');
+
+        $alt->commit();
+
+        $expense = $service->submit($supervisor, $branch, 'Shop rent', 10, now()->toDateString(), 'expc till');
+
+        expect($expense->paid_from)->toBe(Expense::PAID_FROM_TILL)
+            ->and((float) $till->fresh()->current_balance)->toBe(110.0)
+            ->and((float) $till->fresh()->current_balance)->toBe(expcLedgerSum($till->id), 'the mirror never drifts from the ledger')
+            ->and(CashTransaction::where('transaction_type', CashTransaction::TYPE_EXPENSE)->count())->toBe(1);
     });
 });

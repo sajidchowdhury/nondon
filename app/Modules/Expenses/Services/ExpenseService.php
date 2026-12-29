@@ -4,6 +4,7 @@ namespace App\Modules\Expenses\Services;
 
 use App\Modules\Audit\Events\AuditableEvent;
 use App\Modules\Cash\Exceptions\CashClosingException;
+use App\Modules\Cash\Models\CashAccount;
 use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\Cash\Services\CashLedgerService;
 use App\Modules\Cash\Services\CashQueryService;
@@ -25,47 +26,60 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * ExpenseService — WF-22 as a service (docs/23 §Session 6.5, §3.7 decision
- * 9): the branch supervisor submits (own branch), the Main Branch Admin
- * approves (ONE `expense` debit on the branch's cash account, under the
- * lock, in the same transaction) or rejects (reason recorded, no cash);
- * evidence uploads to the PRIVATE disk; approved/rejected rows are
- * IMMUTABLE. NO UI — 6.8 builds it.
+ * ExpenseService — the expense flow as a service (docs/23 §Session 6.5,
+ * §3.7 decision 9 — AMENDED by the owner's decision of 2026-12-29).
  *
- * SUBMISSION (WF-22 steps 1-5) is CREATE-INERT: the `pending` row moves no
- * money (tested — the money event is the approval). The EXP number is
- * FY-scoped by the expense's BUSINESS date (decision 15: numbering against
- * a closed FY is structurally impossible — refused with the named message
- * BEFORE anything is written or stored). Evidence is optional; when given
- * it is validated against the config bounds (size + content-guessed type)
- * and stored on the `local` disk — root storage/app/private, NEVER the
- * public disk or the public symlink — under expenses/{FY}/{branch}/…; the
- * stored path is written on the row; if the booking transaction fails, the
- * stored file is deleted again (no orphan, no row pointing at nothing).
+ * THE OWNER'S DECISION ("i made an expense but its gone to pending stage,
+ * why? no need to change status here just direct"): an expense is
+ * RECORDED AND PAID IN ONE STEP. WF-22's pending → approve stage is gone
+ * from the booking path — the row is born `approved` (the word the ledger
+ * and the reports already know; on screen it reads "Paid"), approved_by /
+ * approved_at are the booker and the moment of booking, and ONE `expense`
+ * debit leaves the cash box that physically paid, all in the SAME
+ * transaction. The audit entry (`expense.submit`) carries the money facts;
+ * ExpenseSubmitted and ExpenseApproved dispatch AFTER the commit only.
  *
- * APPROVAL (WF-22 step 7) is the MONEY EVENT — ONE transaction: the
- * expense row locks (state re-verified under it: pending only), status →
- * `approved` + approved_by/at, ONE `expense` DEBIT on the branch's cash
- * account through CashLedgerService (reference `expense`, actor the admin,
- * balance_after under the account lock — documents first, accounts last).
- * The debit is NOT balance-gated (ADR-025: an approved expense is a
- * settlement fact; the branch mirror may go below zero — documented +
- * tested). The account is the branch's CLOSING account (the 6.4 one
- * definition — the 'branch' drawer for a physical branch, the
- * 'online_channel' account for the online channel), so the closing formula
- * (ADR-028: every row on the closing account counts) sees the expense.
+ * WHO PAYS (migration 000106 `paid_from`) — the booker's "cash in hand"
+ * must drop the moment they book, or the balance on screen is a lie:
  *
- * REJECTION (WF-22 step 7) records the reason and moves NO money.
+ *  - 'till'   — the booker's own cash in hand (their salesperson account).
+ *               Refused BY NAME when the box holds less than the amount:
+ *               the custody gate of the handover flow — you cannot pay out
+ *               cash you do not hold. A salesperson account can never go
+ *               below zero through an expense.
+ *  - 'drawer' — the branch's CLOSING account (the 6.4 one definition —
+ *               the 'branch' drawer for a physical branch, the
+ *               'online_channel' account for the online channel), so the
+ *               closing formula (ADR-028: every row on the closing account
+ *               counts) sees it. NOT balance-gated (ADR-025: the branch
+ *               mirror may go below zero — documented + tested).
+ *  - null     — AUTOMATIC: the till when the booker holds enough, the
+ *               drawer otherwise.
+ *
+ * PRE-DECISION PENDING ROWS: approve() / reject() remain exactly as they
+ * were — an expense that was already `pending` when the decision landed can
+ * still be settled (the admin pays it from the drawer, or refuses it).
+ * Nothing creates a pending row any more.
+ *
+ * Evidence uploads to the PRIVATE disk; approved/rejected rows are
+ * IMMUTABLE. The EXP number is FY-scoped by the expense's BUSINESS date
+ * (decision 15: numbering against a closed FY is structurally impossible —
+ * refused with the named message BEFORE anything is written or stored).
+ * Evidence is optional; when given it is validated against the config
+ * bounds (size + content-guessed type) and stored on the `local` disk —
+ * root storage/app/private, NEVER the public disk or the public symlink —
+ * under expenses/{FY}/{branch}/…; the stored path is written on the row; if
+ * the booking transaction fails, the stored file is deleted again (no
+ * orphan, no row pointing at nothing).
  *
  * IMMUTABILITY (WF-22 step 8): approved/rejected rows have NO edit or
  * delete path — the service exposes exactly submit / approve / reject; a
- * mistaken approval is corrected by a NEW expense referencing the old one
+ * mistaken expense is corrected by a NEW expense referencing the old one
  * in its description (documentation, never mutation).
  *
  * EVENT + AUDIT DISCIPLINE (ADR-021): `expense.submit` / `expense.approve`
  * / `expense.reject` land INSIDE their transactions (category `expenses`,
- * reference `expense`); ExpenseSubmitted / ExpenseApproved /
- * ExpenseRejected dispatch AFTER the commit only.
+ * reference `expense`); the domain events dispatch AFTER the commit only.
  */
 class ExpenseService
 {
@@ -80,12 +94,23 @@ class ExpenseService
     ) {}
 
     /**
-     * WF-22 steps 1-5 — submit an expense for the actor's own branch.
+     * Record an expense for the actor's own branch — and PAY it, in ONE
+     * transaction (the owner's decision, 2026-12-29).
+     *
+     * The document row is written `approved` with approved_by/at = the
+     * booker and the moment of booking; ONE `expense` debit leaves the
+     * paying cash box through CashLedgerService::post() (account locked,
+     * balance_after under the lock). For the till payer the balance is
+     * re-read UNDER that lock before anything is written — a concurrent
+     * handover or expense may have emptied the box since the screen looked.
+     *
+     * @param  string|null  $paidFrom  Expense::PAID_FROM_TILL, Expense::PAID_FROM_DRAWER, or null = automatic
+     *                                 (the till when the booker holds enough, the drawer otherwise)
      *
      * @throws ExpenseException every refusal above, each named
      * @throws ValidationException the closed-FY refusal (ExpenseNumberService — the sales precedent)
      */
-    public function submit(User $submitter, Branch $branch, string $category, float $amount, string $expenseDate, ?string $description = null, ?UploadedFile $evidence = null): Expense
+    public function submit(User $submitter, Branch $branch, string $category, float $amount, string $expenseDate, ?string $description = null, ?UploadedFile $evidence = null, ?string $paidFrom = null): Expense
     {
         if (! $submitter->can('expense.submit')) {
             throw ExpenseException::submitUnauthorized($submitter);
@@ -93,6 +118,10 @@ class ExpenseService
 
         if ((int) $submitter->assigned_branch_id !== (int) $branch->id) {
             throw ExpenseException::notYourBranch($submitter, $branch);
+        }
+
+        if ($paidFrom !== null && ! in_array($paidFrom, [Expense::PAID_FROM_TILL, Expense::PAID_FROM_DRAWER], true)) {
+            throw ExpenseException::invalidPaidFrom($paidFrom);
         }
 
         $category = trim($category);
@@ -134,8 +163,16 @@ class ExpenseService
         $evidencePath = $this->storeEvidence($evidence, $fiscalYear, $branch);
 
         try {
-            $expense = DB::transaction(function () use ($submitter, $branch, $category, $amount, $date, $description, $evidencePath, $fiscalYear) {
+            $expense = DB::transaction(function () use ($submitter, $branch, $category, $amount, $date, $description, $evidencePath, $fiscalYear, $paidFrom) {
+                // WHO PAYS — decided inside the transaction; a till payer is
+                // locked here so the balance read below is the serialized
+                // truth (the account is re-locked by post() in this same
+                // transaction — same row, same order).
+                [$payer, $payerKind] = $this->resolvePayer($submitter, $branch, $amount, $paidFrom);
+
                 $number = $this->numbers->generateNextExpenseNumber($fiscalYear);
+
+                $now = now();
 
                 $expense = Expense::create([
                     'expense_number' => $number,
@@ -146,12 +183,34 @@ class ExpenseService
                     'description' => $description,
                     'evidence_path' => $evidencePath,
                     'submitted_by' => $submitter->id,
-                    'submitted_at' => now(), // app-side stamp (decision 16)
-                    'created_at' => now(),   // app-side stamp (decision 16)
-                    'status' => Expense::STATUS_PENDING,
+                    'submitted_at' => $now,   // app-side stamp (decision 16)
+                    'created_at' => $now,     // app-side stamp (decision 16)
+                    'status' => Expense::STATUS_APPROVED,
+                    'approved_by' => $submitter->id,
+                    'approved_at' => $now,    // app-side stamp (decision 16)
+                    'paid_from' => $payerKind,
                 ]);
 
-                // Audit INSIDE the transaction.
+                // THE MONEY — ONE `expense` debit through the ONE ledger
+                // writer (balance_after under the lock). Never refused for
+                // balance on the drawer (ADR-025); the till was gated above.
+                $debit = $this->ledger->post(
+                    $payer,
+                    CashTransaction::TYPE_EXPENSE,
+                    -$amount,
+                    CashTransaction::REFERENCE_TYPE_EXPENSE,
+                    $expense->id,
+                    $submitter,
+                    sprintf(
+                        'Expense %s paid (%s) — %s',
+                        $number,
+                        $category,
+                        $payerKind === Expense::PAID_FROM_TILL ? "from the booker's cash in hand" : 'from the branch drawer'
+                    )
+                );
+
+                // Audit INSIDE the transaction — the money facts travel with
+                // the document's own entry.
                 event(new AuditableEvent('expense.submit', [
                     'category' => 'expenses',
                     'reference_type' => CashTransaction::REFERENCE_TYPE_EXPENSE,
@@ -165,7 +224,12 @@ class ExpenseService
                         'fiscal_year_id' => $fiscalYear->id,
                         'evidence_path' => $evidencePath,
                         'has_evidence' => $evidencePath !== null,
-                        'status' => Expense::STATUS_PENDING,
+                        'status' => Expense::STATUS_APPROVED,
+                        'paid_from' => $payerKind,
+                        'approved_by' => $submitter->id,
+                        'cash_account_id' => $payer->id,
+                        'cash_transaction_id' => $debit->id,
+                        'balance_after' => (float) $debit->balance_after,
                     ],
                     'reason' => $description,
                     'user_id' => $submitter->id,
@@ -182,7 +246,9 @@ class ExpenseService
             throw $e;
         }
 
-        // Domain event AFTER the commit only (ADR-021).
+        // Domain events AFTER the commit only (ADR-021) — the document was
+        // created and its money left in the same transaction, so both facts
+        // are announced together.
         event(new ExpenseSubmitted(
             expenseId: (int) $expense->id,
             expenseNumber: $expense->expense_number,
@@ -191,12 +257,67 @@ class ExpenseService
             submittedBy: (int) $submitter->id,
         ));
 
+        event(new ExpenseApproved(
+            expenseId: (int) $expense->id,
+            expenseNumber: $expense->expense_number,
+            branchId: (int) $expense->branch_id,
+            amount: (float) $expense->amount,
+            approvedBy: (int) $submitter->id,
+        ));
+
         return $expense->fresh();
     }
 
     /**
-     * WF-22 step 7 — the admin approves: status + ONE branch debit in the
-     * SAME transaction. The debit is not balance-gated (ADR-025).
+     * The cash box that pays — and which kind it is.
+     *
+     * The AUTOMATIC rule: the booker's own cash in hand when it holds the
+     * whole amount, the branch drawer otherwise. An explicit 'till' is the
+     * booker's own choice and is refused by name when the box is too small
+     * (or does not exist yet — no account, no cash). The till row is LOCKED
+     * for the balance read: the caller is inside its transaction and post()
+     * re-locks the same row right after.
+     *
+     * @return array{0: CashAccount, 1: string} the paying account + Expense::PAID_FROM_*
+     *
+     * @throws ExpenseException tillTooSmall / cashAccountMissing
+     */
+    protected function resolvePayer(User $submitter, Branch $branch, float $amount, ?string $paidFrom): array
+    {
+        if ($paidFrom !== Expense::PAID_FROM_DRAWER) {
+            $till = $this->queries->salespersonAccount($submitter);
+
+            if ($till !== null) {
+                $till = CashAccount::query()->whereKey($till->id)->lockForUpdate()->firstOrFail();
+            }
+
+            $held = $till === null ? 0.0 : round((float) $till->current_balance, 2);
+
+            if ($till !== null && $till->is_active && $held >= $amount) {
+                return [$till, Expense::PAID_FROM_TILL];
+            }
+
+            if ($paidFrom === Expense::PAID_FROM_TILL) {
+                throw ExpenseException::tillTooSmall($held, $amount);
+            }
+        }
+
+        // The branch's CLOSING account (the 6.4 one definition) — the debit
+        // lands where the closing formula reads.
+        try {
+            return [$this->queries->closingAccountFor($branch), Expense::PAID_FROM_DRAWER];
+        } catch (CashClosingException) {
+            throw ExpenseException::cashAccountMissing($branch);
+        }
+    }
+
+    /**
+     * Settle a PRE-DECISION pending row — the admin pays it: status + ONE
+     * branch-drawer debit in the SAME transaction (not balance-gated,
+     * ADR-025). Since the owner's decision of 2026-12-29 nothing creates a
+     * pending row (submit() records AND pays); this path exists so an
+     * expense that was already pending when the decision landed can still
+     * be settled.
      *
      * @return array{0: Expense, 1: CashTransaction} the approved expense + the debit row
      *
@@ -287,8 +408,8 @@ class ExpenseService
     }
 
     /**
-     * WF-22 step 7 — the admin rejects: the reason is recorded, NO money
-     * moves.
+     * Refuse a PRE-DECISION pending row — the reason is recorded, NO money
+     * moves (the counterpart of the legacy approve() above).
      *
      * @throws ExpenseException every refusal above, each named
      */

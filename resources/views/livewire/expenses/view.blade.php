@@ -11,7 +11,7 @@
                         default     => 'gray',
                     };
                 @endphp
-                <x-ui.badge :variant="$expenseVariant">{{ ucfirst($expense->status) }}</x-ui.badge>
+                <x-ui.badge :variant="$expenseVariant">{{ $statusLabel }}</x-ui.badge>
                 <x-ui.badge variant="gray">{{ $expense->branch?->name }}</x-ui.badge>
             </div>
         </div>
@@ -72,7 +72,7 @@
             @if($cashRow)
             <div class="mt-6 rounded-md border border-border p-4">
                 <p class="text-sm font-medium text-gray-900 dark:text-white">{{ __('The money movement') }}</p>
-                <dl class="mt-2 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+                <dl class="mt-2 grid grid-cols-2 gap-4 text-sm sm:grid-cols-5">
                     <div>
                         <dt class="text-gray-500 dark:text-gray-400">{{ __('Ledger row') }}</dt>
                         <dd class="font-mono text-xs text-gray-900 dark:text-white">{{ $cashRow->transaction_type }} #{{ $cashRow->id }}</dd>
@@ -82,11 +82,15 @@
                         <dd class="tabular-nums text-red-700 dark:text-red-300">{{ number_format((float) $cashRow->amount, 2) }}</dd>
                     </div>
                     <div>
-                        <dt class="text-gray-500 dark:text-gray-400">{{ __('Drawer after') }}</dt>
+                        <dt class="text-gray-500 dark:text-gray-400">{{ __('Paid from') }}</dt>
+                        <dd class="text-gray-900 dark:text-white">{{ $paidFromLabel }}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-gray-500 dark:text-gray-400">{{ __('Box after') }}</dt>
                         <dd class="tabular-nums text-gray-900 dark:text-white">{{ number_format((float) $cashRow->balance_after, 2) }}</dd>
                     </div>
                     <div>
-                        <dt class="text-gray-500 dark:text-gray-400">{{ __('Approved') }}</dt>
+                        <dt class="text-gray-500 dark:text-gray-400">{{ __('Paid by') }}</dt>
                         <dd class="text-gray-900 dark:text-white">{{ $cashRow->performer?->full_name ?? '—' }} · {{ $cashRow->performed_at?->format('Y-m-d H:i') }}</dd>
                     </div>
                 </dl>
@@ -97,8 +101,10 @@
         {{-- The admin's decision while pending --}}
         <div class="min-w-0">
             @if($isPending && $canApprove)
-            <x-ui.card title="{{ __('Decide') }}">
-                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('Approving pays the expense out of the branch drawer (one ledger row). Rejecting records a reason and moves nothing.') }}</p>
+            {{-- Only a PRE-DECISION row can still be pending (the owner's
+                 decision, 2026-12-29: expenses are paid when recorded). --}}
+            <x-ui.card title="{{ __('Settle this older entry') }}">
+                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('This expense was booked before expenses began to be paid at once. Approving pays it out of the branch drawer; rejecting records a reason and moves nothing.') }}</p>
 
                 @if($errorMessage)
                 <div class="mt-4 rounded-md bg-red-50 dark:bg-red-950/50 p-4"><p class="text-sm text-red-800 dark:text-red-300">{{ $errorMessage }}</p></div>
@@ -128,12 +134,14 @@
                 </div>
             </x-ui.card>
             @elseif($isPending)
-            <x-ui.card title="{{ __('Waiting for approval') }}">
-                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('The Main Branch Admin approves or rejects expenses.') }}</p>
+            <x-ui.card title="{{ __('Waiting to be settled') }}">
+                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('Booked before expenses began to be paid at once — the Main Branch Admin settles these.') }}</p>
             </x-ui.card>
             @elseif($expense->status === 'approved')
-            <x-ui.card title="{{ __('Approved') }}">
-                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('By :name on :date.', ['name' => $expense->approver?->full_name ?? '—', 'date' => $expense->approved_at?->format('Y-m-d H:i') ?? '—']) }}</p>
+            <x-ui.card title="{{ __('Paid') }}">
+                <p class="text-sm text-gray-600 dark:text-gray-400">
+                    {{ __('Paid by :name on :date — from :payer.', ['name' => $expense->approver?->full_name ?? '—', 'date' => $expense->approved_at?->format('Y-m-d H:i') ?? '—', 'payer' => $payerLabel]) }}
+                </p>
             </x-ui.card>
             @endif
         </div>
