@@ -15,6 +15,7 @@
                 </p>
                 <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
                     {{ __('Nine short chapters with pictures instead of jargon: products, the counter, buying and moving stock, online, returns, the fiscal year, the cash day, and your team. About 20 minutes for the whole tour.') }}
+                    <span class="mt-1 block">নয়টা ছোট অধ্যায়, ছবি আর সহজ বাংলায়: প্রোডাক্ট, কাউন্টার, কেনাকাটা-পাঠানো, অনলাইন, রিটার্ন, ফিস্কাল ইয়ার, টাকার হিসাব আর টিম — পুরো ট্যুরে প্রায় ২০ মিনিট।</span>
                 </p>
             </div>
             <span class="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition group-hover:bg-brand-700">

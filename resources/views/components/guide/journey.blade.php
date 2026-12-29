@@ -1,7 +1,7 @@
 {{-- The Shop Guide's sixty-second journey: where a dress comes from, where
      the money goes, what the shop remembers. A snap-scrolling ribbon on
      small screens, a row on wide ones. --}}
-@props(['stops' => []])
+@props(['stops' => [], 'stepLabel' => 'Step :n', 'readLabel' => 'Read the chapter', 'lang' => 'bn'])
 
 @php
     $tones = ['bg-brand-600', 'bg-emerald-600', 'bg-amber-500', 'bg-red-600'];
@@ -16,12 +16,12 @@
                 <x-ui.icon :name="$stop['icon']" class="size-5" />
             </span>
             <div>
-                <p class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">{{ __('Step :n', ['n' => $i + 1]) }}</p>
+                <p class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">{{ str_replace(':n', \App\Shared\Guide\GuideBook::num((string) ($i + 1), $lang), $stepLabel) }}</p>
                 <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ $stop['title'] }}</p>
             </div>
         </div>
         <p class="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-400">{{ $stop['text'] }}</p>
-        <p class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-brand-600 dark:text-brand-400">{{ __('Read the chapter') }} <x-ui.icon name="arrow-right" class="size-3.5 transition group-hover:translate-x-0.5" /></p>
+        <p class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-brand-600 dark:text-brand-400">{{ $readLabel }} <x-ui.icon name="arrow-right" class="size-3.5 transition group-hover:translate-x-0.5" /></p>
     </a>
     @endforeach
 </div>

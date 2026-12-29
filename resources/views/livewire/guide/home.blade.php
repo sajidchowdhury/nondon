@@ -5,19 +5,25 @@
             <div class="max-w-2xl">
                 <p class="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-brand-100">
                     <x-ui.icon name="book-open" class="size-4" />
-                    {{ __('The Shop Guide') }}
+                    {{ $labels['guide'] }}
                 </p>
-                <h1 class="mt-2 text-3xl font-bold sm:text-4xl">{{ __('Your whole workflow, explained with pictures') }}</h1>
-                <p class="mt-3 text-base leading-relaxed text-brand-50">
-                    {{ __('Nine short chapters — products, the counter, buying and moving stock, online, returns, the fiscal year, the cash day, and your team. Plain words, friendly diagrams, and every step says WHO does it. Written for you, not for a manual shelf.') }}
-                </p>
+                <h1 class="mt-2 text-3xl font-bold sm:text-4xl">{{ $labels['heroTitle'] }}</h1>
+                <p class="mt-3 text-base leading-relaxed text-brand-50">{{ $labels['heroText'] }}</p>
             </div>
             <div class="flex shrink-0 flex-wrap gap-3 lg:flex-col lg:items-end">
+                {{-- The language pill — Bangla is the default (the owner's
+                     request); the choice rides in the query string (?lang=). --}}
+                <div class="inline-flex rounded-full bg-white/15 p-1 backdrop-blur" role="group" aria-label="{{ __('Language') }}">
+                    <button type="button" wire:click="$set('lang', 'bn')"
+                            class="rounded-full px-4 py-1.5 text-sm font-semibold transition {{ $lang === 'bn' ? 'bg-white text-brand-700 shadow-sm' : 'text-white hover:bg-white/10' }}">বাংলা</button>
+                    <button type="button" wire:click="$set('lang', 'en')"
+                            class="rounded-full px-4 py-1.5 text-sm font-semibold transition {{ $lang === 'en' ? 'bg-white text-brand-700 shadow-sm' : 'text-white hover:bg-white/10' }}">English</button>
+                </div>
                 <span class="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-medium backdrop-blur">
-                    <x-ui.icon name="clock" class="size-4" /> {{ __('About 20 minutes for the whole tour') }}
+                    <x-ui.icon name="clock" class="size-4" /> {{ $labels['chipTime'] }}
                 </span>
                 <span class="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-medium backdrop-blur">
-                    <x-ui.icon name="image" class="size-4" /> {{ __('Pictures instead of jargon') }}
+                    <x-ui.icon name="image" class="size-4" /> {{ $labels['chipArt'] }}
                 </span>
             </div>
         </div>
@@ -27,24 +33,24 @@
     <div class="mt-10">
         <div class="flex flex-wrap items-end justify-between gap-2">
             <div>
-                <h2 class="text-xl font-bold text-gray-900 dark:text-white">{{ __('The whole shop in 60 seconds') }}</h2>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ __('Follow one dress through the business — from the day a dress arrives to the audit log. Every stop links the chapter that tells the story.') }}</p>
+                <h2 class="text-xl font-bold text-gray-900 dark:text-white">{{ $labels['journeyTitle'] }}</h2>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ $labels['journeyText'] }}</p>
             </div>
-            <p class="text-xs font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500">{{ __('Scroll →') }}</p>
+            <p class="text-xs font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500">{{ $labels['journeyHint'] }}</p>
         </div>
         <div class="mt-4">
-            <x-guide.journey :stops="$journey" />
+            <x-guide.journey :stops="$journey" :step-label="$labels['stepLabel']" :read-label="$labels['readChapter']" :lang="$lang" />
         </div>
     </div>
 
     {{-- THE CHAPTERS --}}
     <div class="mt-10">
-        <h2 class="text-xl font-bold text-gray-900 dark:text-white">{{ __('Pick a chapter') }}</h2>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ __('Each one stands alone — read what you need today and come back for the rest.') }}</p>
+        <h2 class="text-xl font-bold text-gray-900 dark:text-white">{{ $labels['pickTitle'] }}</h2>
+        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ $labels['pickText'] }}</p>
 
         <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             @foreach($chapters as $index => $chapter)
-            <a href="{{ route('guide.show', $chapter['slug']) }}" wire:navigate
+            <a href="{{ route('guide.show', ['slug' => $chapter['slug'], 'lang' => $lang]) }}" wire:navigate
                class="group relative overflow-hidden rounded-lg border border-border bg-surface p-5 shadow-xs transition hover:border-brand-400 hover:shadow-md">
                 <div class="flex items-start justify-between gap-3">
                     <span class="flex size-11 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition group-hover:bg-brand-600 group-hover:text-white dark:bg-gray-800 dark:text-gray-300" aria-hidden="true">
@@ -56,7 +62,7 @@
                 <p class="mt-1 text-sm leading-relaxed text-gray-600 dark:text-gray-400">{{ $chapter['tagline'] }}</p>
                 <div class="mt-4 flex flex-wrap items-center gap-2">
                     <span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-                        <x-ui.icon name="clock" class="size-3.5" /> {{ __(':n min', ['n' => $chapter['minutes']]) }}
+                        <x-ui.icon name="clock" class="size-3.5" /> {{ str_replace(':n', \App\Shared\Guide\GuideBook::num((string) $chapter['minutes'], $lang), $labels['minLabel']) }}
                     </span>
                     @foreach(collect($chapter['who'])->take(2) as $who)
                     <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">{{ $who }}</span>
@@ -65,7 +71,7 @@
                     <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">+{{ count($chapter['who']) - 2 }}</span>
                     @endif
                 </div>
-                <p class="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand-600 dark:text-brand-400">{{ __('Read this chapter') }} <x-ui.icon name="arrow-right" class="size-4 transition group-hover:translate-x-0.5" /></p>
+                <p class="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand-600 dark:text-brand-400">{{ $labels['readThis'] }} <x-ui.icon name="arrow-right" class="size-4 transition group-hover:translate-x-0.5" /></p>
             </a>
             @endforeach
         </div>

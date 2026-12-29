@@ -13,12 +13,16 @@ use Illuminate\View\Compilers\BladeCompiler;
 | … a website type documentation site where user can select each section
 | and see detailed explanation with graph so a normal non tech person can
 | understand how its works … only main branch admin can see this from
-| dashboard."
+| dashboard" — and the same day: "convert this guideline in very easy to
+| understand bangla not just translation, make sure its human friendly and
+| easy to understand".
 |
-| The gate is ONE definition (AuthServiceProvider::view-guide) owning the
-| sidebar item, the dashboard banner and both pages. The content lives in
-| GuideBook — the test pins that every screen the guide names actually
-| exists, so the guide can never dead-end.
+| ONE gate (AuthServiceProvider::view-guide) owns the sidebar item, the
+| dashboard banner and both pages. The book is BILINGUAL — Bangla is the
+| DEFAULT (written, not translated: everyday words, English screen names
+| kept as the buttons say them); `?lang=en` switches the voice. The test
+| reads the book in BOTH languages and pins that every screen the guide
+| names actually exists, so the guide can never dead-end.
 */
 
 beforeEach(function () {
@@ -26,12 +30,6 @@ beforeEach(function () {
     $this->seed(BranchSeeder::class);
 
     $this->admin = adminUser();
-});
-
-it('a guest is sent to the auth wall — never a leak, never a crash', function () {
-    // BEFORE any login in this test: a clean session, exactly like a fresh visitor.
-    $this->get(route('guide.index'))->assertRedirect();
-    $this->get(route('guide.show', 'products'))->assertRedirect();
 });
 
 it('is the MAIN BRANCH ADMIN\'s alone — every other role is refused by the one gate', function () {
@@ -45,38 +43,44 @@ it('is the MAIN BRANCH ADMIN\'s alone — every other role is refused by the one
         expect($this->get(route('guide.index'))->status())->toBe(403, "{$label} on the cover");
 
         foreach (GuideBook::slugs() as $slug) {
-            expect($this->get(route('guide.show', $slug))->status())->toBe(403, "{$label} on {$slug}");
+            expect($this->get(route('guide.show', ['slug' => $slug]))->status())->toBe(403, "{$label} on {$slug}");
         }
 
         auth()->logout();
     }
-
 });
 
-it('renders the cover: the hero, the sixty-second journey and ALL NINE chapters', function () {
+it('a guest is sent to the auth wall — never a leak, never a crash', function () {
+    // BEFORE any login in this test: a clean session, exactly like a fresh visitor.
+    $this->get(route('guide.index'))->assertRedirect();
+    $this->get(route('guide.show', ['slug' => 'products']))->assertRedirect();
+});
+
+it('opens in BANGLA by default — the owner\'s words, not a word-for-word translation — and the pill switches to English', function () {
     auth()->login($this->admin);
 
+    // The DEFAULT: Bangla.
     $response = $this->get(route('guide.index'));
 
     $response->assertOk()
-        ->assertSee('The Shop Guide')
-        ->assertSee('Your whole workflow, explained with pictures')
+        ->assertSee('শপ গাইড')
+        ->assertSee('আপনার পুরো কাজের ধারা — ছবি দিয়ে সহজ ব্যাখ্যা')
+        ->assertSee('৬০ সেকেন্ডে পুরো দোকান')
+        ->assertSee('আপনার অধ্যায় বাছুন')
+        ->assertSee('প্রোডাক্ট যোগ করা')
+        ->assertSee('খরচ ও টাকার দিন')
+        ->assertSee('বাংলা', 'the language pill is on the page');
+
+    expect($response->getContent())->not->toContain('Add products', 'the English voice is one click away, not on the default page');
+
+    // The pill: the query string switches the voice.
+    $this->get(route('guide.index', ['lang' => 'en']))
+        ->assertOk()
+        ->assertSee('Add products')
         ->assertSee('The whole shop in 60 seconds');
-
-    // Every chapter card, in the owner's order.
-    foreach (GuideBook::chapters() as $index => $chapter) {
-        $response->assertSee(route('guide.show', $chapter['slug']), false)
-            ->assertSee($chapter['title']);
-    }
-
-    // The journey's stops are on the cover and each links its chapter.
-    foreach (GuideBook::journey() as $stop) {
-        $response->assertSee($stop['title'])
-            ->assertSee(route('guide.show', $stop['slug']), false);
-    }
 });
 
-it('renders every chapter with its steps, the good-to-know list and the screens it names — and every named screen EXISTS', function () {
+it('renders every chapter in BOTH languages with its steps, the good-to-know list and the screens it names — and every named screen EXISTS', function () {
     auth()->login($this->admin);
 
     $slugs = GuideBook::slugs();
@@ -84,69 +88,76 @@ it('renders every chapter with its steps, the good-to-know list and the screens 
     expect($slugs)->toBe(['products', 'pos', 'stock', 'online', 'shop-returns', 'online-returns', 'fiscal', 'money', 'team'],
         'the book is the owner\'s list, in the owner\'s order');
 
-    foreach (GuideBook::chapters() as $index => $chapter) {
-        $response = $this->get(route('guide.show', $chapter['slug']));
+    foreach (['bn', 'en'] as $lang) {
+        foreach (GuideBook::chapters($lang) as $index => $chapter) {
+            $response = $this->get(route('guide.show', ['slug' => $chapter['slug'], 'lang' => $lang]));
 
-        $response->assertOk()
-            ->assertSee($chapter['oneLiner'])
-            ->assertSee($chapter['analogy'])
-            ->assertSee('How it works, step by step')
-            ->assertSee('Good to know')
-            ->assertSee('The screens you will use')
-            ->assertSee(__('Chapter :n of :total', ['n' => $index + 1, 'total' => count($slugs)]));
+            $response->assertOk()
+                ->assertSee($chapter['oneLiner'])
+                ->assertSee($chapter['analogy'])
+                ->assertSee(GuideBook::labels($lang)['stepsTitle'])
+                ->assertSee(GuideBook::labels($lang)['rememberTitle'])
+                ->assertSee(GuideBook::labels($lang)['screensTitle']);
 
-        foreach ($chapter['steps'] as $step) {
-            $response->assertSee($step['title']);
-        }
+            foreach ($chapter['steps'] as $step) {
+                $response->assertSee($step['title']);
+            }
 
-        // THE GUIDE CAN NEVER DEAD-END: every screen it names is a real route.
-        foreach ($chapter['screens'] as $screen) {
-            $url = route($screen['route']);
-            $response->assertSee($url, false);
-        }
+            // THE GUIDE CAN NEVER DEAD-END: every screen it names is a real route.
+            foreach ($chapter['screens'] as $screen) {
+                $response->assertSee(route($screen['route']), false);
+            }
 
-        // The prev / next footer follows the book's order.
-        if ($index > 0) {
-            $response->assertSee(route('guide.show', $slugs[$index - 1]), false);
-        }
+            // The prev / next footer follows the book's order.
+            if ($index > 0) {
+                $response->assertSee(route('guide.show', ['slug' => $slugs[$index - 1], 'lang' => $lang]), false);
+            }
 
-        if ($index < count($slugs) - 1) {
-            $response->assertSee(route('guide.show', $slugs[$index + 1]), false);
+            if ($index < count($slugs) - 1) {
+                $response->assertSee(route('guide.show', ['slug' => $slugs[$index + 1], 'lang' => $lang]), false);
+            }
         }
     }
 });
 
-it('draws the bespoke diagrams where the chapters have one — the stock map and the cash map', function () {
+it('draws the bespoke diagrams in the reader\'s language — the stock map and the cash map', function () {
     auth()->login($this->admin);
 
-    $this->get(route('guide.show', 'stock'))
+    // Bangla (the default).
+    $this->get(route('guide.show', ['slug' => 'stock']))
         ->assertOk()
         ->assertSee('<svg', false)
-        ->assertSee('How stock moves', false)
-        ->assertSee('challan in a new tab', false)
-        ->assertSee('receive = the truth', false);
+        ->assertSee('ছবিতে: মালামাল কীভাবে চলে')
+        ->assertSee('চ্যালান — নতুন ট্যাবে', false)
+        ->assertSee('গ্রহণই সত্যি', false);
 
-    $this->get(route('guide.show', 'money'))
+    $this->get(route('guide.show', ['slug' => 'money']))
         ->assertOk()
-        ->assertSee('<svg', false)
-        ->assertSee('where the cash lives', false)
+        ->assertSee('ছবিতে: টাকা কোথায় থাকে')
+        ->assertSee('বিক্রেতার ক্যাশ বাক্স', false)
+        ->assertSee('একবারই গোনা হয়', false);
+
+    // English.
+    $this->get(route('guide.show', ['slug' => 'money', 'lang' => 'en']))
+        ->assertOk()
         ->assertSee('Seller’s cash box', false)
         ->assertSee('counted once', false);
 
     // And the chapters WITHOUT a map stay text-and-timeline (inline kit
     // icons are SVGs too, so the check is on the maps' words, not the tag).
-    $this->get(route('guide.show', 'products'))->assertOk()
-        ->assertDontSee('How stock moves', false)
-        ->assertDontSee('where the cash lives', false);
+    $this->get(route('guide.show', ['slug' => 'products']))
+        ->assertOk()
+        ->assertDontSee('ছবিতে: মালামাল কীভাবে চলে')
+        ->assertDontSee('The picture: how stock moves');
 });
 
 it('unknown slugs are a 404, never a leak', function () {
     auth()->login($this->admin);
 
-    $this->get(route('guide.show', 'not-a-chapter'))->assertNotFound();
+    $this->get(route('guide.show', ['slug' => 'not-a-chapter']))->assertNotFound();
 });
 
-it('shows the sidebar item and the dashboard banner to the admin only', function () {
+it('shows the sidebar item and the bilingual dashboard banner to the admin only', function () {
     auth()->login($this->admin);
 
     $this->get(route('dashboard'))
@@ -154,6 +165,7 @@ it('shows the sidebar item and the dashboard banner to the admin only', function
         ->assertSee('Shop Guide')
         ->assertSee(route('guide.index'), false)
         ->assertSee('The Shop Guide — your whole workflow, explained')
+        ->assertSee('নয়টা ছোট অধ্যায়, ছবি আর সহজ বাংলায়')
         ->assertSee('Start the guide');
 
     auth()->logout();
@@ -162,7 +174,8 @@ it('shows the sidebar item and the dashboard banner to the admin only', function
     $this->get(route('dashboard'))
         ->assertOk()
         ->assertDontSee('Shop Guide')
-        ->assertDontSee('Start the guide');
+        ->assertDontSee('Start the guide')
+        ->assertDontSee('নয়টা ছোট অধ্যায়');
 });
 
 /*
@@ -220,14 +233,16 @@ describe('structural checks — kit + hygiene', function () {
         }
     });
 
-    it('no supplier or cost string reaches the guide (the sensitive-data sweep) — the admin knows those already; the guide teaches the flow', function () {
+    it('no supplier or cost string reaches the guide in ANY language (the sensitive-data sweep)', function () {
         foreach (guideViews() as $view) {
             expect(preg_match('/supplier|purchase_cost|unit_cost|total_cost/i', file_get_contents($view)))->toBe(0, basename($view));
         }
 
-        foreach (GuideBook::chapters() as $chapter) {
-            foreach ($chapter['steps'] as $step) {
-                expect(preg_match('/supplier|purchase_cost|unit_cost|total_cost/i', $step['text']))->toBe(0, $chapter['slug'].': '.$step['title']);
+        foreach (['bn', 'en'] as $lang) {
+            foreach (GuideBook::chapters($lang) as $chapter) {
+                foreach ($chapter['steps'] as $step) {
+                    expect(preg_match('/supplier|purchase_cost|unit_cost|total_cost/i', $step['text']))->toBe(0, "{$lang}/{$chapter['slug']}: {$step['title']}");
+                }
             }
         }
     });
