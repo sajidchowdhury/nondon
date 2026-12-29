@@ -549,9 +549,14 @@ class InventoryMovementService
      */
     public function getHistory(Garment $garment): Collection
     {
+        // performed_at is a whole-second column: movements recorded within the
+        // same second (a dispatch and its receive, a sale's two writes) tie on
+        // it, so the insertion order breaks the tie — otherwise PostgreSQL
+        // hands them back in arbitrary order.
         return InventoryMovement::forGarment($garment->id)
             ->with(['fromBranch', 'toBranch', 'performedBy'])
             ->orderBy('performed_at', 'asc')
+            ->orderBy('id', 'asc')
             ->get();
     }
 

@@ -5,7 +5,9 @@ namespace App\Modules\Inventory\Http\Livewire\Stock;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductSize;
 use App\Modules\Inventory\Models\Garment;
+use App\Modules\Inventory\Services\GarmentIdentityService;
 use App\Modules\Organization\Models\Branch;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -89,17 +91,29 @@ class CrossBranchStockBrowser extends Component
 
     public function render()
     {
+        return view('livewire.inventory.stock.cross-branch-browser', $this->pageData() + [
+            'heading' => __('All-Branch Stock'),
+            'subtitle' => __('Cross-branch stock visibility — read-only. Restricted commercial data is never shown here.'),
+            'searchPlaceholder' => __('Search by product name, code, or scan a tag'),
+        ])->layout('layouts.app');
+    }
+
+    /**
+     * Everything the aggregate grid needs. Shared with the counter's Stock
+     * page (StockAvailability renders the SAME grid under its own title — the
+     * owner asked for /stock to be "just like" /stock/cross-branch,
+     * 2026-12-29), so the two screens can never drift apart.
+     *
+     * @return array{rows: LengthAwarePaginator, branches: Collection, sizes: Collection, statusOptions: array<string, string>}
+     */
+    protected function pageData(): array
+    {
         $this->authorize('viewAny', Garment::class);
 
-        $rows = $this->paginateRows();
-
-        $branches = Branch::active()->orderBy('code')->get(['id', 'code', 'name']);
-        $sizes = ProductSize::with('product:id,name')->active()->orderBy('size_label')->limit(200)->get();
-
-        return view('livewire.inventory.stock.cross-branch-browser', [
-            'rows' => $rows,
-            'branches' => $branches,
-            'sizes' => $sizes,
+        return [
+            'rows' => $this->paginateRows(),
+            'branches' => Branch::active()->orderBy('code')->get(['id', 'code', 'name']),
+            'sizes' => ProductSize::with('product:id,name')->active()->orderBy('size_label')->limit(200)->get(),
             'statusOptions' => [
                 'available' => __('Available'),
                 'reserved' => __('Reserved'),
@@ -108,7 +122,7 @@ class CrossBranchStockBrowser extends Component
                 'missing' => __('Missing'),
                 'all' => __('All statuses'),
             ],
-        ])->layout('layouts.app');
+        ];
     }
 
     /**
@@ -163,15 +177,28 @@ class CrossBranchStockBrowser extends Component
                 'p.name', 'p.code', 'ps.size_label', 'b.code', 'b.name',
             );
 
-        // Product search filter (name or code).
+        // Search: a full tag code or serial (the counter's "where is this
+        // piece?") jumps to that piece's product × size × branch row; anything
+        // else matches products by name or code. LIKE wildcards are literal.
         if ($this->search !== '') {
-            $term = mb_strtolower(trim($this->search));
-            $productIds = Product::query()
-                ->whereRaw('LOWER(name) LIKE ?', ["%{$term}%"])
-                ->orWhereRaw('LOWER(code) LIKE ?', ["%{$term}%"])
-                ->pluck('id');
+            $tag = $this->tagMatch();
 
-            $query->whereIn('g.product_id', $productIds->isEmpty() ? [0] : $productIds);
+            if ($tag !== null) {
+                $query->where('g.product_id', $tag->product_id)
+                    ->where('gcs.current_branch_id', $tag->current_branch_id);
+                $tag->product_size_id === null
+                    ? $query->whereNull('g.product_size_id')
+                    : $query->where('g.product_size_id', $tag->product_size_id);
+            } else {
+                $term = mb_strtolower(trim($this->search));
+                $like = '%'.addcslashes($term, '%_\\').'%';
+                $productIds = Product::query()
+                    ->whereRaw('LOWER(name) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(code) LIKE ?', [$like])
+                    ->pluck('id');
+
+                $query->whereIn('g.product_id', $productIds->isEmpty() ? [0] : $productIds);
+            }
         }
 
         if ($this->branchFilter) {
@@ -183,6 +210,35 @@ class CrossBranchStockBrowser extends Component
         }
 
         return $query->orderBy('p.name')->orderBy('ps.size_label')->orderBy('b.code');
+    }
+
+    /** @var Garment|null memoized per request — see tagMatch() */
+    protected ?Garment $tagMatch = null;
+
+    protected bool $tagResolved = false;
+
+    /**
+     * The garment the search box names, when the typed text is a FULL tag code
+     * (NND-26-00001) or serial (26-00001); null otherwise. Memoized — the
+     * builder and the paginator both ask.
+     */
+    protected function tagMatch(): ?Garment
+    {
+        if (! $this->tagResolved) {
+            $this->tagResolved = true;
+            $this->tagMatch = null;
+
+            $term = trim($this->search);
+            $identity = app(GarmentIdentityService::class);
+
+            if (preg_match('/^\d{2}-\d{5}$/', $term) === 1) {
+                $this->tagMatch = $identity->lookupBySerial($term);
+            } elseif (preg_match('/^[A-Za-z]+-\d{2}-\d{5}$/', $term) === 1) {
+                $this->tagMatch = $identity->lookupByBarcode(mb_strtoupper($term));
+            }
+        }
+
+        return $this->tagMatch;
     }
 
     /**
@@ -206,6 +262,13 @@ class CrossBranchStockBrowser extends Component
     protected function paginateRows()
     {
         $query = $this->aggregateQueryBuilder();
+
+        // A tag search names ONE piece: its row shows whatever is left of that
+        // dress, size and branch — the status filter would otherwise hide it
+        // (a reserved piece under the default "Available" view).
+        if ($this->tagMatch() !== null) {
+            return $query->paginate(25);
+        }
 
         // Every grouped row has at least one garment of the five tracked
         // statuses (the WHERE restricts them), so 'all' needs no HAVING.

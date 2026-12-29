@@ -1,8 +1,8 @@
 <div>
     <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('All-Branch Stock') }}</h1>
-            <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('Cross-branch stock visibility — read-only. Restricted commercial data is never shown here.') }}</p>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ $heading }}</h1>
+            <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ $subtitle }}</p>
         </div>
     </div>
 
@@ -14,7 +14,7 @@
                     id="cb-search"
                     type="text"
                     wire:model.live.debounce.300ms="search"
-                    placeholder="{{ __('Search by product name or code') }}"
+                    placeholder="{{ $searchPlaceholder }}"
                 />
             </x-ui.field>
             <x-ui.field label="{{ __('Branch') }}" class="w-full sm:w-44">
