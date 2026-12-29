@@ -18,9 +18,12 @@ use Livewire\Component;
  * (CashHandoverException) renders VERBATIM — the user reads the named rule,
  * never a generic error.
  *
- * The receiver list: the same-branch users who hold the receive token
- * (branch supervisors + an admin assigned to the branch) — the service
- * re-validates the same-branch rule under the lock regardless.
+ * The receiver list: every OTHER active user of the cashier's branch — the
+ * owner's decision (2026-12-29): the cash is counted in front of any
+ * colleague, no designation needed (the list used to hold only the users
+ * with the receive token, which at a branch without a supervisor account
+ * came out EMPTY). The service re-validates the same-branch and
+ * not-the-initiator rules under the lock regardless.
  *
  * The submit rides the kit confirm (x-ui.confirm, the scope-E pattern): one
  * modal instance per page, the affirmative listener invokes the same action.
@@ -52,9 +55,9 @@ class CashHandoverCreate extends Component
         $this->receivers = User::query()
             ->where('assigned_branch_id', $branchId)
             ->whereKeyNot($user->id)
-            ->orderBy('id')
+            ->where('is_active', true)
+            ->orderBy('full_name')
             ->get()
-            ->filter(fn (User $candidate) => $candidate->can('cash.handover.receive'))
             ->map(fn (User $candidate) => ['id' => (int) $candidate->id, 'name' => $candidate->full_name ?? $candidate->username])
             ->values()
             ->all();
@@ -69,7 +72,7 @@ class CashHandoverCreate extends Component
         $receiver = User::find((int) $this->receivingSupervisorId);
 
         if ($receiver === null) {
-            $this->addError('receivingSupervisorId', __('Choose the supervisor who will count the cash.'));
+            $this->addError('receivingSupervisorId', __('Choose who will count the cash.'));
 
             return;
         }

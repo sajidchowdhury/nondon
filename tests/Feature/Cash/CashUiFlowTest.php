@@ -138,6 +138,46 @@ describe('handovers — initiate, list, receive', function () {
             ->and((int) $handover->to_user_id)->toBe((int) $this->supervisor->id);
     });
 
+    it('CREATE + RECEIVE: the counter can be ANY active colleague of the branch — a salesperson counts too (owner decision 2026-12-29)', function () {
+        $salesperson = salesperson($this->b1);
+        cuifFund($this->ledger, $salesperson, 500);
+        auth()->login($salesperson->fresh());
+
+        $colleague = salesperson($this->b1);
+        $elsewhere = salesperson($this->b2);
+        $inactive = salesperson($this->b1);
+        $inactive->update(['is_active' => false]);
+
+        expect($colleague->can('cash.handover.receive'))->toBeFalse()   // no token, no designation
+            ->and($colleague->can('receive', CashHandover::class))->toBeTrue();
+
+        Livewire::test(CashHandoverCreate::class)
+            ->assertViewHas('receivers', fn ($receivers) => collect($receivers)->contains('id', $colleague->id)
+                && collect($receivers)->contains('id', $this->supervisor->id)
+                && collect($receivers)->doesntContain('id', $elsewhere->id)
+                && collect($receivers)->doesntContain('id', $inactive->id)
+                && collect($receivers)->doesntContain('id', $salesperson->id))
+            ->set('amount', '200')
+            ->set('receivingSupervisorId', (string) $colleague->id)
+            ->call('initiateHandover')
+            ->assertRedirect(route('cash.handovers.show', CashHandover::first()));
+
+        $handover = CashHandover::first();
+        expect((int) $handover->to_user_id)->toBe($colleague->id);
+
+        // The colleague opens it and counts it — nothing else asked of them.
+        auth()->login($colleague->fresh());
+        $this->get(route('cash.handovers.show', $handover))->assertStatus(200);
+
+        Livewire::test(CashHandoverView::class, ['handover' => $handover])
+            ->assertViewHas('canReceive', true)
+            ->set('countedAmount', '200')
+            ->call('receiveHandover')
+            ->assertSet('outcome.matched', true);
+
+        expect($handover->fresh()->status)->toBe(CashHandover::STATUS_MATCHED);
+    });
+
     it('VIEW + RECEIVE: the addressed supervisor counts 450 against 500 — the mismatch copy names the residue, the counted amount moved, the service wrote the audit', function () {
         $salesperson = salesperson($this->b1);
         cuifFund($this->ledger, $salesperson, 500);
@@ -176,7 +216,7 @@ describe('handovers — initiate, list, receive', function () {
 
         Livewire::test(CashHandoverView::class, ['handover' => $pending])
             ->assertViewHas('canReceive', false)
-            ->assertSee('Only the supervisor named on this handover can count it.');
+            ->assertSee('Only the colleague named on this handover can count it.');
 
         auth()->login(supervisor($this->b1));
 

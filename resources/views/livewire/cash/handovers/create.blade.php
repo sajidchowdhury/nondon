@@ -3,7 +3,7 @@
         <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('New Cash Handover') }}</h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                {{ __('Hand the cash you collected to your supervisor — they count it and the system moves the counted amount to the branch drawer (WF-13).') }}
+                {{ __('Hand the cash you collected to a colleague at your branch — they count it in front of you and the system moves the counted amount to the branch drawer (WF-13).') }}
             </p>
         </div>
         <a href="{{ route('cash.handovers.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 mt-4 sm:mt-0">{{ __('Back to handovers') }}</a>
@@ -16,7 +16,7 @@
             <x-ui.field label="{{ __('Amount you are handing over') }}" name="amount">
                 <x-ui.input type="number" step="0.01" min="0" wire:model="amount" class="mt-1" />
             </x-ui.field>
-            <x-ui.field label="{{ __('Supervisor who will count it') }}" name="receivingSupervisorId" hint="{{ __('Must belong to your branch.') }}">
+            <x-ui.field label="{{ __('Who will count it') }}" name="receivingSupervisorId" hint="{{ __('Any active colleague of your branch — no designation needed.') }}">
                 <x-ui.select wire:model="receivingSupervisorId" class="mt-1">
                     <option value="">{{ __('Choose…') }}</option>
                     @foreach($receivers as $receiver)
@@ -39,7 +39,7 @@
             <x-ui.button variant="ghost" wire:click="$set('amount', ''); $set('notes', '')">{{ __('Clear') }}</x-ui.button>
             <x-ui.button
                 x-data
-                @click="$dispatch('confirm', { id: 'handover-submit', title: @js(__('Hand over this cash?')), message: @js(__('The supervisor will count it. You cannot hand over more than your current balance.')), confirmText: @js(__('Record handover')) })">
+                @click="$dispatch('confirm', { id: 'handover-submit', title: {{ Js::from(__('Hand over this cash?')) }}, message: {{ Js::from(__('They will count it in front of you. You cannot hand over more than your current balance.')) }}, confirmText: {{ Js::from(__('Record handover')) }} })">
                 {{ __('Record handover') }}
             </x-ui.button>
         </div>

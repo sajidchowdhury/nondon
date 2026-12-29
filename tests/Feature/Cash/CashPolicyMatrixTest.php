@@ -105,16 +105,26 @@ describe('CashHandoverPolicy — the WF-13 matrix', function () {
         ]);
     });
 
-    it('gates receive per §3.5 (admin/supervisor/online_supervisor yes; salesperson/online_team no)', function () {
+    it('gates receive: the token holders per §3.5, and — owner decision 2026-12-29 — every other active branch user too (the cash is counted in front of ANY colleague)', function () {
         $policy = app(CashHandoverPolicy::class);
 
         cpmAssert(fn (User $u) => $policy->receive($u), [
             'main_branch_admin' => true,
             'branch_supervisor' => true,
-            'salesperson' => false,
-            'online_team' => false,
+            'salesperson' => true,     // was false: a colleague with no designation may count
+            'online_team' => true,     // was false: same rule
             'online_supervisor' => true,
         ]);
+
+        // An INACTIVE user, or one without a branch, may not — the rule is
+        // "an active colleague of a branch", not "anyone".
+        $inactive = salesperson(Branch::where('code', 'B1')->first());
+        $inactive->update(['is_active' => false]);
+        expect($policy->receive($inactive))->toBeFalse();
+
+        $branchless = User::factory()->create(['assigned_branch_id' => null]);
+        $branchless->assignRole('salesperson');
+        expect($policy->receive($branchless))->toBeFalse();
     });
 
     it('gates mismatch resolution as ADMIN-ONLY (cash.discrepancy.resolve)', function () {
