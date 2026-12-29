@@ -1,14 +1,14 @@
 <div>
     <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between mb-6">
         <div>
-            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Cash Handovers') }}</h1>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Hand over cash') }}</h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                @if($canReceive && ! $isAdmin)
-                    {{ __('Your branch\'s handovers — pending rows addressed to you are waiting to be counted (WF-13).') }}
-                @elseif($isAdmin)
-                    {{ __('Every branch\'s cash handovers (WF-13).') }}
+                @if($isAdmin)
+                    {{ __('Every branch\'s handovers — who handed cash to whom, and whether it was counted.') }}
+                @elseif($canReceive)
+                    {{ __('Your branch\'s handovers. Cash handed to you waits at the top of this screen for your count.') }}
                 @else
-                    {{ __('Your cash handovers — hand the day\'s collected cash to your supervisor for counting (WF-13).') }}
+                    {{ __('Hand over your cash at the end of your shift — a colleague counts it and it goes to the branch drawer.') }}
                 @endif
             </p>
         </div>
@@ -16,11 +16,54 @@
         <div class="mt-4 sm:mt-0">
             <a href="{{ route('cash.handovers.create') }}" wire:navigate
                class="inline-flex items-center px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
-                {{ __('New cash handover') }}
+                {{ __('Hand over my cash') }}
             </a>
         </div>
         @endif
     </div>
+
+    {{-- THE COUNT, RIGHT HERE (the owner's report, 2026-12-29: no hassle) —
+         the handovers addressed to this user, counted on this screen through
+         the SAME service the detail screen calls. --}}
+    @if($waitingForMe->isNotEmpty())
+    <x-ui.card :title="__('Waiting for you to count (:count)', ['count' => $waitingForMe->count()])" class="mb-6">
+        <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('Count the cash in front of the person who handed it to you, type what you count, and confirm. It reaches the branch drawer the moment you do.') }}</p>
+
+        @if($notice)
+        <div class="mt-4 rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-4">
+            <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ $notice }}</p>
+        </div>
+        @endif
+
+        @if($countError)
+        <div class="mt-4 rounded-md bg-red-50 dark:bg-red-950/50 p-4">
+            <p class="text-sm text-red-800 dark:text-red-300">{{ $countError }}</p>
+        </div>
+        @endif
+
+        @foreach($waitingForMe as $handover)
+        <div class="mt-4 flex flex-col gap-3 rounded-md border border-border p-4 sm:flex-row sm:items-end">
+            <div class="flex-1">
+                <p class="text-sm font-medium text-gray-900 dark:text-white">
+                    {{ $handover->fromUser?->full_name ?? $handover->fromUser?->username }}
+                    <span class="font-normal text-gray-600 dark:text-gray-400">{{ __('says they handed you') }}</span>
+                    <span class="tabular-nums">{{ number_format((float) $handover->salesperson_entered_amount, 2) }}</span>
+                </p>
+                <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ $handover->created_at?->format('Y-m-d H:i') }} · <a href="{{ route('cash.handovers.show', $handover) }}" wire:navigate class="text-brand-600 hover:underline dark:text-brand-400">{{ __('Open the handover') }}</a></p>
+            </div>
+            <x-ui.field :label="__('You counted')" class="w-full sm:w-44">
+                <x-ui.input type="number" step="0.01" min="0" wire:model="counted.{{ $handover->id }}" class="mt-1" />
+            </x-ui.field>
+            <x-ui.button
+                x-data
+                class="shrink-0"
+                @click="$dispatch('confirm', { id: 'quick-receive-{{ $handover->id }}', title: {{ Js::from(__('Confirm this count?')) }}, message: {{ Js::from(__('The amount you typed moves to the branch drawer now.')) }}, confirmText: {{ Js::from(__('Confirm count')) }} })">
+                {{ __('Confirm count') }}
+            </x-ui.button>
+        </div>
+        @endforeach
+    </x-ui.card>
+    @endif
 
     @if(session('success'))
     <div class="mb-4 rounded-md bg-brand-50 dark:bg-brand-950/50 p-4">
@@ -30,8 +73,8 @@
 
     @if($canInitiate && ! $isAdmin)
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 mb-6">
-        <x-ui.kpi label="{{ __('Your cash balance') }}" :value="number_format($myBalance, 2)" icon="arrow-right-left" />
-        <x-ui.kpi label="{{ __('What it means') }}" :value="__('Cash you have collected and not yet handed over')" tone="gray" />
+        <x-ui.kpi label="{{ __('Your cash in hand') }}" :value="number_format($myBalance, 2)" icon="arrow-right-left" />
+        <x-ui.kpi label="{{ __('What it means') }}" :value="__('Cash you collected and have not handed over yet')" tone="gray" :delta="$myBalance > 0 ? __('Hand it over before you leave — the day\'s closing counts the branch drawer only.') : __('All handed over — nothing more to do here.')" />
     </div>
     @endif
 
@@ -67,6 +110,8 @@
                     <x-ui.table.th label="{{ __('Handover') }}" />
                     @if($isAdmin || $canReceive)
                     <x-ui.table.th label="{{ __('Branch') }}" />
+                    @endif
+                    @if($isAdmin || $isReceiver)
                     <x-ui.table.th label="{{ __('From') }}" />
                     <x-ui.table.th label="{{ __('To') }}" />
                     @endif
@@ -84,12 +129,14 @@
                         <a href="{{ route('cash.handovers.show', $handover) }}" wire:navigate class="text-brand-600 hover:text-brand-700 dark:text-brand-400 hover:underline">
                             {{ __('Handover #(:id)', ['id' => $handover->id]) }}
                         </a>
-                        @if($canReceive && $handover->status === 'pending' && (int) $handover->to_user_id === (int) auth()->id())
+                        @if($isReceiver && $handover->status === 'pending' && (int) $handover->to_user_id === (int) auth()->id())
                         <x-ui.badge variant="amber" class="ml-2">{{ __('Count it') }}</x-ui.badge>
                         @endif
                     </x-ui.table.td>
                     @if($isAdmin || $canReceive)
                     <x-ui.table.td>{{ $handover->branch?->name }}</x-ui.table.td>
+                    @endif
+                    @if($isAdmin || $isReceiver)
                     <x-ui.table.td>{{ $handover->fromUser?->full_name ?? $handover->fromUser?->username }}</x-ui.table.td>
                     <x-ui.table.td>{{ $handover->toUser?->full_name ?? $handover->toUser?->username }}</x-ui.table.td>
                     @endif
@@ -113,7 +160,7 @@
                     </x-ui.table.td>
                 </tr>
                 @empty
-                <x-ui.table.empty :message="__('No cash handovers in this view yet.')" :colspan="$isAdmin || $canReceive ? 9 : 6" />
+                <x-ui.table.empty :message="__('No cash handovers in this view yet.')" :colspan="($isAdmin || $canReceive ? 1 : 0) + ($isAdmin || $isReceiver ? 2 : 0) + 6" />
                 @endforelse
             </tbody>
             <x-ui.skeleton-rows :rows="5" :cols="6" />
@@ -122,4 +169,8 @@
         <div class="border-t border-border px-5 py-3">{{ $handovers->links() }}</div>
         @endif
     </x-ui.table.wrapper>
+
+    {{-- The quick count's confirm — one listener for every waiting row. --}}
+    <span x-data @confirm-yes.window="($event.detail.id ?? '').startsWith('quick-receive-') && $wire.quickReceive(Number($event.detail.id.slice(14)))" class="hidden" aria-hidden="true"></span>
+    <x-ui.confirm tone="brand" />
 </div>

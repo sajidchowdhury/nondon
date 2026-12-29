@@ -1,16 +1,16 @@
 <div>
     <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between mb-6">
         <div>
-            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Daily Cash Closings') }}</h1>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Closed days') }}</h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                {{ __('One closing per branch per day — a snapshot of expected vs counted cash. Submitted closings never change (WF-14).') }}
+                {{ __('One closing per branch per day — what the drawer should have held against what was counted. A closed day never changes.') }}
             </p>
         </div>
         @if($canSubmit)
         <div class="mt-4 sm:mt-0">
             <a href="{{ route('cash.closings.create') }}" wire:navigate
                class="inline-flex items-center px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-md shadow-sm">
-                {{ __('Submit a closing') }}
+                {{ __('Close a day') }}
             </a>
         </div>
         @endif

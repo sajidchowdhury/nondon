@@ -83,10 +83,10 @@
                      Accounts, the admin adds Discrepancies (§3.5). --}}
                 <x-ui.sidebar-group title="{{ __('Cash') }}">
                     @can('viewAny', \App\Modules\Cash\Models\CashHandover::class)
-                    <x-ui.sidebar-item href="{{ route('cash.handovers.index') }}" icon="arrow-right-left" label="{{ __('Cash Handovers') }}" :active="request()->routeIs('cash.handovers.*')" />
+                    <x-ui.sidebar-item href="{{ route('cash.handovers.index') }}" icon="arrow-right-left" label="{{ __('Hand over cash') }}" :active="request()->routeIs('cash.handovers.*')" />
                     @endcan
                     @can('viewAny', \App\Modules\Cash\Models\CashClosing::class)
-                    <x-ui.sidebar-item href="{{ route('cash.closings.index') }}" icon="calendar-range" label="{{ __('Daily Closings') }}" :active="request()->routeIs('cash.closings.*')" />
+                    <x-ui.sidebar-item href="{{ route('cash.closings.index') }}" icon="calendar-range" label="{{ __('Close the day') }}" :active="request()->routeIs('cash.closings.*')" />
                     @endcan
                     @can('resolveDiscrepancy', \App\Modules\Cash\Models\CashClosing::class)
                     <x-ui.sidebar-item href="{{ route('cash.discrepancies.index') }}" icon="triangle-alert" label="{{ __('Cash Discrepancies') }}" :active="request()->routeIs('cash.discrepancies.*')" />

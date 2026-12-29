@@ -4,7 +4,9 @@ namespace App\Modules\Cash\Http\Livewire\Closings;
 
 use App\Modules\Cash\Exceptions\CashClosingException;
 use App\Modules\Cash\Models\CashClosing;
+use App\Modules\Cash\Models\CashHandover;
 use App\Modules\Cash\Services\CashClosingService;
+use App\Modules\Cash\Services\CashQueryService;
 use App\Modules\Organization\Models\Branch;
 use Livewire\Component;
 
@@ -23,6 +25,18 @@ use Livewire\Component;
  *
  * Branch: a supervisor closes their own branch; the admin may close any
  * branch (a select) — the service re-validates the same-branch rule.
+ *
+ * THE TWO STEPS ARE ON ONE SCREEN (the owner's report, 2026-12-29: "cash
+ * handover and daily closing seem confusing, which one user need to do
+ * first? after handover the money why will he put different amount during
+ * closing … then data will be mismatch"). A day's cash closes in two
+ * moves, each typed ONCE: (1) everyone hands over their cash, (2) the
+ * drawer is counted. So the screen SHOWS step 1 — who still holds cash
+ * (CashQueryService::cashHolders) and what is waiting for this user's
+ * count — above the one number the drawer should hold, and says in plain
+ * words that cash still in a staff box is not part of the count. The
+ * expected figure itself is unchanged: the ledger-derived rule (decision
+ * 5) stays the truth; only the way it is explained changed.
  */
 class CashClosingCreate extends Component
 {
@@ -120,7 +134,7 @@ class CashClosingCreate extends Component
             return;
         }
 
-        session()->flash('success', __('Closing for :date submitted — expected :expected, counted :counted (difference :difference).', [
+        session()->flash('success', __('Day closed — the drawer should hold :expected; you counted :counted (difference :difference).', [
             'date' => $closing->closing_date->format('Y-m-d'),
             'expected' => number_format((float) $closing->expected_closing_cash, 2),
             'counted' => number_format((float) $closing->counted_cash, 2),
@@ -132,9 +146,42 @@ class CashClosingCreate extends Component
 
     public function render()
     {
+        $branch = Branch::find((int) $this->branchId);
+        $breakdown = $this->breakdownFor($branch);
+        $user = auth()->user();
+        $isToday = $this->closingDate === now()->toDateString();
+
+        // STEP 1's facts — only meaningful for TODAY (a past day is closed
+        // from the drawer's own money movements).
+        $holders = [];
+        $myCash = 0.0;
+        $pendingForMe = 0;
+
+        if ($branch !== null && $isToday && ! $branch->is_online_channel) {
+            $queries = app(CashQueryService::class);
+
+            $holders = $queries->cashHolders($branch);
+            $myCash = $queries->salespersonBalance($user);
+
+            $pendingForMe = (int) $user->assigned_branch_id === (int) $branch->id
+                ? CashHandover::query()
+                    ->where('status', CashHandover::STATUS_PENDING)
+                    ->where('to_user_id', $user->id)
+                    ->where('branch_id', $branch->id)
+                    ->count()
+                : 0;
+        }
+
         return view('livewire.cash.closings.create', [
             'branches' => $this->isAdmin ? Branch::query()->orderBy('name')->get(['id', 'name', 'code']) : collect(),
-            'breakdown' => $this->breakdownFor(Branch::find((int) $this->branchId)),
+            'breakdown' => $breakdown,
+            'closingBranch' => $branch,
+            'isToday' => $isToday,
+            'holders' => $holders,
+            'myCash' => $myCash,
+            'pendingForMe' => $pendingForMe,
+            'canInitiate' => $user->can('cash.handover.initiate'),
+            'canReceive' => $user->can('receive', CashHandover::class),
         ])->layout('layouts.app');
     }
 }

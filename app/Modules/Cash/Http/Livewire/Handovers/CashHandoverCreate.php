@@ -50,6 +50,13 @@ class CashHandoverCreate extends Component
         $user = auth()->user();
         $this->balance = app(CashQueryService::class)->salespersonBalance($user);
 
+        // THE AMOUNT IS FILLED IN (the owner's report, 2026-12-29 — hand-over
+        // and closing "seem confusing"): hand everything over is the rule,
+        // so the full cash in hand is the default; a seller who keeps change
+        // money types the smaller amount and the rest stays on their name —
+        // visible on the "Close the day" screen as cash still with them.
+        $this->amount = $this->balance > 0 ? number_format($this->balance, 2, '.', '') : '';
+
         $branchId = (int) $user->assigned_branch_id;
 
         $this->receivers = User::query()
@@ -90,7 +97,9 @@ class CashHandoverCreate extends Component
             return;
         }
 
-        session()->flash('success', __('Cash handover recorded — :amount handed to :receiver for counting.', [
+        // WHAT HAPPENS NEXT is said in the sentence (no second step to
+        // guess): the counter finds it under "Waiting for you to count".
+        session()->flash('success', __('Recorded — :amount goes to :receiver. Next: :receiver opens Cash → Hand over, finds it under "Waiting for you to count" and counts it in front of you. It reaches the branch drawer the moment they confirm.', [
             'amount' => number_format((float) $handover->salesperson_entered_amount, 2),
             'receiver' => $handover->toUser?->full_name ?? $handover->toUser?->username,
         ]));
