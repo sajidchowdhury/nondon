@@ -146,7 +146,7 @@
                     <x-ui.button
                         x-data
                         class="w-full"
-                        @click="$dispatch('confirm', { id: 'payment-confirm', title: @js(__('Confirm this payment?')), message: @js(__('The outstanding settles now and — for a payment — the cash leaves the Main Branch drawer. A confirmed payment can only be corrected by a reversal.')), confirmText: @js(__('Confirm')) })">
+                        @click="$dispatch('confirm', { id: 'payment-confirm', title: {{ Js::from(__('Confirm this payment?')) }}, message: {{ Js::from(__('The outstanding settles now and — for a payment — the cash leaves the Main Branch drawer. A confirmed payment can only be corrected by a reversal.')) }}, confirmText: {{ Js::from(__('Confirm')) }} })">
                         {{ $payment->isCreditNote() ? __('Confirm credit note') : __('Confirm payment') }}
                     </x-ui.button>
                 </div>
@@ -176,7 +176,7 @@
                         x-data
                         variant="secondary"
                         class="w-full"
-                        @click="$dispatch('confirm', { id: 'payment-reverse', title: @js(__('Reverse this payment?')), message: @js(__('The opposite ledger row is written and the outstanding is restored. The reversal is final.')), confirmText: @js(__('Reverse')) })">
+                        @click="$dispatch('confirm', { id: 'payment-reverse', title: {{ Js::from(__('Reverse this payment?')) }}, message: {{ Js::from(__('The opposite ledger row is written and the outstanding is restored. The reversal is final.')) }}, confirmText: {{ Js::from(__('Reverse')) }} })">
                         {{ __('Reverse payment') }}
                     </x-ui.button>
                 </div>

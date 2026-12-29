@@ -11,8 +11,50 @@
 
     <x-ui.card title="{{ __('Expense details') }}" class="max-w-3xl">
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            <x-ui.field label="{{ __('Category') }}" name="category" hint="{{ __('e.g. Shop rent, Electricity, Repairs, Courier — up to 100 characters.') }}">
-                <x-ui.input type="text" wire:model="category" class="mt-1" />
+            {{-- The category is a MANAGED head (owner request, 2026-12-29): a searchable
+                 select over the active heads, and "+" creates a new head in the
+                 slide-over below. The expense stores the head's NAME. --}}
+            <x-ui.field label="{{ __('Category') }}" name="categoryId" hint="{{ __('Pick an expense head — or add a new one with the + button.') }}" class="sm:col-span-2">
+                <div class="mt-1 flex gap-2"
+                     x-data="{
+                        term: '',
+                        open: false,
+                        get list() {
+                            const t = this.term.trim().toLowerCase();
+                            return (this.$wire.categories || []).filter(c => ! t || c.name.toLowerCase().includes(t));
+                        },
+                        get selected() {
+                            return (this.$wire.categories || []).find(c => String(c.id) === String(this.$wire.categoryId));
+                        },
+                        choose(c) { this.$wire.set('categoryId', String(c.id)); this.term = ''; this.open = false; }
+                     }"
+                     @expense-category-created.window="term = ''; open = false"
+                     @keydown.escape.window="open = false"
+                     @click.outside="open = false">
+                    <div class="relative flex-1">
+                        <input type="text" autocomplete="off" role="combobox" aria-expanded="false"
+                               :value="term !== '' ? term : (selected ? selected.name : '')"
+                               @focus="open = true; $nextTick(() => $el.select())"
+                               @input="term = $el.value; open = true"
+                               @keydown.arrow-down.prevent="open = true"
+                               @keydown.enter.prevent="if (list.length) choose(list[0])"
+                               placeholder="{{ __('Search a head… e.g. rent, electricity') }}"
+                               class="block w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white shadow-sm focus:border-brand-500 focus:ring-brand-500 dark:bg-gray-800" />
+                        <div x-show="open" x-cloak role="listbox"
+                             class="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 py-1 shadow-lg">
+                            <template x-for="c in list" :key="c.id">
+                                <button type="button" role="option" @mousedown.prevent="choose(c)"
+                                        class="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-gray-900 dark:text-white hover:bg-brand-50 dark:hover:bg-brand-950/40"
+                                        :class="selected && String(selected.id) === String(c.id) ? 'font-semibold text-brand-700 dark:text-brand-300' : ''">
+                                    <span x-text="c.name"></span>
+                                    <span x-show="selected && String(selected.id) === String(c.id)" class="text-brand-600 dark:text-brand-400">✓</span>
+                                </button>
+                            </template>
+                            <p x-show="list.length === 0" class="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">{{ __('No head matches — add it with the + button.') }}</p>
+                        </div>
+                    </div>
+                    <x-ui.button type="button" variant="secondary" wire:click="$set('categoryModalOpen', true)" class="shrink-0" aria-label="{{ __('New expense head') }}">+ {{ __('New head') }}</x-ui.button>
+                </div>
             </x-ui.field>
             <x-ui.field label="{{ __('Amount') }}" name="amount">
                 <x-ui.input type="number" step="0.01" min="0" wire:model="amount" class="mt-1" />
@@ -65,10 +107,10 @@
         @endif
 
         <div class="mt-6 flex flex-col sm:flex-row sm:justify-end gap-3">
-            <x-ui.button variant="ghost" wire:click="$set('category', ''); $set('amount', ''); $set('description', '')">{{ __('Clear') }}</x-ui.button>
+            <x-ui.button variant="ghost" wire:click="$set('categoryId', null); $set('amount', ''); $set('description', '')">{{ __('Clear') }}</x-ui.button>
             <x-ui.button
                 x-data
-                @click="$dispatch('confirm', { id: 'expense-submit', title: @js(__('Submit this expense?')), message: @js(__('It goes to the Main Branch Admin for approval. The money leaves the branch drawer only when approved.')), confirmText: @js(__('Submit expense')) })">
+                @click="$dispatch('confirm', { id: 'expense-submit', title: {{ Js::from(__('Submit this expense?')) }}, message: {{ Js::from(__('It goes to the Main Branch Admin for approval. The money leaves the branch drawer only when approved.')) }}, confirmText: {{ Js::from(__('Submit expense')) }} })">
                 {{ __('Submit expense') }}
             </x-ui.button>
         </div>
@@ -76,4 +118,30 @@
 
     <span x-data @confirm-yes.window="$event.detail.id === 'expense-submit' && $wire.submitExpense()" class="hidden" aria-hidden="true"></span>
     <x-ui.confirm tone="brand" />
+
+    {{-- "+" — a new expense head. The slide-over reads an Alpine `open`; this
+         scope bridges it to the Livewire property so the server owns the state. --}}
+    <div x-data="{
+        get open() { return this.$wire.categoryModalOpen },
+        set open(value) { this.$wire.set('categoryModalOpen', value) },
+    }">
+        <x-ui.slide-over title="{{ __('New expense head') }}">
+            <div class="space-y-4">
+                <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('A head is a category expenses are booked under — e.g. Shop rent, Electricity, Repairs. It becomes selectable on this form at once.') }}</p>
+                <x-ui.field label="{{ __('Head name') }}" name="newCategoryName">
+                    <x-ui.input type="text" wire:model="newCategoryName" class="mt-1" placeholder="{{ __('e.g. Shop rent') }}" wire:keydown.enter="createCategory" />
+                </x-ui.field>
+                <x-ui.field label="{{ __('Description (optional)') }}" name="newCategoryDescription">
+                    <x-ui.textarea wire:model="newCategoryDescription" rows="2" class="mt-1" placeholder="{{ __('What this head covers — helps others pick the right one.') }}"></x-ui.textarea>
+                </x-ui.field>
+                @if($categoryError)
+                    <x-ui.error :message="$categoryError" />
+                @endif
+                <div class="flex justify-end gap-3 pt-2">
+                    <x-ui.button variant="ghost" wire:click="$set('categoryModalOpen', false)">{{ __('Cancel') }}</x-ui.button>
+                    <x-ui.button wire:click="createCategory" wire:loading.attr="disabled">{{ __('Save head') }}</x-ui.button>
+                </div>
+            </div>
+        </x-ui.slide-over>
+    </div>
 </div>

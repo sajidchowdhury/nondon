@@ -2,7 +2,7 @@
      Alpine state, no positioning library. Best for icon affordances. --}}
 @props(['text'])
 
-<span class="group/tt relative inline-flex" {{ $attributes }}>
+<span {{ $attributes->merge(['class' => 'group/tt relative inline-flex']) }}>
     {{ $slot }}
     <span
         role="tooltip"

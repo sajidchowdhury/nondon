@@ -32,7 +32,7 @@ In the **Sale** panel on the right the pieces are grouped by dress and size: “
 
 ## 2.6 Branch transfers
 
-When Branch 2 needs a size that Branch 1 holds, Branch 2 raises a transfer request naming the pieces. The source branch's supervisor approves it; the pieces become reserved. At dispatch the pieces are marked in transit; at receiving the destination branch confirms what arrived. If something is missing or damaged on the way, the shortage is recorded as a transfer discrepancy, investigated and resolved with a reason — the piece is never simply "lost".
+When Branch 2 needs a size that Branch 1 holds, Branch 2 raises a transfer request naming the pieces. The source branch's supervisor approves it; the pieces become reserved. At dispatch the pieces are marked in transit; at receiving the destination branch confirms what arrived. With the size-board transfer screen the goods are dispatched the moment the transfer is created and the printable **challan** opens in a new tab — print it and hand it to the delivery man; the transfer screen stays open, reset for the next one. If something is missing or damaged on the way, the shortage is recorded as a transfer discrepancy, investigated and resolved with a reason — the piece is never simply "lost".
 
 ## 2.7 Online orders and the courier
 
@@ -48,7 +48,7 @@ Anyone who finds a damaged piece reports it. The piece is blocked immediately �
 
 ## 2.10 Cash: handover, daily closing, discrepancies
 
-Cash is checked three times a day. At the **handover** the salesperson counts the till and hands it to the supervisor; the supervisor counts as well. If the two amounts match, the handover is complete. If they differ, the difference is recorded and must be explained. At the **daily closing** the supervisor enters the cash counted in the drawer; the system compares it with the cash it expected from the day's sales, refunds and expenses. A perfect match closes the day. Any difference opens a discrepancy that only the admin can resolve with a written reason — small or large, nothing is ignored. The **cash accounts and ledger** screens show, for each account, every rupee in and out. **Expenses** are submitted by supervisors and approved by the admin; the approval is the moment the money leaves the account.
+Cash is checked three times a day. At the **handover** the salesperson counts the till and hands it to any colleague at the branch — no designation is needed; the colleague named on the handover counts it in front of them and confirms the count. If the two amounts match, the handover is complete. If they differ, the difference is recorded and must be explained. At the **daily closing** the supervisor enters the cash counted in the drawer; the system compares it with the cash it expected from the day's sales, refunds and expenses. A perfect match closes the day. Any difference opens a discrepancy that only the admin can resolve with a written reason — small or large, nothing is ignored. The **cash accounts and ledger** screens show, for each account, every rupee in and out. **Expenses** are submitted by supervisors and approved by the admin; the approval is the moment the money leaves the account. Every expense is booked under a **head** (a category such as Shop rent or Electricity) picked from a searchable list; a head that does not exist yet is added with the **+ New head** button on the same form and is selectable at once.
 
 ## 2.11 Stock counts and corrections
 

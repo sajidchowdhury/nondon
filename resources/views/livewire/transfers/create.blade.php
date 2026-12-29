@@ -7,8 +7,11 @@
     </div>
 
     @if(session('success'))
-    <div class="mb-4 rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-4">
+    <div class="mb-4 rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-4 flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm text-emerald-800 dark:text-emerald-300">{{ session('success') }}</p>
+        @if($challanUrl)
+            <a href="{{ $challanUrl }}" target="_blank" rel="noopener" class="text-sm font-medium text-brand-700 dark:text-brand-300 hover:underline">{{ __('Open the challan again') }} ↗</a>
+        @endif
     </div>
     @endif
 
@@ -22,7 +25,8 @@
     </div>
     @endif
 
-    <form x-data="transferPicker()" @transfer-context-changed.window="term = ''; results = []; open = false; picked = []" @submit.prevent="submit()" class="space-y-6">
+    <form x-data="transferPicker()" @transfer-context-changed.window="term = ''; results = []; open = false; picked = []"
+          @open-challan.window="window.open($event.detail.url, '_blank', 'noopener')" @submit.prevent="submit()" class="space-y-6">
         {{-- Branches --}}
         <x-ui.card>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">

@@ -41,7 +41,7 @@
                 @if($supplier->is_active)
                 <x-ui.badge variant="emerald">{{ __('Active') }}</x-ui.badge>
                 <button type="button" wire:loading.attr="disabled"
-                        @click="$dispatch('confirm', { id: 'supplier-deactivate', title: @js(__('Deactivate supplier')), message: @js(__('Deactivate this supplier?')), confirmText: @js(__('Deactivate')) })"
+                        @click="$dispatch('confirm', { id: 'supplier-deactivate', title: {{ Js::from(__('Deactivate supplier')) }}, message: {{ Js::from(__('Deactivate this supplier?')) }}, confirmText: {{ Js::from(__('Deactivate')) }} })"
                         class="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50">
                     {{ __('Deactivate') }}
                 </button>

@@ -85,7 +85,7 @@
             <x-ui.button
                 x-data
                 class="w-full"
-                @click="$dispatch('confirm', { id: 'handover-resolve', title: @js(__('Resolve this mismatch?')), message: @js(__('The resolution is final: the findings, the decision and any corrections you entered are recorded. The handover amounts never change.')), confirmText: @js(__('Record resolution')) })">
+                @click="$dispatch('confirm', { id: 'handover-resolve', title: {{ Js::from(__('Resolve this mismatch?')) }}, message: {{ Js::from(__('The resolution is final: the findings, the decision and any corrections you entered are recorded. The handover amounts never change.')) }}, confirmText: {{ Js::from(__('Record resolution')) }} })">
                 {{ __('Record resolution') }}
             </x-ui.button>
         </div>

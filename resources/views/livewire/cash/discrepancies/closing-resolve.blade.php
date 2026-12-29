@@ -120,7 +120,7 @@
                     <x-ui.button
                         x-data
                         class="w-full"
-                        @click="$dispatch('confirm', { id: 'closing-resolve', title: @js(__('Resolve this closing?')), message: @js(__('The resolution is final: the findings, the decision and any corrections you entered are recorded. The money facts of the closing never change.')), confirmText: @js(__('Record resolution')) })">
+                        @click="$dispatch('confirm', { id: 'closing-resolve', title: {{ Js::from(__('Resolve this closing?')) }}, message: {{ Js::from(__('The resolution is final: the findings, the decision and any corrections you entered are recorded. The money facts of the closing never change.')) }}, confirmText: {{ Js::from(__('Record resolution')) }} })">
                         {{ __('Record resolution') }}
                     </x-ui.button>
                 </div>

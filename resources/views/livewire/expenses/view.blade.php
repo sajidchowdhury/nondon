@@ -108,7 +108,7 @@
                     <x-ui.button
                         x-data
                         class="w-full"
-                        @click="$dispatch('confirm', { id: 'expense-approve', title: @js(__('Approve this expense?')), message: @js(__('The amount leaves the branch drawer now. Approved expenses cannot be changed afterwards.')), confirmText: @js(__('Approve')) })">
+                        @click="$dispatch('confirm', { id: 'expense-approve', title: {{ Js::from(__('Approve this expense?')) }}, message: {{ Js::from(__('The amount leaves the branch drawer now. Approved expenses cannot be changed afterwards.')) }}, confirmText: {{ Js::from(__('Approve')) }} })">
                         {{ __('Approve') }}
                     </x-ui.button>
                 </div>
@@ -122,7 +122,7 @@
                         x-data
                         variant="secondary"
                         class="w-full"
-                        @click="$dispatch('confirm', { id: 'expense-reject', title: @js(__('Reject this expense?')), message: @js(__('The submitter will see your reason. No money moves.')), confirmText: @js(__('Reject')) })">
+                        @click="$dispatch('confirm', { id: 'expense-reject', title: {{ Js::from(__('Reject this expense?')) }}, message: {{ Js::from(__('The submitter will see your reason. No money moves.')) }}, confirmText: {{ Js::from(__('Reject')) }} })">
                         {{ __('Reject') }}
                     </x-ui.button>
                 </div>

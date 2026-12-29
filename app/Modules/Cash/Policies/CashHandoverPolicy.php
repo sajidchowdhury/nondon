@@ -38,10 +38,18 @@ class CashHandoverPolicy
         return $user->can('cash.handover.initiate');
     }
 
-    /** Receive + count a handover (WF-13 step 2). Token: cash.handover.receive. */
+    /**
+     * Receive + count a handover (WF-13 step 2). Token: cash.handover.receive
+     * — OR any active user of a branch, since the owner's decision
+     * (2026-12-29): the cash is counted in front of ANY colleague, no
+     * designation needed. The service still insists, under the row lock,
+     * that the counter is the ADDRESSED receiver of that handover, belongs
+     * to the same branch and is not the initiator (CashHandoverService).
+     */
     public function receive(User $user): bool
     {
-        return $user->can('cash.handover.receive');
+        return $user->can('cash.handover.receive')
+            || ($user->isActive() && $user->assigned_branch_id !== null);
     }
 
     /**

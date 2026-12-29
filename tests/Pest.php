@@ -3,6 +3,7 @@
 use App\Modules\Cash\Models\CashAccount;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Courier\Services\CourierSettlementService;
+use App\Modules\Expenses\Models\ExpenseCategory;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\GarmentCurrentStock;
@@ -187,6 +188,18 @@ function availableGarmentAtBranch(Branch $branch, ?Product $product = null): Gar
 */
 
 /** The online-channel cash account (one exists from Phase 4). */
+/**
+ * Ensure an expense head exists and return its NAME, ready to pass to
+ * ExpenseService::submit() — categories are managed heads since the owner's
+ * request of 2026-12-29 (the service refuses any other category).
+ */
+function expenseHead(string $name, ?string $description = null): string
+{
+    return ExpenseCategory::query()
+        ->firstOrCreate(['name' => $name], ['description' => $description, 'is_active' => true])
+        ->name;
+}
+
 function orpOnlineAccount(): CashAccount
 {
     return CashAccount::where('account_type', CashAccount::TYPE_ONLINE_CHANNEL)->firstOrFail();

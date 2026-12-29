@@ -324,7 +324,7 @@ describe('the cash lifecycle E2E — sale → collection → handover → closin
 
         // 11:00 — an expense submitted, then approved: the branch debit.
         p6At('2026-12-21 11:00:00');
-        $expense = $this->expenses->submit($v, $this->b1, 'Electricity', 400, '2026-12-21', 'June bill');
+        $expense = $this->expenses->submit($v, $this->b1, expenseHead('Electricity'), 400, '2026-12-21', 'June bill');
         [$approved, $expenseDebit] = $this->expenses->approve($expense->fresh(), $admin);
 
         expect((float) $expenseDebit->amount)->toBe(-400.0)
@@ -425,10 +425,10 @@ describe('expense composition — approval is the money event, the next closing 
         $this->closings->submit($this->b1, $v, '2026-12-20', 2000);
 
         p6At(P6_DAY_2);
-        $approved = $this->expenses->submit($v, $this->b1, 'Repairs', 600, '2026-12-21', 'fan');
+        $approved = $this->expenses->submit($v, $this->b1, expenseHead('Repairs'), 600, '2026-12-21', 'fan');
         $this->expenses->approve($approved->fresh(), $this->admin);
 
-        $rejected = $this->expenses->submit($v, $this->b1, 'Misc', 250, '2026-12-21', 'tea');
+        $rejected = $this->expenses->submit($v, $this->b1, expenseHead('Misc'), 250, '2026-12-21', 'tea');
         $this->expenses->reject($rejected->fresh(), $this->admin, 'Not a branch expense');
 
         $rowsBefore = CashTransaction::count();
@@ -595,7 +595,7 @@ describe('permission matrix — all 5 roles × every Phase 6 route', function ()
         $handover = $this->handovers->initiate($s, $v, 1000);
         $this->handovers->receive($handover->fresh(), $v, 950);
         $closing = $this->closings->submit($this->b1, $v, '2026-12-20', 900);
-        $expense = $this->expenses->submit($v, $this->b1, 'Rent', 100, '2026-12-20', 'x', UploadedFile::fake()->image('r.jpg'));
+        $expense = $this->expenses->submit($v, $this->b1, expenseHead('Rent'), 100, '2026-12-20', 'x', UploadedFile::fake()->image('r.jpg'));
         $supplier = Supplier::factory()->create();
         $payment = $this->payments->record($this->admin, $supplier, null, 100, 'cash', now()->toDateString())['payment'];
         $account = p6SalespersonAccount($s);
@@ -705,9 +705,9 @@ describe('audit completeness — every Phase 6 action inside its transaction', f
         $this->discrepancies->resolveClosing($closing->fresh(), $admin, 'shortage_accepted', 'audit');
         $this->discrepancies->resolveMismatch($handover->fresh(), $admin, 'shortage_accepted', 'audit');
 
-        $expense = $this->expenses->submit($v, $this->b1, 'Rent', 100, '2026-12-20', 'audit');
+        $expense = $this->expenses->submit($v, $this->b1, expenseHead('Rent'), 100, '2026-12-20', 'audit');
         $this->expenses->approve($expense->fresh(), $admin);
-        $rejected = $this->expenses->submit($v, $this->b1, 'Misc', 50, '2026-12-20', 'audit');
+        $rejected = $this->expenses->submit($v, $this->b1, expenseHead('Misc'), 50, '2026-12-20', 'audit');
         $this->expenses->reject($rejected->fresh(), $admin, 'audit');
 
         $supplier = Supplier::factory()->create();
@@ -786,7 +786,7 @@ describe('sensitive data — sweep across every Phase 6 screen', function () {
         $handover = $this->handovers->initiate($s, $v, 1234);
         $this->handovers->receive($handover->fresh(), $v, 1200);
         $closing = $this->closings->submit($this->b1, $v, '2026-12-20', 1100);
-        $expense = $this->expenses->submit($v, $this->b1, 'Rent', 100, '2026-12-20', 'sweep', UploadedFile::fake()->image('e.jpg'));
+        $expense = $this->expenses->submit($v, $this->b1, expenseHead('Rent'), 100, '2026-12-20', 'sweep', UploadedFile::fake()->image('e.jpg'));
         $account = p6SalespersonAccount($s);
 
         // Supervisor (B1) — every screen they may open.
@@ -921,7 +921,7 @@ describe('fiscal-year gates', function () {
         $fy = FiscalYear::active()->first();
         $v = $this->supervisor;
 
-        $expense = $this->expenses->submit($v, $this->b1, 'Rent', 100, '2026-12-20', 'fy');
+        $expense = $this->expenses->submit($v, $this->b1, expenseHead('Rent'), 100, '2026-12-20', 'fy');
         expect($expense->expense_number)->toBe('EXP-'.$fy->serial_prefix.'-00001');
 
         $supplier = Supplier::factory()->create();
@@ -931,7 +931,7 @@ describe('fiscal-year gates', function () {
         FiscalYear::create(['name' => 'FY 24_25', 'start_date' => '2024-07-01', 'end_date' => '2025-06-30', 'serial_prefix' => '24', 'current_serial_sequence' => 0, 'is_active' => false, 'is_closed' => true]);
 
         try {
-            $this->expenses->submit($v, $this->b1, 'Rent', 100, '2024-08-15', 'closed');
+            $this->expenses->submit($v, $this->b1, expenseHead('Rent'), 100, '2024-08-15', 'closed');
             $this->fail('a closed-FY expense must be refused');
         } catch (ValidationException $e) {
             expect($e->errors()['fiscal_year'][0])->toContain('closed fiscal year');
@@ -959,7 +959,7 @@ describe('fiscal-year gates', function () {
         $handover = $this->handovers->initiate($s, $v, 1000);
         $this->handovers->receive($handover->fresh(), $v, 1000);
         $this->closings->submit($this->b1, $v, '2026-12-20', 1000);
-        $expense = $this->expenses->submit($v, $this->b1, 'Rent', 100, '2026-12-20', 'x');
+        $expense = $this->expenses->submit($v, $this->b1, expenseHead('Rent'), 100, '2026-12-20', 'x');
         $this->expenses->approve($expense->fresh(), $this->admin);
         app(CashAccountService::class)->postOpeningBalance($this->admin, p6BranchAccount($this->b1), 10, 'x');
 

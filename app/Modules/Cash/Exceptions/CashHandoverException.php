@@ -119,7 +119,7 @@ class CashHandoverException extends RuntimeException
     public static function selfAddressed(): self
     {
         return new self(
-            'Cash handover initiate refused: the receiving supervisor IS the '
+            'Cash handover initiate refused: the colleague who counts IS the '
             .'initiating salesperson — the dual-confirmation rule needs two '
             .'people (the hander claims an amount, a DIFFERENT person counts '
             .'it; docs/23 §Session 6.2).'
@@ -129,7 +129,7 @@ class CashHandoverException extends RuntimeException
     public static function selfConfirmation(): self
     {
         return new self(
-            'Cash handover receive refused: the receiving supervisor IS the '
+            'Cash handover receive refused: the colleague who counts IS the '
             .'initiating salesperson — self-confirmation is refused (the '
             .'dual-confirmation rule, docs/23 §Session 6.2).'
         );
@@ -139,7 +139,7 @@ class CashHandoverException extends RuntimeException
     {
         return new self(sprintf(
             'Cash handover refused: user #%d (%s) is not assigned to branch #%d — '
-            .'the receiving supervisor must belong to the handover\'s branch '
+            .'the colleague who counts must belong to the handover\'s branch '
             .'(the §3.5 same-branch rule: the person counting belongs to the '
             .'branch whose drawer receives).',
             $supervisor->id,

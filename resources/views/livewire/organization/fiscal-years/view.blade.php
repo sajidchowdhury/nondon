@@ -14,7 +14,7 @@
             @endif
             @if(!$fiscalYear->is_closed)
             <button type="button" wire:loading.attr="disabled"
-                    @click="$dispatch('confirm', { id: 'fy-close', title: @js(__('Close fiscal year')), message: @js(__('Close this fiscal year? Unsold stock will carry forward.')), confirmText: @js(__('Close Fiscal Year')) })"
+                    @click="$dispatch('confirm', { id: 'fy-close', title: {{ Js::from(__('Close fiscal year')) }}, message: {{ Js::from(__('Close this fiscal year? Unsold stock will carry forward.')) }}, confirmText: {{ Js::from(__('Close Fiscal Year')) }} })"
                     class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50">
                 {{ __('Close Fiscal Year') }}
             </button>

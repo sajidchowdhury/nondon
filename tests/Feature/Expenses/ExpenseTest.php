@@ -101,7 +101,7 @@ function expPending(ExpenseService $service, ?User $submitter = null, ?Branch $b
     $branch ??= Branch::where('code', 'B1')->first();
     $submitter ??= supervisor($branch);
 
-    return $service->submit($submitter, $branch, $category, $amount, now()->toDateString(), 'monthly rent');
+    return $service->submit($submitter, $branch, expenseHead($category), $amount, now()->toDateString(), 'monthly rent');
 }
 
 /*
@@ -170,7 +170,7 @@ describe('submit — the pending expense', function () {
 
         $rowsBefore = CashTransaction::count();
 
-        $expense = $this->service->submit($this->supervisor, $this->branch, 'Shop rent', 1200, $this->today, 'July rent, paid in cash');
+        $expense = $this->service->submit($this->supervisor, $this->branch, expenseHead('Shop rent'), 1200, $this->today, 'July rent, paid in cash');
 
         $fy = FiscalYear::active()->first();
 
@@ -214,7 +214,7 @@ describe('submit — the pending expense', function () {
         $otherSupervisor = supervisor(Branch::where('code', 'B2')->first());
 
         try {
-            $this->service->submit($otherSupervisor, $this->branch, 'Shop rent', 100, $this->today);
+            $this->service->submit($otherSupervisor, $this->branch, expenseHead('Shop rent'), 100, $this->today);
             $this->fail('a supervisor may not book another branch\'s expense');
         } catch (ExpenseException $e) {
             expect($e->getMessage())->toContain('OWN branch');
@@ -222,7 +222,7 @@ describe('submit — the pending expense', function () {
 
         foreach (['salesperson' => salesperson($this->branch), 'online team' => onlineTeamMember()] as $label => $actor) {
             try {
-                $this->service->submit($actor, $this->branch, 'Shop rent', 100, $this->today);
+                $this->service->submit($actor, $this->branch, expenseHead('Shop rent'), 100, $this->today);
                 $this->fail("{$label} must be refused");
             } catch (ExpenseException $e) {
                 expect($e->getMessage())->toContain('expense.submit permission');
@@ -233,7 +233,7 @@ describe('submit — the pending expense', function () {
         // rule is strict for every role — the test admin above is branch-less).
         $main = Branch::where('type', 'main')->first();
         $mainAdmin = tap(User::factory()->forBranch($main)->create(), fn (User $u) => $u->assignRole('main_branch_admin'));
-        $own = $this->service->submit($mainAdmin, $main, 'Office supplies', 500, $this->today);
+        $own = $this->service->submit($mainAdmin, $main, expenseHead('Office supplies'), 500, $this->today);
 
         expect($own->status)->toBe(Expense::STATUS_PENDING)
             ->and(Expense::count())->toBe(1);
@@ -245,12 +245,12 @@ describe('submit — the pending expense', function () {
         $cases = [
             'blank category' => fn () => $this->service->submit($this->supervisor, $this->branch, '   ', 100, $this->today),
             'long category' => fn () => $this->service->submit($this->supervisor, $this->branch, str_repeat('x', 101), 100, $this->today),
-            'zero amount' => fn () => $this->service->submit($this->supervisor, $this->branch, 'Rent', 0, $this->today),
-            'negative amount' => fn () => $this->service->submit($this->supervisor, $this->branch, 'Rent', -5, $this->today),
-            'malformed date' => fn () => $this->service->submit($this->supervisor, $this->branch, 'Rent', 100, 'not-a-date'),
-            'overflow date' => fn () => $this->service->submit($this->supervisor, $this->branch, 'Rent', 100, '2026-02-31'),
-            'future date' => fn () => $this->service->submit($this->supervisor, $this->branch, 'Rent', 100, now()->addDay()->toDateString()),
-            'no fiscal year' => fn () => $this->service->submit($this->supervisor, $this->branch, 'Rent', 100, '2000-01-01'),
+            'zero amount' => fn () => $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 0, $this->today),
+            'negative amount' => fn () => $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), -5, $this->today),
+            'malformed date' => fn () => $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 100, 'not-a-date'),
+            'overflow date' => fn () => $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 100, '2026-02-31'),
+            'future date' => fn () => $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 100, now()->addDay()->toDateString()),
+            'no fiscal year' => fn () => $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 100, '2000-01-01'),
         ];
 
         foreach ($cases as $label => $attempt) {
@@ -269,7 +269,7 @@ describe('submit — the pending expense', function () {
         ]);
 
         try {
-            $this->service->submit($this->supervisor, $this->branch, 'Rent', 100, '2024-08-15');
+            $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 100, '2024-08-15');
             $this->fail('a closed-FY expense must be refused');
         } catch (ValidationException $e) {
             expect($e->errors()['fiscal_year'][0])->toContain('closed fiscal year');
@@ -283,7 +283,7 @@ describe('submit — the pending expense', function () {
     it('stores evidence on the PRIVATE disk under expenses/{FY}/{branch}/… — the relative path on the row, never the public disk', function () {
         $file = UploadedFile::fake()->image('receipt.jpg');
 
-        $expense = $this->service->submit($this->supervisor, $this->branch, 'Repairs', 800, $this->today, 'fan repair', $file);
+        $expense = $this->service->submit($this->supervisor, $this->branch, expenseHead('Repairs'), 800, $this->today, 'fan repair', $file);
 
         $fy = FiscalYear::active()->first();
 
@@ -309,7 +309,7 @@ describe('submit — the pending expense', function () {
         $tooBig = UploadedFile::fake()->create('big.pdf', $maxKb + 1, 'application/pdf');
 
         try {
-            $this->service->submit($this->supervisor, $this->branch, 'Rent', 100, $this->today, null, $tooBig);
+            $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 100, $this->today, null, $tooBig);
             $this->fail('an oversized evidence file must be refused');
         } catch (ExpenseException $e) {
             expect($e->getMessage())->toContain(($maxKb + 1).' KB')
@@ -319,7 +319,7 @@ describe('submit — the pending expense', function () {
         $wrongType = UploadedFile::fake()->create('tool.exe', 10, 'application/x-msdownload');
 
         try {
-            $this->service->submit($this->supervisor, $this->branch, 'Rent', 100, $this->today, null, $wrongType);
+            $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 100, $this->today, null, $wrongType);
             $this->fail('an executable must be refused');
         } catch (ExpenseException $e) {
             expect($e->getMessage())->toContain('not accepted')
@@ -328,7 +328,7 @@ describe('submit — the pending expense', function () {
 
         // A PDF is accepted (the content-guessed type, not the name).
         $pdf = UploadedFile::fake()->create('invoice.pdf', 40, 'application/pdf');
-        $withPdf = $this->service->submit($this->supervisor, $this->branch, 'Rent', 100, $this->today, 'pdf evidence', $pdf);
+        $withPdf = $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 100, $this->today, 'pdf evidence', $pdf);
 
         expect($withPdf->evidence_path)->toEndWith('.pdf')
             ->and(Expense::count())->toBe(1)
@@ -348,7 +348,7 @@ describe('submit — the pending expense', function () {
         $file = UploadedFile::fake()->image('receipt.jpg');
 
         try {
-            $service->submit($this->supervisor, $this->branch, 'Rent', 100, $this->today, 'note', $file);
+            $service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 100, $this->today, 'note', $file);
             $this->fail('the simulated failure must propagate');
         } catch (RuntimeException $e) {
             expect($e->getMessage())->toBe('simulated booking failure');
@@ -433,7 +433,7 @@ describe('approve — ONE expense debit on the branch\'s closing account', funct
     it('debits the online channel\'s online_channel account for an online expense (the closing account — the 6.4 one definition)', function () {
         $online = Branch::where('is_online_channel', true)->first();
 
-        $expense = $this->service->submit(onlineSupervisor(), $online, 'Courier top-up', 600, $this->today, 'online channel cost');
+        $expense = $this->service->submit(onlineSupervisor(), $online, expenseHead('Courier top-up'), 600, $this->today, 'online channel cost');
 
         [, $debit] = $this->service->approve($expense->fresh(), $this->admin);
 
@@ -489,7 +489,7 @@ describe('approve — ONE expense debit on the branch\'s closing account', funct
     it('refuses a branch with NO cash account to debit — nothing written, the expense stays pending', function () {
         $accountless = Branch::factory()->create(['code' => 'ZZ', 'type' => 'physical', 'is_online_channel' => false]);
         $itsSupervisor = supervisor($accountless);
-        $expense = $this->service->submit($itsSupervisor, $accountless, 'Rent', 100, $this->today);
+        $expense = $this->service->submit($itsSupervisor, $accountless, expenseHead('Rent'), 100, $this->today);
 
         try {
             $this->service->approve($expense->fresh(), $this->admin);
@@ -640,7 +640,7 @@ describe('immutability — approved/rejected rows have no edit or delete path', 
 describe('the evidence route — GET /expenses/{expense}/evidence', function () {
     it('streams the stored file to the authorized viewer with the expense-numbered download name', function () {
         $file = UploadedFile::fake()->image('receipt.jpg');
-        $expense = $this->service->submit($this->supervisor, $this->branch, 'Repairs', 800, $this->today, 'note', $file);
+        $expense = $this->service->submit($this->supervisor, $this->branch, expenseHead('Repairs'), 800, $this->today, 'note', $file);
 
         $response = $this->actingAs($this->supervisor)->get(route('expenses.evidence', $expense));
 
@@ -653,9 +653,9 @@ describe('the evidence route — GET /expenses/{expense}/evidence', function () 
     });
 
     it('the five-role matrix: submitter own + same-branch supervisor + admin → 200; other-branch supervisor, salesperson, online team → 403; an online supervisor sees only their own channel\'s expenses', function () {
-        $expense = $this->service->submit($this->supervisor, $this->branch, 'Repairs', 800, $this->today, 'note', UploadedFile::fake()->image('receipt.jpg'));
+        $expense = $this->service->submit($this->supervisor, $this->branch, expenseHead('Repairs'), 800, $this->today, 'note', UploadedFile::fake()->image('receipt.jpg'));
         $online = Branch::where('is_online_channel', true)->first();
-        $onlineExpense = $this->service->submit(onlineSupervisor(), $online, 'Courier top-up', 600, $this->today, 'note', UploadedFile::fake()->image('topup.jpg'));
+        $onlineExpense = $this->service->submit(onlineSupervisor(), $online, expenseHead('Courier top-up'), 600, $this->today, 'note', UploadedFile::fake()->image('topup.jpg'));
 
         $this->actingAs($this->supervisor)->get(route('expenses.evidence', $expense))->assertStatus(200);
         $this->actingAs(supervisor($this->branch))->get(route('expenses.evidence', $expense))->assertStatus(200, 'a same-branch supervisor sees their branch\'s expenses');
@@ -673,14 +673,14 @@ describe('the evidence route — GET /expenses/{expense}/evidence', function () 
         $withoutEvidence = expPending($this->service);
         $this->actingAs($this->admin)->get(route('expenses.evidence', $withoutEvidence))->assertNotFound();
 
-        $withEvidence = $this->service->submit($this->supervisor, $this->branch, 'Repairs', 800, $this->today, 'note', UploadedFile::fake()->image('receipt.jpg'));
+        $withEvidence = $this->service->submit($this->supervisor, $this->branch, expenseHead('Repairs'), 800, $this->today, 'note', UploadedFile::fake()->image('receipt.jpg'));
         Storage::disk('local')->delete($withEvidence->evidence_path);
 
         $this->actingAs($this->admin)->get(route('expenses.evidence', $withEvidence))->assertNotFound();
     });
 
     it('the private file is NOT web-reachable: no public-disk copy, nothing under /storage, the public symlink never targets the private root', function () {
-        $expense = $this->service->submit($this->supervisor, $this->branch, 'Repairs', 800, $this->today, 'note', UploadedFile::fake()->image('receipt.jpg'));
+        $expense = $this->service->submit($this->supervisor, $this->branch, expenseHead('Repairs'), 800, $this->today, 'note', UploadedFile::fake()->image('receipt.jpg'));
 
         expect(Storage::disk('public')->exists($expense->evidence_path))->toBeFalse();
 
