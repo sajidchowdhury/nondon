@@ -1,4 +1,30 @@
 <div class="space-y-6">
+    {{-- The Shop Guide banner (2026-12-29) — the Main Branch Admin's only
+         (Gate::view-guide): the in-app documentation of the whole workflow. --}}
+    @can('view-guide')
+    <a href="{{ route('guide.index') }}" wire:navigate
+       class="group block overflow-hidden rounded-lg border border-border bg-surface shadow-xs transition hover:border-brand-400 hover:shadow-md">
+        <div class="flex flex-col gap-4 p-6 sm:flex-row sm:items-center">
+            <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-xl text-white shadow-sm transition group-hover:scale-105" aria-hidden="true">
+                <x-ui.icon name="book-open" class="size-6" />
+            </span>
+            <div class="min-w-0 flex-1">
+                <p class="flex flex-wrap items-center gap-2">
+                    <span class="text-base font-semibold text-gray-900 dark:text-white">{{ __('The Shop Guide — your whole workflow, explained') }}</span>
+                    <x-ui.badge variant="emerald">{{ __('New') }}</x-ui.badge>
+                </p>
+                <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                    {{ __('Nine short chapters with pictures instead of jargon: products, the counter, buying and moving stock, online, returns, the fiscal year, the cash day, and your team. About 20 minutes for the whole tour.') }}
+                </p>
+            </div>
+            <span class="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition group-hover:bg-brand-700">
+                {{ __('Start the guide') }}
+                <x-ui.icon name="arrow-right" class="size-4 transition group-hover:translate-x-0.5" />
+            </span>
+        </div>
+    </a>
+    @endcan
+
     {{-- Welcome message --}}
     <div class="rounded-lg border border-border bg-surface p-6 shadow-xs">
         <h2 class="text-2xl font-bold text-gray-900 dark:text-white">

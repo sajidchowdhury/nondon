@@ -93,4 +93,6 @@ Do a short trial before the official opening: sell one piece to a test customer,
 
 ## 1.8 Getting help
 
+**Start with the Shop Guide inside the system.** Sign in as the Main Branch Admin and open **Shop Guide** in the sidebar (or the banner on the dashboard): nine short chapters that explain the whole workflow with pictures and timelines — products, the counter, buying and moving stock, online orders, the two return paths, the fiscal year, the cash day, and the team. Every chapter says who does each step and links the screens it names. The guide is the quickest way to teach a new manager the system in about twenty minutes.
+
 For questions about how a rule works, use Part 2 of this guide. For the day-to-day routine, use Part 3. For technical problems (pages not opening, error messages, printers), note what you clicked, what you expected and what happened, take a screenshot, and contact the person who installed the system.
