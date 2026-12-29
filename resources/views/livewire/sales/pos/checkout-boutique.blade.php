@@ -17,12 +17,13 @@
     All presentation classes are the .npos skin (resources/css/pos.css) — the
     root carries `ncheckout`; every wire: / x- directive is byte-identical to
     the previous boutique markup (the docs/29 lesson).
+
+    ONE root element (owner report 2026-12-29: "click Collect and nothing
+    happens"). Livewire attaches to the FIRST root and rewrites only that on
+    every update — when the confetti <style> sat beside the pane as a second
+    root, the pane opened server-side but the browser never redrew it. The
+    style block therefore lives INSIDE the root div.
 --}}
-<style>
-    .pos-confetti { position: fixed; top: -16px; z-index: 95; width: 8px; height: 13px; border-radius: 2px; pointer-events: none; animation: pos-cfall 1.2s linear forwards; }
-    @keyframes pos-cfall { to { transform: translateY(112vh) rotate(720deg); } }
-    @media (prefers-reduced-motion: reduce) { .pos-confetti { display: none; } }
-</style>
 <div class="ncheckout"
     x-data="{
         total: 0,
@@ -85,6 +86,11 @@
     x-on:change="recalc()"
     @keydown.escape.window="if ($wire.isOpen) $wire.dismiss()"
 >
+    <style>
+        .pos-confetti { position: fixed; top: -16px; z-index: 95; width: 8px; height: 13px; border-radius: 2px; pointer-events: none; animation: pos-cfall 1.2s linear forwards; }
+        @keyframes pos-cfall { to { transform: translateY(112vh) rotate(720deg); } }
+        @media (prefers-reduced-motion: reduce) { .pos-confetti { display: none; } }
+    </style>
     @if($isOpen)
         <span x-ref="totalSource" class="hidden" data-total="{{ $cartTotal }}" aria-hidden="true"></span>
 
@@ -204,7 +210,9 @@
                 <div class="npos-change-row">
                     <span class="npos-change-lbl">{{ __('Received') }} <b x-text="fmt(paid)">{{ $money($totalPaid) }}</b> · {{ __('Bill') }} <b>{{ $money($cartTotal) }}</b></span>
                 </div>
-                <div class="npos-change-row">
+                {{-- Three mutually exclusive states: change due (overpaid) · still due (short) · exact.
+                     Before, an unpaid pane read "Change due ৳-2500.00" beside "Still due ৳2500.00". --}}
+                <div class="npos-change-row" x-show="change > 0" x-cloak>
                     <span class="npos-change-lbl" style="font-weight: 700;">{{ __('Change due') }}</span>
                     <b class="npos-change-amt">{{ config('app.currency_symbol') }}<span x-text="fmt(change)">{{ $money($changeDue) }}</span></b>
                 </div>
