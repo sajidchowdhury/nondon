@@ -89,17 +89,19 @@ class ProductCreate extends Component
             ->map(fn ($label) => trim($label))
             ->filter(fn ($label) => $label !== '');
 
-        $rejected = false;
-        $added = 0;
-
+        // All-or-nothing: one bad label adds NOTHING, so the typed list stays
+        // in the box exactly as typed and can be fixed and re-sent (a partial
+        // add would leave the user guessing which sizes made it in).
         foreach ($labels as $label) {
             if (mb_strlen($label) > 20) {
                 $this->addError('newSize', __('Size :label is longer than 20 characters.', ['label' => $label]));
-                $rejected = true;
 
-                continue;
+                return;
             }
+        }
 
+        $added = 0;
+        foreach ($labels as $label) {
             // Prevent duplicates in the form
             if (! in_array($label, $this->sizes, true)) {
                 $this->sizes[] = $label;
@@ -107,13 +109,10 @@ class ProductCreate extends Component
             }
         }
 
-        // Keep the raw input when something was rejected so it can be fixed;
-        // otherwise clear it (Enter-adds-ready-for-next).
-        if (! $rejected) {
-            $this->newSize = '';
-        }
+        // Enter-adds-ready-for-next.
+        $this->newSize = '';
 
-        if ($added === 0 && ! $rejected) {
+        if ($added === 0) {
             $this->addError('newSize', __('That size is already in the list.'));
         }
     }
