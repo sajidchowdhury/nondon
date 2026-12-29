@@ -265,7 +265,7 @@ class GarmentList extends Component
     {
         $product = Product::query()->find($productId);
         $branch = $branchId !== null ? Branch::query()->find($branchId) : null;
-        $label = (new Garment)->forceFill(['current_status' => $status])->status_label;
+        $label = Garment::statusLabel($status);
 
         return trim(implode(' · ', array_filter([
             $product?->name ?? __('N/A'),
