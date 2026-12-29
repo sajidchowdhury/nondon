@@ -1229,3 +1229,41 @@ The system has had TWO read paths for stock since Phase 1: the `garment_current_
 ---
 
 *End of Architecture Decision Records*
+
+## ADR-036: Expenses Are Paid When Recorded — and a Day's Cash Closes in Two Typed Numbers (WF-22 decision 9 superseded; the WF-13/WF-14 screens)
+
+**Status:** Accepted (the owner's decision)
+**Date:** December 2026
+**Session:** Post-Phase 7 owner pass (2026-12-29, branch `feat/expense-paid-now-and-one-cash-flow`)
+
+### Context
+
+The owner, testing in Docker: (1) "i made an expense but its gone to pending stage, why? no need to change status here just direct"; (2) "after sale i can see 120 on cash in balance even after i make an expense of 10 taka"; (3) "cash handover and daily closing seem confusing, which one user need to do first? after handover the money why will he put different amount during closing ... ex: he handover 3000 tk and left in cash 1000 more but he gave 500 as closing. then data will be mismatch".
+
+Behind (2) sat a second cause besides the pending stage: even an APPROVED expense debited the branch drawer (decision 9 and the 6.5 closing-account rule), never the cash of the person who paid — so the booker's "cash in hand" never moved.
+
+### Decision
+
+1. **Recording IS paying.** `ExpenseService::submit()` writes the row `approved` (approved_by/at = the booker and the moment) and ONE `expense` debit in the SAME transaction through `CashLedgerService::post()`; the `expense.submit` audit entry carries the money facts (paying account, debit id, balance after); `ExpenseSubmitted` + `ExpenseApproved` dispatch after commit. No code path creates a pending row.
+2. **The settle path stays for pre-decision rows.** `approve()` / `reject()` are unchanged; the list and the detail screen offer them only for rows still `pending`.
+3. **WHO PAYS — `expenses.paid_from` (migration 000106).** `'till'`: the booker's own salesperson account — refused BY NAME when it holds less than the amount, the balance read UNDER the account lock (a salesperson account can never go below zero through an expense). `'drawer'`: the branch closing account — not balance-gated (ADR-025), read by the closing formula (ADR-028). NULL / automatic: the till when the booker holds enough, the drawer otherwise. NULL on a row = a pre-decision row (all of those were paid from the drawer).
+4. **Exactly ONE debit per expense** — the invariant the suite and the closing replay read. An expense is never split across the box and the drawer; the booker names the box.
+5. **The closing formula (decision 5) and the hand-over money rule (decision 6) are untouched.** A till-paid expense never touches the drawer; the box is simply lower at the next hand-over, and the informational residue line stays true.
+6. **The screens say the order.** "Hand over cash": the amount pre-filled with the whole cash box, the two steps written once, the addressed counter counts from the list ("Waiting for you to count") through the SAME `receive()`. "Close the day": step 1 = who still holds cash by name (`CashQueryService::cashHolders()`) + what waits for the user's count; step 2 = "Should be in the drawer" with each ledger term in plain words; live hints (short / more than it should) explain the owner's case BEFORE a closing is saved.
+7. **The any-colleague counter can FIND the handover.** The list's data scope for a user without `cash.handover.receive` is own rows ∪ rows addressed to them (the PR #31 decision made any active colleague a possible counter; until now only a token holder could see the queue).
+
+### Rejected alternatives
+
+- **Keeping the approval step behind a per-role auto-approve switch**: a configuration knob for a rule the owner stated outright — two behaviours to test and to explain.
+- **Splitting an expense across the box and the drawer**: breaks the one-debit invariant; the booker chooses the box instead.
+- **Always paying from the booker's box, allowing it below zero**: a negative personal box is the confusion the owner reported, moved one screen over.
+- **Mixing the staff residue into `expected_closing_cash`** (decision 5's informational line): the drawer count is the truth being verified; a box that is not in the drawer must not make a correct count look wrong.
+- **A "count everything in the branch" closing mode**: two meanings of one screen — the confusion itself.
+- **Pre-filling the counter's box with the entered amount**: the count is typed by the person who counted.
+
+### Consequences
+
+- The booker's balance is honest at once (120 → 110); the branch total does not depend on where the ledger says the money sat.
+- Separation of duties on expenses (ADR-009's approve-by-admin) is relaxed at the owner's instruction. What remains: immutability (decision 9's rule — a wrong expense is corrected by a new expense, never an edit), the audit trail naming the paying box, and the admin's discrepancy resolution.
+- The approve / reject suites keep every assertion on pre-decision rows (`expPending`, `euiPending`, `expcPendingExpense`, `p6LegacyPendingExpense` write the old shape); the booking path gained the "who pays" suite and two real-PostgreSQL races — a booking vs the closing submit, and a till-paid booking reading the box under its lock.
+- Suite on a freshly created PostgreSQL: 2,377 passed / 0 failed (15,654 assertions); proven in a real browser (sale → expense → the balance drops; hand-over → the colleague counts from the list → "Close the day" with difference 0.00; a seller still holding cash is named in step 1 and the hint explains the mismatch before it is saved).
