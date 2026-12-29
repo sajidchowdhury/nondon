@@ -214,7 +214,10 @@
 
             {{-- Notes (collapsible) --}}
             <div>
-                <button type="button" @click="noteOpen = ! noteOpen" class="npos-notebtn">📝 {{ noteOpen ? __('Hide note') : __('Add a note (gift wrap, alterations…)') }}</button>
+                {{-- noteOpen is ALPINE state: Blade must never echo it ({{ noteOpen }} was the
+                     "Undefined constant noteOpen" crash that kept the whole checkout pane
+                     — payment chips included — from ever rendering). --}}
+                <button type="button" @click="noteOpen = ! noteOpen" class="npos-notebtn">📝 <span x-show="! noteOpen">{{ __('Add a note (gift wrap, alterations…)') }}</span><span x-show="noteOpen" x-cloak>{{ __('Hide note') }}</span></button>
                 <textarea x-show="noteOpen" x-cloak wire:model="notes" rows="2" placeholder="{{ __('e.g. hem shortening by Friday') }}" class="npos-input npos-note"></textarea>
             </div>
 

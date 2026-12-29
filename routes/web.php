@@ -97,6 +97,7 @@ use App\Modules\Returns\Http\Livewire\OnlineReturnView;
 use App\Modules\Returns\Http\Livewire\ReturnInitiate;
 use App\Modules\Returns\Http\Livewire\ReturnList;
 use App\Modules\Returns\Http\Livewire\ReturnView;
+use App\Modules\Sales\Http\Controllers\PosSearchController;
 use App\Modules\Sales\Http\Controllers\ReceiptPrintController;
 use App\Modules\Sales\Http\Livewire\POS\PointOfSale;
 use App\Modules\Sales\Http\Livewire\POS\PrintReceipt;
@@ -176,6 +177,14 @@ Route::middleware('auth')->group(function () {
 
     // POS interface (Session 3.3)
     Route::get('/pos', PointOfSale::class)->name('pos.index');
+
+    // The POS typeahead feed (owner report 2026-12-29): sellable stock at the
+    // cashier's branch grouped by product × size — ONE row per dress and size
+    // with the piece count, plus the exact piece for a full tag code/serial.
+    // A JSON read from Alpine (debounce + AbortController) so a search never
+    // re-renders the whole POS; the same create-SaleInvoice gate as the POS.
+    // Static path: registered beside /pos, no {param} sibling.
+    Route::get('/pos/search', PosSearchController::class)->name('pos.search');
 
     // Receipt printing (Session 3.5)
     Route::get('/pos/receipts/{invoice}', ReceiptPrintController::class)->name('sales.receipts.print');
