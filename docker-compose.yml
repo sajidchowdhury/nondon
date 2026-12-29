@@ -1,3 +1,8 @@
+# DEVELOPMENT STACK — bind-mounted source, root container, debug .env, test
+# database. It is the thing developers run on their own machine (README,
+# setup.ps1), NOT a server deployment. For a VPS follow
+# docs/09-deployment-guide.md (nginx + PHP-FPM + PostgreSQL on the host) and
+# run deploy/deploy.sh for every release.
 services:
   # PHP-FPM Application Container
   app:
@@ -41,7 +46,11 @@ services:
       POSTGRES_USER: nondon_app
       POSTGRES_PASSWORD: secret
     ports:
-      - "5433:5432"
+      # Loopback only: a developer's GUI client can still reach the database
+      # on localhost:5433, but the port is never open to the network — so this
+      # stack can never expose a "secret"-password database if it is started
+      # on a shared machine.
+      - "127.0.0.1:5433:5432"
     volumes:
       - nondon-db-data:/var/lib/postgresql/data
       - ./docker/db/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql

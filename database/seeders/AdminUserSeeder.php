@@ -38,12 +38,19 @@ class AdminUserSeeder extends Seeder
             return;
         }
 
+        // On a public server the documented default is a door left ajar, so a
+        // private password can be supplied once (config/nondon.php →
+        // NONDON_ADMIN_PASSWORD). Whatever is used, the first login forces a
+        // change (force_password_change below).
+        $customPassword = config('nondon.seed_admin_password');
+        $password = is_string($customPassword) && $customPassword !== '' ? $customPassword : 'Nondon@2025';
+
         $user = User::firstOrCreate(
             ['username' => 'admin'],
             [
                 'email' => 'admin@nondon.local',
                 'full_name' => 'System Administrator',
-                'password_hash' => Hash::make('Nondon@2025'),
+                'password_hash' => Hash::make($password),
                 'assigned_branch_id' => $mainBranch->id,
                 'is_online_channel' => false,
                 'is_active' => true,
@@ -56,7 +63,13 @@ class AdminUserSeeder extends Seeder
 
         $this->command->info('Admin user created:');
         $this->command->info('  Username: admin');
-        $this->command->info('  Password: Nondon@2025');
-        $this->command->warn('  Please change the password immediately after first login.');
+
+        if ($password === 'Nondon@2025') {
+            $this->command->info('  Password: Nondon@2025');
+            $this->command->warn('  Please change the password immediately after first login.');
+        } else {
+            $this->command->info('  Password: the one set in NONDON_ADMIN_PASSWORD');
+            $this->command->warn('  Now empty NONDON_ADMIN_PASSWORD in .env — it is not needed again.');
+        }
     }
 }

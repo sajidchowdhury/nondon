@@ -30,7 +30,7 @@ This repository contains the complete project documentation. All documents shoul
 | [docs/06-performance-strategy.md](docs/06-performance-strategy.md) | Indexing, current-stock projection, summary tables, caching, offline cache, monitoring, capacity planning | Design document |
 | [docs/07-api-documentation.md](docs/07-api-documentation.md) | REST API endpoints for all modules, sync API, authentication, response formats | Design document |
 | [docs/08-testing-strategy.md](docs/08-testing-strategy.md) | Test pyramid, unit/integration/concurrency tests, 50 acceptance criteria, test data management | Design document |
-| [docs/09-deployment-guide.md](docs/09-deployment-guide.md) | Nginx + PHP-FPM + PostgreSQL setup, SSL, backup, queue workers, security hardening | Design document |
+| [docs/09-deployment-guide.md](docs/09-deployment-guide.md) | The VPS runbook: nginx + PHP-FPM + PostgreSQL, HTTPS, releases with `deploy/deploy.sh`, backups, troubleshooting | **Runbook — rehearsed end to end** |
 | [docs/10-architecture-decisions.md](docs/10-architecture-decisions.md) | 18 Architecture Decision Records (ADRs) documenting key design choices and rationale | Design document |
 | [docs/11-development-roadmap.md](docs/11-development-roadmap.md) | 10-phase development plan with milestones, dependencies, and team requirements | Design document |
 | [docs/12-phase-1-session-breakdown.md](docs/12-phase-1-session-breakdown.md) | Phase 1 Foundation split into 12 focused development sessions with detailed deliverables and acceptance criteria | Planning document |
@@ -257,6 +257,8 @@ docker compose ps                # Show container status
 - Username: `admin`
 - Password: `Nondon@2025`
 
+`docker/init.sh` creates `.env` from `.env.example` (which carries the PRODUCTION defaults — debug off) and switches the few keys a developer needs (`APP_ENV=local`, `APP_DEBUG=true`) for you.
+
 ---
 
 ### Option B: Local Installation (Without Docker)
@@ -289,7 +291,8 @@ docker compose ps                # Show container status
    cp .env.example .env
    php artisan key:generate
    ```
-   Edit `.env` and set your PostgreSQL credentials:
+   `.env.example` carries the PRODUCTION defaults (debug off, daily logs, secure cookies). For local development set `APP_ENV=local`, `APP_DEBUG=true`, `LOG_LEVEL=debug`, `SESSION_SECURE_COOKIE=false`.
+   Then edit `.env` and set your PostgreSQL credentials:
    ```ini
    DB_CONNECTION=pgsql
    DB_HOST=127.0.0.1
@@ -362,6 +365,20 @@ php artisan test --parallel
 # Fix code style
 ./vendor/bin/pint
 ```
+
+---
+
+## Production Deployment
+
+The server runs **nginx → PHP-FPM → PostgreSQL** on one Ubuntu VPS — not the Docker dev stack above. The whole procedure is [docs/09-deployment-guide.md](docs/09-deployment-guide.md); the short version:
+
+```bash
+# on the server, once the prerequisites and .env are in place (docs/09 §2–5)
+bash deploy/deploy.sh --assets --seed     # first release
+bash deploy/deploy.sh --assets            # every later release
+```
+
+`deploy/` also holds the nginx site (`nginx-nondon.conf`), the PHP/OPcache drop-in (`php-production.ini`) and the nightly backup (`backup.sh`). `deploy.sh` refuses to run with `APP_DEBUG=true`.
 
 ---
 

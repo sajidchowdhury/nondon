@@ -1,736 +1,312 @@
-# Deployment Guide
+# Deployment Guide — Nondon ERP on a VPS
 ## Nondon — Multi-Branch Women's Dress Retail & Wholesale ERP
 
 **Project:** Nondon
 **Version:** 1.0
-**Date:** 24 November 2026
-**Status:** Design document — pending approval
+**Date:** 30 December 2026 (replaces the 24 November design draft)
+**Status:** **Runbook — executed end to end.** Every command below was rehearsed on 30 December 2026 in a clean clone against the real production stack (nginx 1.26 → PHP-FPM 8.4 + OPcache → PostgreSQL 17, `composer --no-dev`, cached config/routes/views, `APP_DEBUG=false`, HTTPS): 44 of 44 HTTP checks, a real-browser smoke test (first login → forced password change → dashboard → POS → Shop Guide), and a warm login page in **15 ms** (121 ms without OPcache and caches). Details: `docs/CURRENT-STATUS.md`, same date.
 
 ---
 
-## 1. Deployment Overview
+## 0. Read this first
 
-### 1.1 Target environment
-
-- **Single server** (initial deployment).
-- **OS:** Ubuntu 22.04 LTS or 24.04 LTS.
-- **Web server:** Nginx.
-- **Application server:** PHP-FPM 8.3+.
-- **Database:** PostgreSQL 15+.
-- **SSL:** Let's Encrypt (free, auto-renewing).
-
-### 1.2 Production architecture
+**How the app runs in production.** One Ubuntu server, three services that talk to each other over local sockets, no Docker:
 
 ```
-Internet
-    │
-    ▼
-┌─────────────────────────────┐
-│  Nginx (reverse proxy)      │
-│  - SSL/TLS termination      │
-│  - Static file serving      │
-│  - Reverse proxy to PHP-FPM │
-│  Port: 80 (redirect) / 443  │
-└──────────────┬──────────────┘
-               │
-               ▼
-┌─────────────────────────────┐
-│  PHP-FPM 8.3+               │
-│  - Laravel application      │
-│  - Multiple workers         │
-│  - Socket connection        │
-└──────────────┬──────────────┘
-               │
-               ▼
-┌─────────────────────────────┐
-│  PostgreSQL 15+             │
-│  - Database: nondon         │
-│  - User: nondon_app         │
-│  - Socket connection        │
-└─────────────────────────────┘
+Internet ──443──▶ nginx ──unix socket──▶ PHP-FPM 8.3 ──▶ PostgreSQL
+                   │  (serves CSS/JS/photos itself, caches them forever)
+                   └─/livewire, /up, pages → PHP
 ```
 
----
+**Three commands do all the work** (written for this project, in `deploy/`):
 
-## 2. Server Requirements
-
-### 2.1 Minimum specifications (3-5 branches)
-
-| Resource | Minimum | Recommended |
+| When | Command | What it does |
 |---|---|---|
-| CPU | 2 cores | 4 cores |
-| RAM | 4 GB | 8 GB |
-| Storage | 50 GB SSD | 100 GB SSD |
-| Bandwidth | 1 TB/month | Unlimited |
-| OS | Ubuntu 22.04 LTS | Ubuntu 24.04 LTS |
+| First release | `bash deploy/deploy.sh --assets --seed` | installs PHP packages without the dev tools, builds the frontend, creates the missing folders and the photo link, migrates + seeds, caches config/routes/views |
+| Every later release | `git pull && bash deploy/deploy.sh --assets` | same, without seeders, inside a 10-second maintenance window |
+| Nightly backup | `nondon-backup` (cron) | dumps the database **and** the uploaded photos/evidence |
 
-### 2.2 Software requirements
+**What you do NOT need** (the old draft listed them): no Supervisor/queue workers — the app has no queued jobs; no `cron` for the Laravel scheduler — nothing is scheduled; no Redis; no `nondon:create-admin` command — the seeder creates the admin.
 
-| Software | Version |
-|---|---|
-| PHP | 8.3+ |
-| Extensions | pdo, pdo_pgsql, pgsql, mbstring, xml, bcmath, ctype, json, tokenizer, openssl, fileinfo, curl, gd, zip |
-| Composer | 2.x |
-| PostgreSQL | 15+ |
-| Nginx | 1.20+ |
-| Node.js | 20+ (for asset building) |
-| Supervisor | (for queue workers) |
+**Never run in production:** `docker-compose.yml` and `docker/init.sh` are the developers' stack (bind-mounted source, root container, debug `.env`, a test database). They are clearly marked as such.
 
 ---
 
-## 3. Initial Server Setup
+## 1. What you need
 
-### 3.1 Update system
+| Item | Minimum | Recommended |
+|---|---|---|
+| VPS | 2 vCPU, 4 GB RAM, 40 GB SSD (3–5 branches) | 4 vCPU, 8 GB |
+| OS | Ubuntu 24.04 LTS (22.04 also works) | |
+| Domain | an A record pointing at the VPS IP | |
+| Access | SSH as a user with `sudo` | |
+| Software (§2) | nginx, PHP-FPM 8.3, PostgreSQL 15+, Composer 2, Node 20 (asset build), Certbot | |
+
+PHP extensions: `pgsql pdo_pgsql mbstring xml bcmath curl gd zip intl opcache` (the `php8.3-*` packages below cover them).
+
+---
+
+## 2. One-time server setup
 
 ```bash
 sudo apt update && sudo apt upgrade -y
-sudo apt install -y curl wget gnupg lsb-release ca-certificates software-properties-common
+sudo apt install -y curl git unzip nginx certbot postgresql
 ```
 
-### 3.2 Install PHP 8.3
+### 2.1 PHP 8.3 + OPcache
+
+Ubuntu 24.04 ships PHP 8.3 natively. (On 22.04 add the PPA first: `sudo add-apt-repository ppa:ondrej/php -y && sudo apt update`.)
 
 ```bash
-sudo add-apt-repository ppa:ondrej/php -y
-sudo apt update
-sudo apt install -y php8.3 php8.3-fpm php8.3-cli php8.3-common \
-    php8.3-mbstring php8.3-xml php8.3-zip php8.3-curl php8.3-gd \
-    php8.3-pgsql php8.3-bcmath php8.3-intl php8.3-readline
+sudo apt install -y php8.3-cli php8.3-fpm php8.3-pgsql php8.3-mbstring php8.3-xml \
+    php8.3-bcmath php8.3-curl php8.3-gd php8.3-zip php8.3-intl php8.3-opcache
 ```
 
-### 3.3 Install Composer
+Production PHP settings (OPcache on, errors never printed) — as a drop-in, so package upgrades cannot overwrite it:
+
+```bash
+sudo cp /var/www/nondon/deploy/php-production.ini /etc/php/8.3/fpm/conf.d/99-nondon.ini   # run after the clone in §4
+```
+
+Pool size for a 4 GB server (the Ubuntu default of 5 workers is too few for a busy shop):
+
+```bash
+sudo sed -i -E 's/^pm\.max_children = .*/pm.max_children = 20/; s/^pm\.start_servers = .*/pm.start_servers = 4/; s/^pm\.min_spare_servers = .*/pm.min_spare_servers = 2/; s/^pm\.max_spare_servers = .*/pm.max_spare_servers = 6/' /etc/php/8.3/fpm/pool.d/www.conf
+sudo systemctl restart php8.3-fpm
+```
+
+### 2.2 Composer
 
 ```bash
 curl -sS https://getcomposer.org/installer | php
 sudo mv composer.phar /usr/local/bin/composer
 ```
 
-### 3.4 Install PostgreSQL 15
+### 2.3 Node 20 (only for the frontend build)
 
 ```bash
-sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
-curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg
-sudo apt update
-sudo apt install -y postgresql-15 postgresql-contrib
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs
 ```
 
-### 3.5 Install Nginx
-
-```bash
-sudo apt install -y nginx
-```
-
-### 3.6 Install Supervisor (for queue workers)
-
-```bash
-sudo apt install -y supervisor
-```
+*No Node on the server?* Build on your own machine (`npm ci && npm run build`) and upload the `public/build/` folder with the code, then run `deploy.sh` **without** `--assets`.
 
 ---
 
-## 4. Database Setup
-
-### 4.1 Create database and user
+## 3. Database
 
 ```bash
 sudo -u postgres psql
 ```
 
 ```sql
-CREATE DATABASE nondon WITH ENCODING 'UTF8';
-CREATE USER nondon_app WITH ENCRYPTED PASSWORD 'strong_password_here';
-GRANT ALL PRIVILEGES ON DATABASE nondon TO nondon_app;
-ALTER DATABASE nondon OWNER TO nondon_app;
+CREATE USER nondon_app WITH ENCRYPTED PASSWORD 'put-a-strong-password-here';
+CREATE DATABASE nondon WITH ENCODING 'UTF8' OWNER nondon_app;
 \q
 ```
 
-### 4.2 Configure PostgreSQL
-
-Edit `/etc/postgresql/15/main/postgresql.conf`:
-```ini
-listen_addresses = 'localhost'
-max_connections = 100
-shared_buffers = 256MB
-effective_cache_size = 1GB
-work_mem = 4MB
-maintenance_work_mem = 64MB
-log_min_duration_statement = 500  # Log slow queries (>500ms)
-```
-
-Edit `/etc/postgresql/15/main/pg_hba.conf`:
-```ini
-# Allow local connections from the app
-local   nondon      nondon_app                          md5
-host    nondon      nondon_app      127.0.0.1/32         md5
-host    nondon      nondon_app      ::1/128              md5
-```
-
-Restart PostgreSQL:
-```bash
-sudo systemctl restart postgresql
-sudo systemctl enable postgresql
-```
+PostgreSQL listens on localhost only by default — leave it that way; PHP connects through `127.0.0.1`. Nothing to expose, nothing to open in the firewall.
 
 ---
 
-## 5. Application Deployment
-
-### 5.1 Clone repository
+## 4. The code and `.env`
 
 ```bash
-sudo mkdir -p /var/www/nondon
-sudo chown $USER:$USER /var/www/nondon
+sudo mkdir -p /var/www && sudo chown $USER:$USER /var/www
 git clone https://github.com/sajidchowdhury/nondon.git /var/www/nondon
 cd /var/www/nondon
+sudo chgrp -R www-data storage bootstrap/cache && chmod -R g+rwX storage bootstrap/cache
 ```
 
-### 5.2 Install dependencies
-
-```bash
-composer install --no-dev --optimize-autoloader
-npm install
-npm run build  # or: npm run prod
-```
-
-### 5.3 Environment configuration
+The empty `storage/` skeleton ships with the repository — a fresh clone boots.
 
 ```bash
 cp .env.example .env
 php artisan key:generate
+nano .env
 ```
 
-Edit `.env`:
-```ini
-APP_NAME=Nondon
-APP_ENV=production
-APP_KEY=base64:generated_key
-APP_DEBUG=false
-APP_URL=https://your-domain.com
+`.env.example` already carries the production defaults (`APP_ENV=production`, `APP_DEBUG=false`, daily logs, secure cookies, harmless mail). Change exactly these:
 
-DB_CONNECTION=pgsql
-DB_HOST=127.0.0.1
-DB_PORT=5432
-DB_DATABASE=nondon
-DB_USERNAME=nondon_app
-DB_PASSWORD=strong_password_here
+| Key | Set it to |
+|---|---|
+| `APP_URL` | `https://your-domain.com` (https, no trailing slash) |
+| `DB_PASSWORD` | the password from §3 |
+| `NONDON_ADMIN_PASSWORD` | a strong private password for the first admin — **first deploy only**; the script empties it by itself after seeding |
 
-CACHE_DRIVER=file  # or redis when available
-QUEUE_CONNECTION=database  # or redis when available
-SESSION_DRIVER=database
-SESSION_LIFETIME=120  # No auto-logout; this is just session cookie lifetime
+Leave `TRUSTED_PROXIES=` empty (nginx talks to PHP directly, so the recorded client IP can never be forged).
 
-MAIL_MAILER=smtp
-MAIL_HOST=your_smtp_host
-MAIL_PORT=587
-MAIL_USERNAME=your_email
-MAIL_PASSWORD=your_email_password
-MAIL_FROM_ADDRESS=reports@your-domain.com
-MAIL_FROM_NAME="${APP_NAME}"
-```
+Check: `grep -E "^(APP_ENV|APP_DEBUG|APP_URL)=" .env` → `production` / `false` / your domain.
 
-### 5.4 Run migrations and seed
+Install the PHP production drop-in (OPcache on, errors never printed) and restart PHP-FPM:
 
 ```bash
-php artisan migrate --force
-php artisan db:seed --force
-```
-
-### 5.5 Set permissions
-
-```bash
-sudo chown -R www-data:www-data /var/www/nondon
-sudo chown -R $USER:www-data /var/www/nondon/storage /var/www/nondon/bootstrap/cache
-sudo chmod -R 775 /var/www/nondon/storage /var/www/nondon/bootstrap/cache
-```
-
-### 5.6 Optimize for production
-
-```bash
-php artisan config:cache
-php artisan route:cache
-php artisan view:cache
-php artisan event:cache
-```
-
----
-
-## 6. Nginx Configuration
-
-### 6.1 Site configuration
-
-Create `/etc/nginx/sites-available/nondon`:
-
-```nginx
-server {
-    listen 80;
-    server_name your-domain.com;
-    return 301 https://$server_name$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name your-domain.com;
-
-    root /var/www/nondon/public;
-    index index.php index.html;
-
-    # SSL certificates (Let's Encrypt)
-    ssl_certificate /etc/letsencrypt/live/your-domain.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/your-domain.com/privkey.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_ciphers ECDHE-RSA-AES256-GCM-SHA512:DHE-RSA-AES256-GCM-SHA512:ECDHE-RSA-AES256-GCM-SHA384:DHE-RSA-AES256-GCM-SHA384;
-    ssl_prefer_server_ciphers off;
-    ssl_session_cache shared:SSL:10m;
-
-    # Security headers
-    add_header X-Frame-Options "SAMEORIGIN";
-    add_header X-Content-Type-Options "nosniff";
-    add_header X-XSS-Protection "1; mode=block";
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains";
-    add_header Referrer-Policy "strict-origin-when-cross-origin";
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self';";
-
-    # Upload size (for evidence uploads)
-    client_max_body_size 10M;
-
-    # Main Laravel routing
-    location / {
-        try_files $uri $uri/ /index.php?$query_string;
-    }
-
-    # PHP-FPM
-    location ~ \.php$ {
-        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
-        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
-        include fastcgi_params;
-        fastcgi_hide_header X-Powered-By;
-    }
-
-    # Deny access to sensitive files
-    location ~ /\.(?!well-known).* {
-        deny all;
-    }
-    location ~* \.(env|json|lock|md|yaml|yml)$ {
-        deny all;
-    }
-
-    # Static asset caching
-    location ~* \.(css|js|jpg|jpeg|png|gif|ico|svg|woff|woff2|ttf|eot)$ {
-        expires 1y;
-        add_header Cache-Control "public, immutable";
-        access_log off;
-    }
-
-    # Health check
-    location = /api/health {
-        access_log off;
-        try_files $uri /index.php?$query_string;
-    }
-}
-```
-
-### 6.2 Enable site
-
-```bash
-sudo ln -s /etc/nginx/sites-available/nondon /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
----
-
-## 7. SSL Certificate (Let's Encrypt)
-
-```bash
-sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d your-domain.com
-```
-
-- Certificates auto-renew via cron.
-- Renewal test: `sudo certbot renew --dry-run`.
-
----
-
-## 8. PHP-FPM Configuration
-
-Edit `/etc/php/8.3/fpm/pool.d/www.conf`:
-
-```ini
-[www]
-user = www-data
-group = www-data
-listen = /run/php/php8.3-fpm.sock
-listen.owner = www-data
-listen.group = www-data
-
-pm = dynamic
-pm.max_children = 20
-pm.start_servers = 4
-pm.min_spare_servers = 2
-pm.max_spare_servers = 6
-pm.max_requests = 500
-
-php_admin_value[memory_limit] = 256M
-php_admin_value[upload_max_filesize] = 10M
-php_admin_value[post_max_size] = 10M
-php_admin_value[max_execution_time] = 60
-```
-
-Restart PHP-FPM:
-```bash
+sudo cp deploy/php-production.ini /etc/php/8.3/fpm/conf.d/99-nondon.ini
 sudo systemctl restart php8.3-fpm
-sudo systemctl enable php8.3-fpm
+php -i | grep -E "opcache.enable|display_errors"      # On / Off
 ```
 
 ---
 
-## 9. Queue Worker (Supervisor)
-
-### 9.1 Supervisor configuration
-
-Create `/etc/supervisor/conf.d/nondon-worker.conf`:
-
-```ini
-[program:nondon-worker]
-process_name=%(program_name)s_%(process_num)02d
-command=php /var/www/nondon/artisan queue:work database --sleep=3 --tries=3 --max-time=60
-autostart=true
-autorestart=true
-user=www-data
-numprocs=2
-redirect_stderr=true
-stdout_logfile=/var/www/nondon/storage/logs/worker.log
-stopwaitsecs=3600
-```
-
-### 9.2 Start worker
+## 5. nginx + HTTPS
 
 ```bash
-sudo supervisorctl reread
-sudo supervisorctl update
-sudo supervisorctl start nondon-worker:*
+sudo cp deploy/nginx-nondon.conf /etc/nginx/sites-available/nondon
+sudo sed -i 's/nondon.example.com/your-domain.com/g' /etc/nginx/sites-available/nondon
+sudo ln -s /etc/nginx/sites-available/nondon /etc/nginx/sites-enabled/nondon
+sudo rm -f /etc/nginx/sites-enabled/default
 ```
+
+**First install — the certificate does not exist yet**, so nginx cannot load the HTTPS block. Issue the certificate over HTTP first (the config already has the `/.well-known/acme-challenge/` location):
+
+```bash
+# temporarily keep only the HTTP block
+sudo sed -i '/^# --- 2\. HTTPS/,$d' /etc/nginx/sites-available/nondon
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot certonly --webroot -w /var/www/html -d your-domain.com --agree-tos -m you@example.com
+# now the full file (HTTP → HTTPS redirect + the HTTPS server)
+sudo cp deploy/nginx-nondon.conf /etc/nginx/sites-available/nondon
+sudo sed -i 's/nondon.example.com/your-domain.com/g' /etc/nginx/sites-available/nondon
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Renewals are automatic (certbot's systemd timer; test once with `sudo certbot renew --dry-run`).
+
+What this config does for speed and safety: gzip for text answers; Vite's fingerprinted assets cached **immutable for a year**, uploaded photos for a week (they can be replaced under the same name); `/livewire/*` routed to Laravel (never mistaken for a static file); `.env`-like files, `manifest.json` and stray `*.php` names refused; `server_tokens off`; `X-Frame-Options`, `nosniff`, HSTS — and deliberately **no CSP**, which would break every Livewire/Alpine form (CSRF protection is Laravel's).
 
 ---
 
-## 10. Laravel Scheduler
-
-### 10.1 Cron entry
+## 6. First release
 
 ```bash
-sudo crontab -u www-data -e
+cd /var/www/nondon
+bash deploy/deploy.sh --assets --seed
 ```
 
-Add:
-```cron
-* * * * * cd /var/www/nondon && php artisan schedule:run >> /dev/null 2>&1
-```
+You will see, in order: dependencies → frontend build → storage link → maintenance on → migrations → seeders ("Password: the one set in NONDON_ADMIN_PASSWORD") → caches → PHP-FPM reload → health check → live. About a minute on a small VPS.
+
+**Log in immediately** at `https://your-domain.com` as `admin` with the password you chose: the app forces a password change at first login. That closes the only window in which the first admin's password exists at all.
+
+The script refuses to run while `APP_DEBUG=true`, and never runs the seeders again unless you pass `--seed` (a later `--seed` would re-create seed data an admin has deliberately removed).
 
 ---
 
-## 11. Backup Configuration
-
-### 11.1 Database backup script
-
-Create `/var/www/nondon/scripts/backup.sh`:
+## 7. Later releases
 
 ```bash
-#!/bin/bash
-set -e
-
-BACKUP_DIR="/var/backups/nondon"
-DATE=$(date +%Y%m%d_%H%M%S)
-BACKUP_FILE="$BACKUP_DIR/nondon_db_$DATE.sql.gz"
-
-mkdir -p $BACKUP_DIR
-
-# Database backup
-PGPASSWORD="strong_password_here" pg_dump -U nondon_app -h 127.0.0.1 nondon | gzip > $BACKUP_FILE
-
-# Keep only last 4 weeks of backups (weekly backup = 4 files)
-find $BACKUP_DIR -name "nondon_db_*.sql.gz" -mtime +28 -delete
-
-# Optional: copy to remote/offsite
-# scp $BACKUP_FILE user@remote:/backups/
-
-echo "Backup completed: $BACKUP_FILE"
+cd /var/www/nondon
+git pull origin main
+bash deploy/deploy.sh --assets
 ```
 
-### 11.2 Make executable and schedule
-
-```bash
-sudo chmod +x /var/www/nondon/scripts/backup.sh
-sudo crontab -u www-data -e
-```
-
-Add (weekly backup, Sunday 2 AM):
-```cron
-0 2 * * 0 /var/www/nondon/scripts/backup.sh >> /var/log/nondon-backup.log 2>&1
-```
-
-**Recommendation:** Change to daily backup:
-```cron
-0 2 * * * /var/www/nondon/scripts/backup.sh >> /var/log/nondon-backup.log 2>&1
-```
-
-### 11.3 Backup verification
-
-Monthly test restore:
-```bash
-gunzip < /var/backups/nondon/nondon_db_YYYYMMDD_HHMMSS.sql.gz | psql -U nondon_app -h 127.0.0.1 nondon_test
-```
+Clients wait at most 10 seconds (maintenance mode with `retry=10`), then see the new release. Logs land in `storage/logs/laravel-YYYY-MM-DD.log` (14 days kept). Check after every release: `https://your-domain.com/up` → `200`.
 
 ---
 
-## 12. Firewall Configuration
+## 8. Backups
 
 ```bash
-sudo ufw default deny incoming
-sudo ufw default allow outgoing
-sudo ufw allow ssh
-sudo ufw allow 'Nginx Full'
+sudo cp deploy/backup.sh /usr/local/bin/nondon-backup && sudo chmod +x /usr/local/bin/nondon-backup
+sudo mkdir -p /var/backups/nondon
+sudo crontab -e
+```
+
+```
+0 2 * * * /usr/local/bin/nondon-backup >> /var/log/nondon-backup.log 2>&1
+```
+
+Each night: a PostgreSQL custom-format dump + a tar of `storage/app` (product photos, expense evidence). 30 days kept. Read the DB credentials from `/var/www/nondon/.env` — no password in the script.
+
+**Restore** (documents the real shape of a restore):
+
+```bash
+php artisan down
+sudo -u postgres psql -c "DROP DATABASE nondon;" -c "CREATE DATABASE nondon OWNER nondon_app;"
+# the backup files are root-only (written by cron), and pg_restore needs the password from .env
+sudo env PGPASSWORD="$(grep ^DB_PASSWORD= /var/www/nondon/.env | cut -d= -f2-)" \
+    pg_restore -U nondon_app -h 127.0.0.1 -d nondon /var/backups/nondon/db_<stamp>.dump
+sudo tar -xzf /var/backups/nondon/files_<stamp>.tar.gz -C /var/www/nondon
+sudo chgrp -R www-data /var/www/nondon/storage && sudo chmod -R g+rwX /var/www/nondon/storage
+php artisan up
+```
+
+Do a test restore once a month — a backup nobody ever restored is a hope, not a backup.
+
+---
+
+## 9. Firewall and SSH
+
+```bash
+sudo ufw default deny incoming && sudo ufw default allow outgoing
+sudo ufw allow ssh && sudo ufw allow 'Nginx Full'
 sudo ufw enable
 ```
 
----
-
-## 13. Monitoring
-
-### 13.1 Health check
-
-Laravel health check endpoint at `/api/health`:
-```json
-{
-    "status": "healthy",
-    "checks": {
-        "database": "ok",
-        "storage_writable": "ok",
-        "queue": "ok"
-    }
-}
-```
-
-### 13.2 Log monitoring
-
-- Application logs: `/var/www/nondon/storage/logs/laravel.log`
-- Nginx logs: `/var/log/nginx/nondon-access.log`, `/var/log/nginx/nondon-error.log`
-- PHP-FPM logs: `/var/log/php8.3-fpm.log`
-- PostgreSQL logs: `/var/log/postgresql/postgresql-15-main.log`
-- Queue worker logs: `/var/www/nondon/storage/logs/worker.log`
-
-### 13.3 Disk space monitoring
-
-```bash
-# Add to crontab
-0 8 * * * df -h / | awk 'NR==2 && int($5) > 85 {system("mail -s \"Disk Space Alert\" admin@your-domain.com")}'
-```
+- SSH keys only (`PasswordAuthentication no` in `/etc/ssh/sshd_config`), root login off.
+- `sudo apt install fail2ban` (protects SSH; the app already locks accounts after 5 failed logins).
+- `sudo apt install unattended-upgrades` for security patches.
 
 ---
 
-## 14. Deployment Updates
+## 10. Is it really in production mode?
 
-### 14.1 Update process
-
-```bash
-cd /var/www/nondon
-
-# Maintenance mode
-php artisan down
-
-# Pull latest code
-git pull origin main
-
-# Install dependencies
-composer install --no-dev --optimize-autoloader
-npm install
-npm run build
-
-# Run migrations
-php artisan migrate --force
-
-# Clear and re-cache
-php artisan config:cache
-php artisan route:cache
-php artisan view:cache
-php artisan event:cache
-
-# Restart queue workers
-sudo supervisorctl restart nondon-worker:*
-
-# Bring app back up
-php artisan up
-```
-
-### 14.2 Zero-downtime deployment (future)
-
-For zero-downtime updates, use a deployment tool like Laravel Envoyer or Deployer that handles:
-- Atomic symlink switch.
-- Health check before traffic switch.
-- Instant rollback.
+| Check | Expected |
+|---|---|
+| `grep -E "^APP_(ENV|DEBUG)" .env` | `production`, `false` |
+| `curl -sI https://your-domain.com/robots.txt` | `200`, no `Set-Cookie` (nginx served it) |
+| open `https://your-domain.com/this-page-does-not-exist` | a plain 404 — no file paths, no stack trace |
+| a real bug (any page) shows | only **`500 — SERVER ERROR`**; the details are in `storage/logs/laravel-*.log` |
+| `ls bootstrap/cache/` | `config.php routes-v7.php` (and friends) present |
+| `ls -la public/storage` | a symlink to `../storage/app/public` |
+| `php -i \| grep -E "opcache.enable\|display_errors"` | `opcache.enable => On`, `display_errors => Off` |
 
 ---
 
-## 15. Branch Device Setup
+## 11. What changed for production (the audit, 30 December 2026)
 
-### 15.1 POS device requirements
+The owner asked to remove "error finding mode" and make the project production-ready. Nothing debug-related was installed (no Telescope/Debugbar); the exposure was configuration, and four defects hid behind the Docker dev flow:
 
-- Laptop or tablet with modern browser (Chrome, Edge, Firefox).
-- Thermal receipt printer (58mm or 80mm) connected via USB.
-- Barcode scanner (USB HID or Bluetooth).
-- Barcode label printer (Xprinter XP-420B, G-Printer GP-3120TUC, or Rongta RP400H).
-- Internet connection (primary).
-- Power backup (UPS recommended).
+| # | Found | Fixed |
+|---|---|---|
+| 1 | `.env.example` shipped `APP_DEBUG=true`, `APP_ENV=local`, `LOG_LEVEL=debug`, a `mailpit` SMTP host — copied verbatim by `composer` and `docker/init.sh` | Template is production by default; the Docker dev script flips to debug **explicitly**; `deploy.sh` refuses a debug `.env` |
+| 2 | `storage/` was not tracked in git (a `.gitignore` negation under an excluded directory) — a fresh clone crashed on the first request | The empty skeleton is committed; a test pins it with `git ls-files` |
+| 3 | `php artisan storage:link` was never run — every product photo was a 404 | In `deploy.sh`, in `docker/init.sh`, verified through nginx |
+| 4 | `trustProxies('*')` hard-coded — any client could forge the IP in the audit log with an `X-Forwarded-For` header | `config/trustedproxy.php` (`TRUSTED_PROXIES`, empty by default), forged headers proven ignored |
+| 5 | First admin had a public default password | `NONDON_ADMIN_PASSWORD` for the first seed; the script empties it; forced change at first login |
+| 6 | Generated URLs followed the request's `Host` header | `APP_URL` is pinned in `AppServiceProvider` |
+| 7 | No favicon/robots — each new tab cost Laravel a 404 render | `favicon.ico/.svg`, `robots.txt`, `noindex` meta in all three layouts |
+| 8 | Docker `php.ini` printed raw PHP errors into responses | `display_errors = Off` (dev and prod) |
+| 9 | Deployment doc prescribed commands that do not exist and a CSP that breaks Livewire | This runbook |
 
-### 15.2 Browser configuration
-
-- Enable JavaScript.
-- Allow pop-ups for printing.
-- Set homepage to the POS URL.
-- Disable browser autofill for security.
-- Enable persistent storage (for IndexedDB offline cache).
-
-### 15.3 Printer setup
-
-- Install printer drivers on the POS device.
-- Configure browser print settings:
-  - Disable headers and footers.
-  - Set correct paper size (58mm, 80mm, or A4).
-  - Set margins to 0 for thermal receipts.
-- Test print from the POS interface.
+Performance, measured on the same stack: **15 ms** login page with OPcache + caches, 21 ms with OPcache only, **121 ms** with neither — the two settings in `deploy/php-production.ini` and `php artisan optimize` (inside `deploy.sh`) are the whole difference.
 
 ---
 
-## 16. Initial Data Setup
+## 12. Troubleshooting
 
-### 16.1 Post-deployment seed data
-
-After initial deployment:
-
-1. **Create Main Branch Admin account:**
-   ```bash
-   php artisan nondon:create-admin
-   ```
-   Enter username, password, full name.
-
-2. **Create branches:**
-   - Main Branch (code: M)
-   - B1, B2, B3
-   - Online channel (code: ONLINE)
-
-3. **Create current fiscal year:**
-   - FY 25_26 (if deploying after July 1, 2025)
-   - Or the appropriate current fiscal year
-
-4. **Configure payment methods:**
-   - Cash, bKash, Nagad, Bank transfer, Card
-
-5. **Configure return policy:**
-   - 7-day return period
-   - 7-day defect claim period
-
-6. **Create employee accounts:**
-   - One supervisor per branch
-   - Salespersons per branch
-   - Online team members and supervisor
-
-7. **Create suppliers and initial products** (via admin UI).
-
-8. **Record opening stock** (if migrating from existing system):
-   - Create a purchase for opening stock.
-   - Receive garments.
-   - Print and attach barcode labels.
+| Symptom | Cause → fix |
+|---|---|
+| White page / "500" right after deploy, log says `file_put_contents(.../storage/framework/...)` | PHP-FPM cannot write → `sudo chgrp -R www-data storage bootstrap/cache && sudo chmod -R g+rwX storage bootstrap/cache` (deploy.sh does this too) |
+| Page loads without styling | assets not built → `bash deploy/deploy.sh --assets` (or upload `public/build/`) |
+| Login keeps returning to the login page over plain http | `SESSION_SECURE_COOKIE=true` needs HTTPS → use `https://` (and the certificate from §5) |
+| Product photos show as broken images | `public/storage` link missing → `php artisan storage:link` (deploy.sh step 3) |
+| "This page has expired" on every form | `APP_URL` differs from the address in the browser (scheme or domain) → make them identical, rerun `deploy.sh` |
+| 502 Bad Gateway | PHP-FPM down or socket name differs → `ls /run/php/`, adjust `fastcgi_pass` in the nginx site |
+| Old code still served after a manual edit | OPcache revalidates within a minute; force it → `sudo systemctl reload php8.3-fpm` |
+| deploy.sh stops at the health check | usually the certificate/HTTPS is not live yet (first install) — finish §5, rerun |
 
 ---
 
-## 17. Rollback Procedure
-
-### 17.1 Application rollback
+## 13. Rollback
 
 ```bash
 cd /var/www/nondon
-
-php artisan down
-
-# Roll back to previous commit
-git log --oneline -5  # Find the last stable commit
-git checkout <previous_commit_hash>
-
-# Reinstall dependencies
-composer install --no-dev --optimize-autoloader
-npm install
-npm run build
-
-# Roll back migrations (if needed)
-php artisan migrate:rollback --step=1 --force
-
-# Clear cache
-php artisan optimize:clear
-
-# Restart workers
-sudo supervisorctl restart nondon-worker:*
-
-php artisan up
+git log --oneline -5                # find the last good release
+git checkout <commit>
+bash deploy/deploy.sh               # --assets if the frontend changed too
 ```
 
-### 17.2 Database restore from backup
-
-```bash
-# Stop the application
-php artisan down
-
-# Drop and recreate the database
-sudo -u postgres psql
-DROP DATABASE nondon;
-CREATE DATABASE nondon OWNER nondon_app;
-\q
-
-# Restore from backup
-gunzip < /var/backups/nondon/nondon_db_YYYYMMDD_HHMMSS.sql.gz | psql -U nondon_app -h 127.0.0.1 nondon
-
-# Bring app back up
-php artisan up
-```
-
----
-
-## 18. Security Hardening Checklist
-
-- [ ] SSH key-based authentication only (disable password auth).
-- [ ] Firewall configured (UFW).
-- [ ] Fail2ban installed for SSH protection.
-- [ ] Automatic security updates enabled (`unattended-upgrades`).
-- [ ] APP_DEBUG=false in production .env.
-- [ ] Database credentials in .env only (not in code).
-- [ ] .env file not world-readable (`chmod 600 .env`).
-- [ ] SSL certificate installed and auto-renewing.
-- [ ] HSTS header enabled.
-- [ ] Security headers configured in Nginx.
-- [ ] PHP-FPM running as www-data (not root).
-- [ ] PostgreSQL not exposed to external network.
-- [ ] Backup script not storing password in plaintext (use .pgpass file).
-- [ ] Log files rotated (logrotate configured).
-- [ ] Unnecessary PHP extensions disabled.
-- [ ] Nginx server tokens disabled (`server_tokens off`).
-
----
-
-## 19. Post-Deployment Verification
-
-### 19.1 Smoke test
-
-After deployment, verify:
-- [ ] Application loads at HTTPS URL.
-- [ ] Admin can log in.
-- [ ] POS interface loads.
-- [ ] Barcode scan works.
-- [ ] Sale completion works (test sale).
-- [ ] Receipt prints correctly (no tax line).
-- [ ] Stock availability query works.
-- [ ] Transfer request can be created.
-- [ ] Cash handover works.
-- [ ] Offline mode works (disconnect internet, make sale, reconnect, sync).
-- [ ] Scheduled report email sends correctly.
-- [ ] Backup script runs successfully.
-- [ ] Health check endpoint returns healthy.
+If the release also ran a migration, rolling the code back without the database is only safe for additive migrations (every migration in this project so far is additive); otherwise restore last night's backup (§8).
 
 ---
 

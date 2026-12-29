@@ -124,4 +124,20 @@ return [
         'layout' => env('NONDON_POS_LAYOUT', 'boutique'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | First admin's password (production hardening, 2026-12-29)
+    |--------------------------------------------------------------------------
+    |
+    | AdminUserSeeder creates "admin" with the documented default password —
+    | fine for a developer's laptop, a window nobody wants on a public server.
+    | When NONDON_ADMIN_PASSWORD is set the seeder uses that instead, so the
+    | first admin never has a publicly known password at all. One-time: the
+    | value only applies when the admin row is being CREATED (firstOrCreate).
+    | Read through config (not env()) so it works under `config:cache`.
+    |
+    */
+
+    'seed_admin_password' => env('NONDON_ADMIN_PASSWORD'),
+
 ];

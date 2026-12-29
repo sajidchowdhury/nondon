@@ -11,7 +11,7 @@ echo "=========================================="
 echo ""
 
 # Step 0: Ensure required directories exist and are writable
-echo "[0/8] Ensuring directories exist..."
+echo "[0/9] Ensuring directories exist..."
 mkdir -p bootstrap/cache
 mkdir -p storage/app
 mkdir -p storage/framework/cache/data
@@ -22,7 +22,7 @@ chmod -R 777 bootstrap/cache storage
 echo "      Done."
 
 # Step 0b: Ensure test database exists (separate from development database)
-echo "[0b/8] Ensuring test database (nondon_test) exists..."
+echo "[0b/9] Ensuring test database (nondon_test) exists..."
 php -r "
 \$pdo = new PDO('pgsql:host=db;port=5432;dbname=nondon', 'nondon_app', 'secret');
 \$result = \$pdo->query("SELECT 1 FROM pg_database WHERE datname = 'nondon_test'");
@@ -38,13 +38,20 @@ echo "      Done."
 
 # Step 1: Create .env if it does not exist
 if [ ! -f ".env" ]; then
-    echo "[1/8] Creating .env from .env.example..."
+    echo "[1/9] Creating .env from .env.example..."
     cp .env.example .env
     # Only DB_HOST needs changing for Docker (container name, not localhost)
     sed -i 's/DB_HOST=127.0.0.1/DB_HOST=db/' .env
-    echo "      Done. .env created with Docker settings (DB_HOST=db)."
+    # .env.example carries PRODUCTION defaults (debug off, daily logs, secure
+    # cookies). docker-compose.yml is the DEVELOPMENT stack, so switch the
+    # few keys a developer needs — error pages on, session cookie over http.
+    sed -i 's/^APP_ENV=production/APP_ENV=local/' .env
+    sed -i 's/^APP_DEBUG=false/APP_DEBUG=true/' .env
+    sed -i 's/^LOG_LEVEL=warning/LOG_LEVEL=debug/' .env
+    sed -i 's/^SESSION_SECURE_COOKIE=true/SESSION_SECURE_COOKIE=false/' .env
+    echo "      Done. .env created with Docker development settings (APP_ENV=local, DB_HOST=db)."
 else
-    echo "[1/8] .env already exists. Verifying DB_HOST..."
+    echo "[1/9] .env already exists. Verifying DB_HOST..."
     # Ensure DB_HOST points to the db container
     if grep -q "DB_HOST=127.0.0.1" .env; then
         sed -i 's/DB_HOST=127.0.0.1/DB_HOST=db/' .env
@@ -55,12 +62,12 @@ else
 fi
 
 # Step 2: Install PHP dependencies
-echo "[2/8] Installing PHP dependencies (composer install)..."
+echo "[2/9] Installing PHP dependencies (composer install)..."
 composer install --no-interaction --prefer-dist --optimize-autoloader
 echo "      Done."
 
 # Step 3: Generate application key (only if not set)
-echo "[3/8] Generating application key..."
+echo "[3/9] Generating application key..."
 # Check the APP_KEY value directly — a bare `grep -q | grep -v` pipeline is
 # always false (grep -q produces no output), which made the skip/generate
 # decision unreliable. Value-based check handles both "APP_KEY=" and missing key.
@@ -85,7 +92,7 @@ fi
 # all: the tables were never created, seeding failed with SQLSTATE[42P01]
 # ("relation permissions does not exist") and the admin account was never
 # initialized. Publishing at runtime is intentionally gone.
-echo "[4/8] Verifying Spatie permission tables migration..."
+echo "[4/9] Verifying Spatie permission tables migration..."
 if compgen -G "database/migrations/*create_spatie_permission_tables*" > /dev/null || \
    compgen -G "database/migrations/*create_permission_tables*" > /dev/null; then
     echo "      OK: committed permission tables migration found."
@@ -96,7 +103,7 @@ else
 fi
 
 # Step 5: Run database migrations
-echo "[5/8] Running database migrations..."
+echo "[5/9] Running database migrations..."
 php artisan migrate --force
 echo "      Done."
 
@@ -107,12 +114,23 @@ echo "      Done."
 # part of migrate. No manual ALTER TABLE needed.
 
 # Step 6: Run database seeders (idempotent — uses firstOrCreate)
-echo "[6/8] Running database seeders..."
+echo "[6/9] Running database seeders..."
 php artisan db:seed --force
 echo "      Done."
 
-# Step 7: Clear stale caches (safe to rerun)
-echo "[7/8] Clearing caches..."
+# Step 7: Public disk link — product photos live on storage/app/public and
+# are served from /storage/... (Product::imageUrl). Without this link every
+# product photo is a 404. storage:link refuses to overwrite an existing link,
+# so the "already linked" case is a success here too.
+echo "[7/9] Linking public storage (product photos)..."
+if [ -L "public/storage" ]; then
+    echo "      OK: public/storage link already exists."
+else
+    php artisan storage:link && echo "      Done." || echo "      WARNING: storage:link failed — product photos will not display."
+fi
+
+# Step 8: Clear stale caches (safe to rerun)
+echo "[8/9] Clearing caches..."
 php artisan config:clear 2>/dev/null || true
 php artisan route:clear 2>/dev/null || true
 php artisan cache:clear 2>/dev/null || true
