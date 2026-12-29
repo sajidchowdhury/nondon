@@ -1,7 +1,11 @@
 <?php
 
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Catalog\Models\ProductSize;
+use App\Modules\Inventory\Http\Livewire\Stock\CrossBranchStockBrowser;
+use App\Modules\Inventory\Http\Livewire\Stock\StockAvailability;
 use App\Modules\Inventory\Models\Garment;
+use App\Modules\Inventory\Models\GarmentCurrentStock;
 use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Inventory\Services\InventoryMovementService;
 use App\Modules\Inventory\Services\MovementHistoryService;
@@ -10,6 +14,7 @@ use App\Modules\Organization\Models\Branch;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
 use Database\Seeders\RolePermissionSeeder;
+use Livewire\Livewire;
 
 beforeEach(function () {
     $this->seed(RolePermissionSeeder::class);
@@ -293,5 +298,127 @@ describe('garment history — UI access', function () {
         $response->assertStatus(200);
         $response->assertSee('Lifecycle Timeline');
         $response->assertSee('Damaged');
+    });
+});
+
+describe('stock availability — the aggregate grid (owner request 2026-12-29: "/stock just like /stock/cross-branch")', function () {
+    /** A piece at a branch in a given status, its projection row in sync. */
+    function stockPiece(Branch $branch, Product $product, ?ProductSize $size = null, string $status = Garment::STATUS_AVAILABLE): Garment
+    {
+        $garment = Garment::factory()->atBranch($branch)->forProduct($product, $size)->create(['current_status' => $status]);
+
+        GarmentCurrentStock::where('garment_id', $garment->id)->update([
+            'current_branch_id' => $branch->id,
+            'current_status' => $status,
+        ]);
+
+        return $garment->fresh();
+    }
+
+    /** The column headers of a rendered page's table(s), as text. */
+    function tableHeaders(string $html): array
+    {
+        preg_match_all('/<th[^>]*>(.*?)<\/th>/s', $html, $matches);
+
+        return array_map(fn ($h) => trim(strip_tags($h)), $matches[1]);
+    }
+
+    it('shows one row per product × size × branch with the pieces by status — not one row per piece', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+        $product = Product::factory()->create(['name' => 'Rose Bloom', 'code' => 'PRD-RB01']);
+        $size34 = ProductSize::factory()->forProduct($product)->create(['size_label' => '34']);
+
+        foreach (range(1, 3) as $i) {
+            stockPiece($b1, $product, $size34);
+        }
+        $reserved = stockPiece($b1, $product, $size34, Garment::STATUS_RESERVED);
+
+        $html = $this->actingAs(salesperson($b1))->get(route('stock.availability'))
+            ->assertStatus(200)
+            ->assertSee('Stock Availability')
+            ->assertSee('Rose Bloom')
+            ->assertSee('PRD-RB01')
+            ->assertSee('B1')
+            ->assertDontSee($reserved->barcode)
+            ->assertDontSee('Serial')
+            ->getContent();
+
+        // ONE row for the four pieces: 3 available + 1 reserved in the same <tr>.
+        preg_match('/<tr[^>]*>(?:(?!<\/tr>).)*Rose Bloom(?:(?!<\/tr>).)*<\/tr>/s', $html, $row);
+        expect($row)->toHaveCount(1)
+            ->and($row[0])->toContain('>3<')->toContain('>1<')->toContain('>0<');
+    });
+
+    it('is the same grid as All-Branch Stock — identical column headers and filters', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+        $admin = adminUser();
+        $product = Product::factory()->create(['name' => 'Rose Bloom', 'code' => 'PRD-RB01']);
+        stockPiece($b1, $product);
+
+        $stock = $this->actingAs($admin)->get(route('stock.availability'))->assertStatus(200)->getContent();
+        $cross = $this->actingAs($admin)->get(route('stock.cross-branch'))->assertStatus(200)->getContent();
+
+        expect(tableHeaders($stock))->toBe(tableHeaders($cross))
+            ->and(tableHeaders($stock))->toBe(['Product', 'Size', 'Branch', 'Available', 'Reserved', 'In Transit', 'Frozen', 'Missing'])
+            ->and($stock)->toContain('All sizes')->toContain('All statuses')
+            ->and($stock)->toContain('<h1 class="text-2xl font-bold text-gray-900 dark:text-white">Stock Availability</h1>')
+            ->and($cross)->toContain('<h1 class="text-2xl font-bold text-gray-900 dark:text-white">All-Branch Stock</h1>');
+    });
+
+    it('a typed tag jumps to its row — whatever the status filter says', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+        $b2 = Branch::where('code', 'B2')->first();
+        $product = Product::factory()->create(['name' => 'Rose Bloom', 'code' => 'PRD-RB01']);
+        $size34 = ProductSize::factory()->forProduct($product)->create(['size_label' => '34']);
+        $piece = stockPiece($b1, $product, $size34, Garment::STATUS_RESERVED);   // not "available"
+        stockPiece($b2, $product, $size34);                                       // the same dress elsewhere
+
+        foreach ([StockAvailability::class, CrossBranchStockBrowser::class] as $component) {
+            Livewire::actingAs(salesperson($b1))
+                ->test($component)
+                ->assertSet('statusFilter', 'available')
+                ->set('search', $piece->barcode)
+                ->assertViewHas('rows', fn ($rows) => $rows->total() === 1
+                    && $rows->first()->branch_code === 'B1'
+                    && $rows->first()->size_label === '34'
+                    && (int) $rows->first()->reserved_count === 1
+                    && (int) $rows->first()->available_count === 0);
+
+            Livewire::actingAs(salesperson($b1))->test($component)->set('search', 'NND-99-99999')
+                ->assertViewHas('rows', fn ($rows) => $rows->total() === 0);
+        }
+    });
+
+    it('treats % and _ as literal characters in the search', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+        $literal = Product::factory()->create(['name' => 'Rose_Bloom 100%', 'code' => 'PRD-RB01']);
+        $lookalike = Product::factory()->create(['name' => 'RoseXBloom 100Y', 'code' => 'PRD-TS01']);
+        $plain = Product::factory()->create(['name' => 'Tulip Stem', 'code' => 'PRD-TS02']);
+        foreach ([$literal, $lookalike, $plain] as $product) {
+            stockPiece($b1, $product);
+        }
+
+        $rows = fn (string $q) => Livewire::actingAs(salesperson($b1))->test(StockAvailability::class)->set('search', $q)->viewData('rows');
+
+        // A bare "%" matches the ONE dress whose name really has a percent sign — not everything.
+        expect($rows('%')->total())->toBe(1)
+            ->and($rows('%')->first()->product_code)->toBe('PRD-RB01')
+            ->and($rows('_')->first()->product_code)->toBe('PRD-RB01')
+            ->and($rows('Rose_Bloom')->first()->product_code)->toBe('PRD-RB01')
+            ->and($rows('rosexbloom')->first()->product_code)->toBe('PRD-TS01')
+            ->and($rows('rb01')->first()->product_code)->toBe('PRD-RB01');
+    });
+
+    it('carries counts and names only — never the purchase cost', function () {
+        $b1 = Branch::where('code', 'B1')->first();
+        $product = Product::factory()->create(['name' => 'Rose Bloom', 'code' => 'PRD-RB01']);
+        stockPiece($b1, $product);
+
+        $html = $this->actingAs(salesperson($b1))->get(route('stock.availability'))->assertStatus(200)->getContent();
+
+        expect($html)->not->toContain('purchase_cost');
+
+        $row = Livewire::actingAs(salesperson($b1))->test(StockAvailability::class)->viewData('rows')->first();
+        expect(array_keys((array) $row))->toBe(['product_id', 'product_size_id', 'current_branch_id', 'product_name', 'product_code', 'size_label', 'branch_code', 'branch_name', 'available_count', 'reserved_count', 'in_transit_count', 'frozen_count', 'missing_count']);
     });
 });
