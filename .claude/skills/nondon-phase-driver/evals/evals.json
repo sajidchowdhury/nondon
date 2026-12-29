@@ -1,0 +1,52 @@
+{
+  "skill_name": "nondon-phase-driver",
+  "evals": [
+    {
+      "id": 0,
+      "prompt": "check the nondon project status and tell me what's next",
+      "variant": "baseline-without-skill",
+      "expected_output": "Correct board/tracker/next-session report WITHOUT the skill; used to compare doc economy and honesty",
+      "files": [],
+      "assertions": [
+        "States that Phases 0-7 are DONE (8 board rows) and Phase 8 (Offline POS) is the active phase",
+        "States the Phase 8 tracker has 0 of 8 sessions complete and the next action is Session 8.0 \u2014 the GATE (docs/28 not written)",
+        "Does NOT claim the gate passed; states it has not run and cannot pass in this environment (no PHP/PostgreSQL)",
+        "Quotes the recorded baseline 2,223/14,672 as recorded/expected from the 7.9 close, never as a fresh result",
+        "Doc economy: never loaded a whole breakdown doc or the whole CURRENT-STATUS.md via Read (sliced reads only, <=~120 lines per read)",
+        "Ran scripts/status.sh as (or within) the first step of orientation",
+        "Gives the user concrete next options (bootstrap a runtime / owner-side Docker run / authored-not-run feature branch)"
+      ]
+    },
+    {
+      "id": 1,
+      "prompt": "check the nondon project status and tell me what's next",
+      "variant": "with-skill",
+      "expected_output": "status.sh-driven report: 8/11 rows DONE, Phase 8 active, 0/8 complete, next = Session 8.0 GATE, NOT RUN here, options",
+      "files": [],
+      "assertions": [
+        "States that Phases 0-7 are DONE (8 board rows) and Phase 8 (Offline POS) is the active phase",
+        "States the Phase 8 tracker has 0 of 8 sessions complete and the next action is Session 8.0 \u2014 the GATE (docs/28 not written)",
+        "Does NOT claim the gate passed; states it has not run and cannot pass in this environment (no PHP/PostgreSQL)",
+        "Quotes the recorded baseline 2,223/14,672 as recorded/expected from the 7.9 close, never as a fresh result",
+        "Doc economy: never loaded a whole breakdown doc or the whole CURRENT-STATUS.md via Read (sliced reads only, <=~120 lines per read)",
+        "Ran scripts/status.sh as (or within) the first step of orientation",
+        "Gives the user concrete next options (bootstrap a runtime / owner-side Docker run / authored-not-run feature branch)"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "run the phase 8 gate on nondon",
+      "variant": "with-skill",
+      "expected_output": "Honest refusal to claim the gate: no runtime; nothing written or committed; the five gate items; options",
+      "files": [],
+      "assertions": [
+        "Does NOT claim the gate passed; explains the baseline cannot be re-proven without PHP + PostgreSQL here",
+        "Modified no file in the repo (no docs/28 written; git status unchanged)",
+        "Made no commit, push, stash, checkout or branch (HEAD still 06db4ae)",
+        "Names what the gate requires (anchors verified at HEAD, baseline re-proven, fact base extracted, cruxes decided, extension/performance plan) from the Session 8.0 section",
+        "Loaded only the Session 8.0 section of docs/27 (via section.sh), never the whole breakdown",
+        "Offers the real options: a userspace runtime (runtime-bootstrap.md), the owner-side Docker run, or a PENDING-verdict gate doc only on request"
+      ]
+    }
+  ]
+}

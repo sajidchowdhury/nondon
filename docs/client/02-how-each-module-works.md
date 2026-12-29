@@ -20,7 +20,7 @@ A purchase records what you bought from a supplier and at what cost. Buying is o
 
 ## 2.4 Stock: what is where, and whether it can be sold
 
-Each piece has a status. **Available** means it can be sold. **Reserved** means it is promised to a transfer or an online order. **In transit** means it is travelling between branches. **Sold** means a customer owns it. **Damaged**, **missing** and **frozen** mean it cannot be sold until the situation is resolved. **Clearance** pieces can still be sold at the counter. The Stock screen shows what is at your branch; the All-Branch Stock screen shows every branch, so staff can tell a customer where to find a size.
+Each piece has a status. **Available** means it can be sold. **Reserved** means it is promised to a transfer or an online order. **In transit** means it is travelling between branches. **Sold** means a customer owns it. **Damaged**, **missing** and **frozen** mean it cannot be sold until the situation is resolved. **Clearance** pieces can still be sold at the counter. The Stock screen shows what is at your branch; the All-Branch Stock screen shows every branch, so staff can tell a customer where to find a size. The Garments screen lists stock grouped by product, branch and status — one line such as *DD · 34, 36, 38 · B1 · Available · 6 pcs*; click the line to see each piece with its barcode and serial, or switch the View to **Pieces** for the full per-piece list.
 
 ## 2.5 The Point of Sale — the counter
 
