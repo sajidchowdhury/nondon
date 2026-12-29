@@ -7,6 +7,7 @@ use App\Modules\Catalog\Models\ProductSize;
 use App\Modules\Inventory\Models\Garment;
 use App\Modules\Organization\Models\Branch;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -42,16 +43,14 @@ class GarmentList extends Component
     public int $perPage = 25;
 
     /**
+     * The group whose pieces the modal shows, or null when closed. ONLY this
+     * key is component state: the pieces themselves are re-queried in render()
+     * — a Collection of models cannot live in a public property (Livewire's
+     * synthesizers hand it back mangled; the modal then crashed on `foreach`).
+     *
      * @var array{product_id: int, branch_id: ?int, status: string}|null
      */
     public ?array $piecesGroup = null;
-
-    /**
-     * @var \Illuminate\Support\Collection<int, Garment>|null
-     */
-    public $pieces = null;
-
-    public string $piecesTitle = '';
 
     public function updatingSearch(): void
     {
@@ -99,28 +98,37 @@ class GarmentList extends Component
         $this->authorize('viewAny', Garment::class);
 
         $this->piecesGroup = ['product_id' => $productId, 'branch_id' => $branchId, 'status' => $status];
-
-        $this->pieces = $this->filteredQuery()
-            ->with(['product', 'productSize', 'currentBranch', 'fiscalYear'])
-            ->where('product_id', $productId)
-            ->where('current_status', $status)
-            ->when(
-                $branchId === null,
-                fn ($query) => $query->whereNull('current_branch_id'),
-                fn ($query) => $query->where('current_branch_id', $branchId),
-            )
-            ->orderBy('product_size_id')
-            ->orderBy('fiscal_year_serial')
-            ->get();
-
-        $this->piecesTitle = $this->titleFor($productId, $branchId, $status, $this->pieces->count());
     }
 
     public function closePieces(): void
     {
         $this->piecesGroup = null;
-        $this->pieces = null;
-        $this->piecesTitle = '';
+    }
+
+    /**
+     * The open group's pieces: the SAME filtered query, narrowed to the key —
+     * so a filter change is reflected in the modal too. Null when closed.
+     *
+     * @return Collection<int, Garment>|null
+     */
+    protected function modalPieces()
+    {
+        if ($this->piecesGroup === null) {
+            return;
+        }
+
+        return $this->filteredQuery()
+            ->with(['product', 'productSize', 'currentBranch', 'fiscalYear'])
+            ->where('product_id', $this->piecesGroup['product_id'])
+            ->where('current_status', $this->piecesGroup['status'])
+            ->when(
+                $this->piecesGroup['branch_id'] === null,
+                fn ($query) => $query->whereNull('current_branch_id'),
+                fn ($query) => $query->where('current_branch_id', $this->piecesGroup['branch_id']),
+            )
+            ->orderBy('product_size_id')
+            ->orderBy('fiscal_year_serial')
+            ->get();
     }
 
     /**
@@ -157,6 +165,12 @@ class GarmentList extends Component
         $products = Product::active()->orderBy('name')->limit(100)->get();
         $statuses = Garment::STATUSES;
 
+        // The modal's data follows from its key (never component state by itself).
+        $pieces = $this->modalPieces();
+        $piecesTitle = $pieces === null ? '' : $this->titleFor(
+            $this->piecesGroup['product_id'], $this->piecesGroup['branch_id'], $this->piecesGroup['status'], $pieces->count(),
+        );
+
         if ($this->viewMode === 'pieces') {
             $garments = $this->filteredQuery()
                 ->with(['product', 'productSize', 'currentBranch', 'fiscalYear'])
@@ -168,6 +182,8 @@ class GarmentList extends Component
                 'garments' => $garments,
                 'groups' => null,
                 'groupSizes' => [],
+                'pieces' => $pieces,
+                'piecesTitle' => $piecesTitle,
                 'branches' => $branches,
                 'products' => $products,
                 'statuses' => $statuses,
@@ -190,6 +206,8 @@ class GarmentList extends Component
             'garments' => null,
             'groups' => $groups,
             'groupSizes' => $this->sizesFor($groups),
+            'pieces' => $pieces,
+            'piecesTitle' => $piecesTitle,
             'branches' => $branches,
             'products' => $products,
             'statuses' => $statuses,
