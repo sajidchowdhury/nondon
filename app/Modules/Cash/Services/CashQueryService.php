@@ -103,6 +103,35 @@ class CashQueryService
     }
 
     /**
+     * WHO at the branch holds cash right now — one line per person whose
+     * cash box is not empty, heaviest first (the owner's report,
+     * 2026-12-29: "cash handover and daily closing seem confusing — which
+     * one first?"). The "Close the day" screen's STEP 1 and the hand-over
+     * screen's explanation both read it: the day's cash is closed in two
+     * plain moves — everyone hands over, THEN the drawer is counted — and
+     * this is the list that makes the first move visible.
+     *
+     * The branch's CURRENTLY ASSIGNED users' salesperson accounts (the same
+     * scoping as branchAccountsSummary); an empty box is not listed, so a
+     * finished day reads "everyone has handed over".
+     *
+     * @return array<int, array{id: int, name: string, balance: float}>
+     */
+    public function cashHolders(Branch $branch): array
+    {
+        return $this->branchAccountsSummary($branch)['salesperson_accounts']
+            ->filter(fn (CashAccount $account) => round((float) $account->current_balance, 2) !== 0.0)
+            ->sortByDesc(fn (CashAccount $account) => (float) $account->current_balance)
+            ->values()
+            ->map(fn (CashAccount $account) => [
+                'id' => (int) $account->user_id,
+                'name' => $account->user?->full_name ?? $account->user?->username ?? '—',
+                'balance' => round((float) $account->current_balance, 2),
+            ])
+            ->all();
+    }
+
+    /**
      * The branch's own drawer — NULL for the online channel (no
      * 'branch'-type account exists there by design; documented, not an
      * error — reads refuse nothing).

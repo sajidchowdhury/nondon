@@ -109,7 +109,12 @@
             <x-ui.card class="mt-4" title="{{ $outcome['matched'] ? __('Counts match') : __('Counts differ') }}">
                 @if($outcome['matched'])
                 <x-ui.badge variant="emerald">{{ __('Matched') }}</x-ui.badge>
-                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ __('The counted amount :counted moved to the branch drawer.', ['counted' => $outcome['counted']]) }}</p>
+                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+                    {{ __('The counted amount :counted moved to the branch drawer.', ['counted' => $outcome['counted']]) }}
+                    {{ (float) $outcome['salesperson_balance_after'] > 0
+                        ? __(':left is still in :giver\'s cash box — they can hand it over any time.', ['left' => $outcome['salesperson_balance_after'], 'giver' => $handover->fromUser?->full_name ?? $handover->fromUser?->username])
+                        : __('Their cash box is empty — nothing more to hand over.') }}
+                </p>
                 @else
                 <x-ui.badge variant="red">{{ __('Mismatch') }}</x-ui.badge>
                 <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">

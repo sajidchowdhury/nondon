@@ -39,6 +39,9 @@
 use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Cash\Models\CashAccount;
 use App\Modules\Cash\Models\CashTransaction;
+use App\Modules\Cash\Services\CashClosingService;
+use App\Modules\Cash\Services\CashLedgerService;
+use App\Modules\Cash\Services\CashQueryService;
 use App\Modules\Expenses\Events\ExpenseApproved;
 use App\Modules\Expenses\Events\ExpenseRejected;
 use App\Modules\Expenses\Events\ExpenseSubmitted;
@@ -50,6 +53,7 @@ use App\Modules\Expenses\Services\ExpenseService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Organization\Models\FiscalYear;
+use App\Modules\Organization\Services\FiscalYearService;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
 use Database\Seeders\RolePermissionSeeder;
@@ -95,13 +99,47 @@ function expLedgerTypeSet(): array
     return CashTransaction::query()->distinct()->orderBy('transaction_type')->pluck('transaction_type')->all();
 }
 
-/** A pending expense through the REAL submit (no evidence). */
+/**
+ * A PENDING expense in the PRE-DECISION shape (no evidence).
+ *
+ * Nothing creates a pending row any more — since the owner's decision of
+ * 2026-12-29 submit() records AND pays — so the legacy approve()/reject()
+ * paths are exercised on a row written exactly as the old submit() wrote
+ * it: pending, no approver, no ledger row.
+ */
 function expPending(ExpenseService $service, ?User $submitter = null, ?Branch $branch = null, float $amount = 1200, string $category = 'Shop rent'): Expense
 {
     $branch ??= Branch::where('code', 'B1')->first();
     $submitter ??= supervisor($branch);
 
-    return $service->submit($submitter, $branch, expenseHead($category), $amount, now()->toDateString(), 'monthly rent');
+    $today = now()->toDateString();
+    $number = DB::transaction(fn () => app(ExpenseNumberService::class)->generateNextExpenseNumber(app(FiscalYearService::class)->findContainingDate($today)));
+
+    return Expense::create([
+        'expense_number' => $number,
+        'branch_id' => $branch->id,
+        'category' => expenseHead($category),
+        'amount' => $amount,
+        'expense_date' => $today,
+        'description' => 'monthly rent',
+        'evidence_path' => null,
+        'submitted_by' => $submitter->id,
+        'submitted_at' => now(),
+        'created_at' => now(),
+        'status' => Expense::STATUS_PENDING,
+    ]);
+}
+
+/** The booker's own cash box with the given cash in hand (a sale collection through the ONE ledger writer). */
+function expTillWith(User $holder, float $cash): CashAccount
+{
+    $till = app(CashLedgerService::class)->resolveSalespersonAccount($holder);
+
+    if ($cash !== 0.0) {
+        app(CashLedgerService::class)->post($till, CashTransaction::TYPE_SALE_COLLECTION, $cash, 'sale', 9000001, $holder, 'exp fixture — cash in hand');
+    }
+
+    return $till;
 }
 
 /*
@@ -160,21 +198,26 @@ describe('EXP numbering — ExpenseNumberService (offset 9000007)', function () 
 
 /*
 |--------------------------------------------------------------------------
-| submit — WF-22 steps 1-5
+| submit — the expense is recorded AND paid (WF-22 steps 1-5 + the money
+| event, merged by the owner's decision of 2026-12-29)
 |--------------------------------------------------------------------------
 */
 
-describe('submit — the pending expense', function () {
-    it('creates the pending row with the EXP number, app-side stamps and NO ledger row — audit inside, event after commit', function () {
-        Event::fake([ExpenseSubmitted::class]);
+describe('submit — recorded AND paid in one step (the owner\'s decision, 2026-12-29)', function () {
+    it('writes the row PAID with the EXP number and app-side stamps, and ONE expense debit on the branch drawer — audit inside, events after commit', function () {
+        Event::fake([ExpenseSubmitted::class, ExpenseApproved::class]);
 
+        $account = expBranchAccount($this->branch);
         $rowsBefore = CashTransaction::count();
 
+        // The supervisor has never touched cash: no cash box → the branch
+        // drawer pays (the AUTOMATIC rule).
         $expense = $this->service->submit($this->supervisor, $this->branch, expenseHead('Shop rent'), 1200, $this->today, 'July rent, paid in cash');
 
         $fy = FiscalYear::active()->first();
 
-        expect($expense->status)->toBe(Expense::STATUS_PENDING)
+        expect($expense->status)->toBe(Expense::STATUS_APPROVED, 'recorded AND paid — no pending stage')
+            ->and($expense->isPaid())->toBeTrue()
             ->and($expense->expense_number)->toBe('EXP-'.$fy->serial_prefix.'-00001')
             ->and((int) $expense->branch_id)->toBe((int) $this->branch->id)
             ->and($expense->category)->toBe('Shop rent')
@@ -185,9 +228,21 @@ describe('submit — the pending expense', function () {
             ->and((int) $expense->submitted_by)->toBe((int) $this->supervisor->id)
             ->and($expense->submitted_at)->not->toBeNull()
             ->and($expense->created_at)->not->toBeNull()
-            ->and($expense->approved_by)->toBeNull()
+            ->and((int) $expense->approved_by)->toBe((int) $this->supervisor->id, 'the booker authorized the payment')
+            ->and($expense->approved_at)->not->toBeNull()
             ->and($expense->rejected_by)->toBeNull()
-            ->and(CashTransaction::count())->toBe($rowsBefore, 'CREATE-INERT: the pending row moves no money — the money event is the approval');
+            ->and($expense->paid_from)->toBe(Expense::PAID_FROM_DRAWER);
+
+        $debits = CashTransaction::where('reference_type', 'expense')->where('reference_id', $expense->id)->get();
+
+        expect($debits)->toHaveCount(1, 'exactly ONE debit')
+            ->and(CashTransaction::count())->toBe($rowsBefore + 1)
+            ->and($debits->first()->transaction_type)->toBe(CashTransaction::TYPE_EXPENSE)
+            ->and((int) $debits->first()->cash_account_id)->toBe((int) $account->id, 'the branch drawer — the closing account')
+            ->and((float) $debits->first()->amount)->toBe(-1200.0)
+            ->and((float) $debits->first()->balance_after)->toBe((float) $account->fresh()->current_balance, 'balance_after under the account lock')
+            ->and((int) $debits->first()->performed_by)->toBe((int) $this->supervisor->id)
+            ->and($debits->first()->notes)->toContain('from the branch drawer');
 
         $audit = AuditLog::where('action', 'expense.submit')->firstOrFail();
 
@@ -200,7 +255,14 @@ describe('submit — the pending expense', function () {
             ->and($audit->new_values['expense_number'])->toBe($expense->expense_number)
             ->and((float) $audit->new_values['amount'])->toBe(1200.0)
             ->and($audit->new_values['has_evidence'])->toBeFalse()
-            ->and($audit->new_values['status'])->toBe(Expense::STATUS_PENDING);
+            ->and($audit->new_values['status'])->toBe(Expense::STATUS_APPROVED)
+            ->and($audit->new_values['paid_from'])->toBe(Expense::PAID_FROM_DRAWER)
+            ->and((int) $audit->new_values['cash_account_id'])->toBe((int) $account->id)
+            ->and((int) $audit->new_values['cash_transaction_id'])->toBe((int) $debits->first()->id)
+            ->and((float) $audit->new_values['balance_after'])->toBe((float) $debits->first()->balance_after);
+
+        // The money facts travel with ONE audit entry — no second "approve" row.
+        expect(AuditLog::where('action', 'expense.approve')->count())->toBe(0);
 
         Event::assertDispatchedTimes(ExpenseSubmitted::class, 1);
         Event::assertDispatched(ExpenseSubmitted::class, fn (ExpenseSubmitted $e) => $e->expenseId === (int) $expense->id
@@ -208,6 +270,10 @@ describe('submit — the pending expense', function () {
             && $e->branchId === (int) $this->branch->id
             && $e->amount === 1200.0
             && $e->submittedBy === (int) $this->supervisor->id);
+        Event::assertDispatchedTimes(ExpenseApproved::class, 1);
+        Event::assertDispatched(ExpenseApproved::class, fn (ExpenseApproved $e) => $e->expenseId === (int) $expense->id
+            && $e->amount === 1200.0
+            && $e->approvedBy === (int) $this->supervisor->id);
     });
 
     it('enforces own-branch + token authority: another branch\'s supervisor, a salesperson and an online team member are refused by name', function () {
@@ -235,7 +301,7 @@ describe('submit — the pending expense', function () {
         $mainAdmin = tap(User::factory()->forBranch($main)->create(), fn (User $u) => $u->assignRole('main_branch_admin'));
         $own = $this->service->submit($mainAdmin, $main, expenseHead('Office supplies'), 500, $this->today);
 
-        expect($own->status)->toBe(Expense::STATUS_PENDING)
+        expect($own->status)->toBe(Expense::STATUS_APPROVED)
             ->and(Expense::count())->toBe(1);
     });
 
@@ -362,7 +428,131 @@ describe('submit — the pending expense', function () {
 
 /*
 |--------------------------------------------------------------------------
-| approve — WF-22 step 7, the money event
+| WHO PAYS — the booker's cash in hand, or the branch drawer (migration 000106)
+|--------------------------------------------------------------------------
+*/
+
+describe('who pays — "after sale i can see 120 on cash in balance even after i make an expense of 10 taka" (owner, 2026-12-29)', function () {
+    it('pays from the booker\'s OWN cash in hand when the box holds enough — the balance drops at once (120 → 110)', function () {
+        $till = expTillWith($this->supervisor, 120.0);
+        $drawer = expBranchAccount($this->branch);
+        $drawerRowsBefore = CashTransaction::where('cash_account_id', $drawer->id)->count();
+
+        $expense = $this->service->submit($this->supervisor, $this->branch, expenseHead('Courier'), 10, $this->today, 'rickshaw');
+
+        expect($expense->paid_from)->toBe(Expense::PAID_FROM_TILL)
+            ->and((float) $till->fresh()->current_balance)->toBe(110.0, 'the cash in hand the booker sees drops the moment they book')
+            ->and(app(CashQueryService::class)->salespersonBalance($this->supervisor))->toBe(110.0)
+            ->and(CashTransaction::where('cash_account_id', $drawer->id)->count())->toBe($drawerRowsBefore, 'the branch drawer is untouched — that is not where the money was')
+            ->and((float) $drawer->fresh()->current_balance)->toBe(0.0);
+
+        $debit = CashTransaction::where('reference_type', 'expense')->where('reference_id', $expense->id)->firstOrFail();
+
+        expect((int) $debit->cash_account_id)->toBe((int) $till->id)
+            ->and((float) $debit->amount)->toBe(-10.0)
+            ->and((float) $debit->balance_after)->toBe(110.0)
+            ->and($debit->notes)->toContain('from the booker\'s cash in hand');
+    });
+
+    it('falls back to the branch drawer when the box holds LESS than the amount — the box is never overdrawn', function () {
+        $till = expTillWith($this->supervisor, 5.0);
+        $drawer = expBranchAccount($this->branch);
+
+        $expense = $this->service->submit($this->supervisor, $this->branch, expenseHead('Repairs'), 10, $this->today, 'fan');
+
+        expect($expense->paid_from)->toBe(Expense::PAID_FROM_DRAWER)
+            ->and((float) $till->fresh()->current_balance)->toBe(5.0, 'not a taka leaves a box that cannot cover it')
+            ->and((float) $drawer->fresh()->current_balance)->toBe(-10.0, 'the drawer pays — not balance-gated (ADR-025)');
+    });
+
+    it('an EXPLICIT drawer choice pays from the drawer even when the box holds enough', function () {
+        $till = expTillWith($this->supervisor, 500.0);
+        $drawer = expBranchAccount($this->branch);
+
+        $expense = $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 100, $this->today, 'paid from the safe', null, Expense::PAID_FROM_DRAWER);
+
+        expect($expense->paid_from)->toBe(Expense::PAID_FROM_DRAWER)
+            ->and((float) $till->fresh()->current_balance)->toBe(500.0)
+            ->and((float) $drawer->fresh()->current_balance)->toBe(-100.0);
+    });
+
+    it('an EXPLICIT till choice is refused BY NAME when the box is too small — or does not exist — writing nothing', function () {
+        expTillWith($this->supervisor, 5.0);
+        $rowsBefore = CashTransaction::count();
+
+        try {
+            $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 10, $this->today, 'too big for my box', null, Expense::PAID_FROM_TILL);
+            $this->fail('a box holding 5.00 cannot pay 10.00');
+        } catch (ExpenseException $e) {
+            expect($e->getMessage())->toContain('your cash in hand holds 5.00')
+                ->toContain('not enough to pay 10.00')
+                ->toContain('branch drawer');
+        }
+
+        // No cash box at all (never touched cash) — held 0.00.
+        $boxless = supervisor($this->branch);
+        $beforeBoxless = CashTransaction::count();
+
+        try {
+            $this->service->submit($boxless, $this->branch, expenseHead('Rent'), 10, $this->today, 'no box', null, Expense::PAID_FROM_TILL);
+            $this->fail('no box, no cash');
+        } catch (ExpenseException $e) {
+            expect($e->getMessage())->toContain('your cash in hand holds 0.00');
+        }
+
+        // The refusal provisioned no box either (a read never conjures an
+        // account — decision 8).
+        expect(app(CashQueryService::class)->salespersonAccount($boxless))->toBeNull()
+            ->and(CashTransaction::count())->toBe($beforeBoxless);
+
+        expect(Expense::count())->toBe(0)
+            ->and(CashTransaction::count())->toBe($rowsBefore, 'the 5.00 fixture row only')
+            ->and(AuditLog::where('action', 'like', 'expense.%')->count())->toBe(0);
+    });
+
+    it('refuses an unknown paid_from value by name — the vocabulary is closed (till / drawer)', function () {
+        try {
+            $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 10, $this->today, null, null, 'petty_cash');
+            $this->fail('an unknown cash box must be refused');
+        } catch (ExpenseException $e) {
+            expect($e->getMessage())->toContain('"petty_cash" is not a cash box');
+        }
+
+        expect(Expense::count())->toBe(0);
+    });
+
+    it('pays an online expense from the channel\'s online_channel account (the closing account — the 6.4 one definition)', function () {
+        $online = Branch::where('is_online_channel', true)->first();
+
+        $expense = $this->service->submit(onlineSupervisor(), $online, expenseHead('Courier top-up'), 600, $this->today, 'online channel cost');
+
+        $account = expBranchAccount($online);
+
+        expect($expense->paid_from)->toBe(Expense::PAID_FROM_DRAWER)
+            ->and($account->account_type)->toBe(CashAccount::TYPE_ONLINE_CHANNEL)
+            ->and((float) $account->fresh()->current_balance)->toBe(-600.0)
+            ->and(CashTransaction::where('reference_type', 'expense')->where('reference_id', $expense->id)->where('cash_account_id', $account->id)->count())->toBe(1);
+    });
+
+    it('the closing formula still sees a drawer-paid expense, and is NOT confused by a till-paid one', function () {
+        $till = expTillWith($this->supervisor, 300.0);
+
+        $this->service->submit($this->supervisor, $this->branch, expenseHead('Courier'), 100, $this->today, 'from my box');
+        $this->service->submit($this->supervisor, $this->branch, expenseHead('Rent'), 40, $this->today, 'from the drawer', null, Expense::PAID_FROM_DRAWER);
+
+        $expected = app(CashClosingService::class)->computeExpected($this->branch, $this->today);
+
+        expect((float) $expected['expenses'])->toBe(40.0, 'only the drawer-paid expense is the drawer\'s money out')
+            ->and((float) $expected['expected_closing_cash'])->toBe(-40.0)
+            ->and((float) $expected['salesperson_residue'])->toBe(200.0, 'the till-paid expense left the box — the residue is what is still in it')
+            ->and((float) $till->fresh()->current_balance)->toBe(200.0);
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| approve — settling a PRE-DECISION pending row (WF-22 step 7, kept for rows
+| that were already pending when the owner's decision landed)
 |--------------------------------------------------------------------------
 */
 
@@ -433,7 +623,7 @@ describe('approve — ONE expense debit on the branch\'s closing account', funct
     it('debits the online channel\'s online_channel account for an online expense (the closing account — the 6.4 one definition)', function () {
         $online = Branch::where('is_online_channel', true)->first();
 
-        $expense = $this->service->submit(onlineSupervisor(), $online, expenseHead('Courier top-up'), 600, $this->today, 'online channel cost');
+        $expense = expPending($this->service, onlineSupervisor(), $online, 600, 'Courier top-up');
 
         [, $debit] = $this->service->approve($expense->fresh(), $this->admin);
 
@@ -486,21 +676,40 @@ describe('approve — ONE expense debit on the branch\'s closing account', funct
             ->and(CashTransaction::where('transaction_type', CashTransaction::TYPE_EXPENSE)->count())->toBe(0);
     });
 
-    it('refuses a branch with NO cash account to debit — nothing written, the expense stays pending', function () {
+    it('refuses a branch with NO cash account to pay from — the legacy row stays pending, a NEW booking writes nothing', function () {
         $accountless = Branch::factory()->create(['code' => 'ZZ', 'type' => 'physical', 'is_online_channel' => false]);
         $itsSupervisor = supervisor($accountless);
-        $expense = $this->service->submit($itsSupervisor, $accountless, expenseHead('Rent'), 100, $this->today);
+
+        // A pre-decision pending row of that branch: the admin's settlement
+        // is refused by name and the row stays exactly as it was.
+        $expense = expPending($this->service, $itsSupervisor, $accountless, 100, 'Rent');
 
         try {
             $this->service->approve($expense->fresh(), $this->admin);
             $this->fail('a branch without a cash account must be refused');
         } catch (ExpenseException $e) {
-            expect($e->getMessage())->toContain('no branch cash account to debit');
+            expect($e->getMessage())->toContain('no branch cash account to pay from');
         }
 
         expect($expense->fresh()->status)->toBe(Expense::STATUS_PENDING)
             ->and(CashTransaction::where('transaction_type', CashTransaction::TYPE_EXPENSE)->count())->toBe(0)
             ->and(AuditLog::where('action', 'expense.approve')->count())->toBe(0);
+
+        // The booking path: the booker has no cash box either, so the drawer
+        // would have to pay — there is none, so NOTHING is written (no
+        // document without its money, no money without its document).
+        $rowsBefore = Expense::count();
+
+        try {
+            $this->service->submit($itsSupervisor, $accountless, expenseHead('Rent'), 100, $this->today);
+            $this->fail('a branch without a cash account cannot pay an expense');
+        } catch (ExpenseException $e) {
+            expect($e->getMessage())->toContain('no branch cash account to pay from');
+        }
+
+        expect(Expense::count())->toBe($rowsBefore)
+            ->and(AuditLog::where('action', 'expense.submit')->count())->toBe(0)
+            ->and(CashTransaction::where('transaction_type', CashTransaction::TYPE_EXPENSE)->count())->toBe(0);
     });
 });
 

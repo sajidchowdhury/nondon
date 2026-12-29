@@ -34,6 +34,7 @@ use App\Modules\Cash\Models\CashTransaction;
 use App\Modules\Cash\Services\CashClosingService;
 use App\Modules\Cash\Services\CashHandoverService;
 use App\Modules\Cash\Services\CashLedgerService;
+use App\Modules\Expenses\Models\Expense;
 use App\Modules\Expenses\Services\ExpenseService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\InventoryMovement;
@@ -194,8 +195,22 @@ describe('the Phase 6 cross-module race — handover receive vs sale collection 
         [$handover, $salespersonAccount] = pc6PendingHandover($handovers, $ledger, $salesperson, $supervisor, 1000);
         $drawer = pc6Drawer();
 
-        // A pending expense for the approve leg (committed).
-        $expense = app(ExpenseService::class)->submit($supervisor->fresh(), $branch, expenseHead('Repairs'), 200, now()->toDateString(), 'pc6 fixture');
+        // A PRE-DECISION pending expense for the approve leg (committed). Since
+        // the owner's decision of 2026-12-29 the real submit records AND pays
+        // at once (its own race: ExpenseApprovalConcurrencyTest race C), so
+        // the legacy approve leg runs on a row written in the old shape.
+        $expense = Expense::create([
+            'expense_number' => 'EXP-LEGACY-pc6',
+            'branch_id' => $branch->id,
+            'category' => expenseHead('Repairs'),
+            'amount' => 200,
+            'expense_date' => now()->toDateString(),
+            'description' => 'pc6 fixture',
+            'submitted_by' => $supervisor->id,
+            'submitted_at' => now(),
+            'created_at' => now(),
+            'status' => Expense::STATUS_PENDING,
+        ]);
 
         // ── THE IN-FLIGHT RECEIVE (alt) ──────────────────────────────────
         // The REAL CashHandoverService::receive() on the alt connection: the

@@ -51,6 +51,7 @@ use App\Modules\Cash\Services\CashClosingService;
 use App\Modules\Cash\Services\CashDiscrepancyService;
 use App\Modules\Cash\Services\CashHandoverService;
 use App\Modules\Cash\Services\CashLedgerService;
+use App\Modules\Cash\Services\CashQueryService;
 use App\Modules\Organization\Models\Branch;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
@@ -136,6 +137,75 @@ describe('handovers — initiate, list, receive', function () {
         expect($handover->status)->toBe('pending')
             ->and((float) $handover->salesperson_entered_amount)->toBe(300.0)
             ->and((int) $handover->to_user_id)->toBe((int) $this->supervisor->id);
+    });
+
+    it('CREATE: the amount comes FILLED IN with the whole cash in hand, and the two steps of a day are on the page — nothing to hand over when the box is empty (owner report 2026-12-29)', function () {
+        cuifFund($this->ledger, $this->salesperson, 400);
+        auth()->login($this->salesperson->fresh());
+
+        Livewire::test(CashHandoverCreate::class)
+            ->assertSet('amount', '400.00', 'hand everything over is the default — one less number to type')
+            ->assertSee('How a day\'s cash closes')
+            ->assertSee('Hand over your cash');
+
+        // An empty box: no amount, and the screen says so instead of offering a form.
+        $empty = salesperson($this->b1);
+        auth()->login($empty->fresh());
+
+        Livewire::test(CashHandoverCreate::class)
+            ->assertSet('amount', '')
+            ->assertSee('You have no cash to hand over')
+            ->assertDontSee('Record handover');
+    });
+
+    it('LIST: the addressed colleague finds the handover under "Waiting for you to count" and confirms the count RIGHT THERE — the same service, the money moves once', function () {
+        $giver = $this->salesperson;
+        $colleague = salesperson($this->b1);   // no receive token — any active colleague may count
+
+        cuifFund($this->ledger, $giver, 200);
+        $handover = app(CashHandoverService::class)->initiate($giver->fresh(), $colleague->fresh(), 200);
+
+        auth()->login($colleague->fresh());
+
+        // Before: the colleague must be able to FIND it (own rows + rows addressed to them).
+        Livewire::test(CashHandoverList::class)
+            ->assertViewHas('waitingForMe', fn ($waiting) => $waiting->count() === 1 && (int) $waiting->first()->id === (int) $handover->id)
+            ->assertViewHas('handovers', fn ($page) => $page->total() === 1, 'the row addressed to the colleague is visible to them')
+            ->assertSee('Waiting for you to count (1)')
+            ->assertSee('200.00');
+
+        // A count larger than the giver holds: the service's named refusal, rendered on the list.
+        Livewire::test(CashHandoverList::class)
+            ->set('counted.'.$handover->id, '999')
+            ->call('quickReceive', (int) $handover->id)
+            ->assertSet('countError', fn ($m) => str_contains($m, 'EXCEEDS') && str_contains($m, '200.00'));
+
+        expect($handover->fresh()->status)->toBe('pending');
+
+        // Someone else on the same branch is not the addressed counter — refused by the service.
+        $other = salesperson($this->b1);
+        auth()->login($other->fresh());
+
+        Livewire::test(CashHandoverList::class)
+            ->set('counted.'.$handover->id, '200')
+            ->call('quickReceive', (int) $handover->id)
+            ->assertSet('countError', fn ($m) => str_contains($m, 'not the addressed receiver'));
+
+        // The honest count: matched, the giver's box empties, the drawer takes it.
+        auth()->login($colleague->fresh());
+
+        Livewire::test(CashHandoverList::class)
+            ->set('counted.'.$handover->id, '200')
+            ->call('quickReceive', (int) $handover->id)
+            ->assertSet('notice', fn ($n) => str_contains($n, 'You counted 200.00') && str_contains($n, 'cash box is empty'))
+            ->assertViewHas('waitingForMe', fn ($waiting) => $waiting->count() === 0, 'counted — no longer waiting');
+
+        $drawer = CashAccount::where('account_type', 'branch')->where('branch_id', $this->b1->id)->first();
+
+        expect($handover->fresh()->status)->toBe(CashHandover::STATUS_MATCHED)
+            ->and(app(CashQueryService::class)->salespersonBalance($giver))->toBe(0.0)
+            ->and((float) $drawer->fresh()->current_balance)->toBe(200.0)
+            ->and(CashTransaction::where('reference_type', 'cash_handover')->where('reference_id', $handover->id)->count())->toBe(2, 'exactly one pair of legs');
     });
 
     it('CREATE + RECEIVE: the counter can be ANY active colleague of the branch — a salesperson counts too (owner decision 2026-12-29)', function () {
@@ -312,9 +382,12 @@ describe('closings — the breakdown, submit, the immutable view', function () {
                 && (float) $b['expected_closing_cash'] === 1300.0
                 && (float) $b['salesperson_residue'] === 300.0
                 && $b['window']['start']->format('Y-m-d H:i') === now()->toDateString().' 00:00')
-            ->assertSee('Expected closing cash')
+            // The figure is the ledger's as ever (decision 5) — only the words
+            // changed (the owner's report, 2026-12-29): "Should be in the
+            // drawer", and the residue line reads "not part of this count".
+            ->assertSee('Should be in the drawer')
             ->assertSee('1,300.00')
-            ->assertSee('never part of expected cash')
+            ->assertSee('not part of this count')
             ->assertSee('300.00')
             ->set('countedCash', '1250')
             ->assertSee('-50.00')
@@ -326,6 +399,68 @@ describe('closings — the breakdown, submit, the immutable view', function () {
         expect((float) $closing->expected_closing_cash)->toBe(1300.0)
             ->and((float) $closing->counted_cash)->toBe(1250.0)
             ->and((float) $closing->discrepancy)->toBe(-50.0);
+    });
+
+    it('CREATE — "Close the day": step 1 shows WHO still holds cash and what waits for the count, step 2 keeps the ledger figure, and the hints catch the owner\'s mismatch BEFORE it is saved', function () {
+        $supervisor = $this->supervisor;
+        $holder = $this->salesperson;
+
+        // Nothing sold, nothing handed over: the finished state reads green.
+        auth()->login($supervisor->fresh());
+
+        Livewire::test(CashClosingCreate::class)
+            ->assertViewHas('isToday', true)
+            ->assertViewHas('holders', fn ($h) => $h === [])
+            ->assertViewHas('pendingForMe', 0)
+            ->assertSee('Everyone has handed over')
+            ->assertSee('Step 1 of 2')
+            ->assertSee('Step 2 of 2');
+
+        // A salesperson still holding 300 — listed by name, NOT in the drawer's figure.
+        cuifFund($this->ledger, $holder, 300);
+
+        // …and a handover waiting for the SUPERVISOR's count.
+        $other = salesperson($this->b1);
+        cuifFund($this->ledger, $other, 500);
+        app(CashHandoverService::class)->initiate($other->fresh(), $supervisor->fresh(), 500);
+
+        Livewire::test(CashClosingCreate::class)
+            ->assertViewHas('holders', fn ($h) => collect($h)->contains('id', (int) $holder->id) && collect($h)->firstWhere('id', (int) $holder->id)['balance'] === 300.0)
+            ->assertViewHas('pendingForMe', 1)
+            ->assertSee('1 handover is waiting for YOUR count.')
+            ->assertSee($holder->full_name)
+            ->assertSee('still in their cash box — not in the drawer')
+            ->assertViewHas('breakdown', fn ($b) => (float) $b['expected_closing_cash'] === 0.0 && (float) $b['salesperson_residue'] === 800.0);
+
+        // THE OWNER'S CASE: "he handed over 3000, had 1000 left, but typed 500 as
+        // closing" — here the drawer should hold 0; typing a number that differs
+        // is told what it means before anything is saved.
+        $component = Livewire::test(CashClosingCreate::class);
+
+        $component->set('countedCash', '800')
+            ->assertSee('MORE than it should');
+
+        $component->set('countedCash', '0')
+            ->assertSee('exactly what it should');
+
+        $component->set('countedCash', '-50')
+            ->assertSee('short');
+
+        expect(CashClosing::count())->toBe(0, 'nothing saved by the hints');
+
+        // The supervisor holds cash too → their own line offers the hand-over.
+        cuifFund($this->ledger, $supervisor, 150);
+
+        Livewire::test(CashClosingCreate::class)
+            ->assertViewHas('myCash', 150.0)
+            ->assertSee('Hand over my cash');
+
+        // A past day: nobody's cash box is involved — step 1 says so.
+        Livewire::test(CashClosingCreate::class)
+            ->set('closingDate', now()->subDay()->toDateString())
+            ->assertViewHas('isToday', false)
+            ->assertViewHas('holders', fn ($h) => $h === [])
+            ->assertSee('A past day is closed from the drawer');
     });
 
     it('CREATE: the double-submit guard renders the named error; a future day and the salesperson are refused', function () {

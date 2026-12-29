@@ -79,8 +79,11 @@ class CashHandoverView extends Component
         $user = auth()->user();
 
         return view('livewire.cash.handovers.view', [
+            // The count form for the addressed receiver who may count
+            // (the policy: the receive token, or any active branch user).
             'canReceive' => $this->handover->status === CashHandover::STATUS_PENDING
-                && (int) $this->handover->to_user_id === (int) $user->id,
+                && (int) $this->handover->to_user_id === (int) $user->id
+                && $user->can('receive', $this->handover),
         ])->layout('layouts.app');
     }
 }

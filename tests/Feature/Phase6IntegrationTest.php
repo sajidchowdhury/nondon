@@ -142,6 +142,27 @@ function p6BranchAccount(Branch $branch): CashAccount
     return CashAccount::where('account_type', CashAccount::TYPE_BRANCH)->where('branch_id', $branch->id)->firstOrFail();
 }
 
+/**
+ * A PRE-DECISION pending expense — the shape approve()/reject() still serve
+ * (since the owner's decision of 2026-12-29 the real submit records AND
+ * pays; nothing creates a pending row any more).
+ */
+function p6LegacyPendingExpense(User $submitter, Branch $branch, string $category, float $amount, ?string $note = null): Expense
+{
+    return Expense::create([
+        'expense_number' => 'EXP-LEGACY-'.uniqid(),
+        'branch_id' => $branch->id,
+        'category' => $category,
+        'amount' => $amount,
+        'expense_date' => now()->toDateString(),
+        'description' => $note,
+        'submitted_by' => $submitter->id,
+        'submitted_at' => now(),
+        'created_at' => now(),
+        'status' => Expense::STATUS_PENDING,
+    ]);
+}
+
 function p6SalespersonAccount(User $user): ?CashAccount
 {
     return CashAccount::where('account_type', CashAccount::TYPE_SALESPERSON)->where('user_id', $user->id)->first();
@@ -322,10 +343,12 @@ describe('the cash lifecycle E2E — sale → collection → handover → closin
         p6MirrorIsLedger($sAccount, 'day 2 — mismatched handover (salesperson)');
         p6MirrorIsLedger($drawer, 'day 2 — mismatched handover (branch)');
 
-        // 11:00 — an expense submitted, then approved: the branch debit.
+        // 11:00 — an expense recorded AND paid in one step (the owner's
+        // decision of 2026-12-29): the branch debit — the supervisor holds
+        // no cash box, so the drawer pays.
         p6At('2026-12-21 11:00:00');
         $expense = $this->expenses->submit($v, $this->b1, expenseHead('Electricity'), 400, '2026-12-21', 'June bill');
-        [$approved, $expenseDebit] = $this->expenses->approve($expense->fresh(), $admin);
+        $expenseDebit = CashTransaction::where('reference_type', 'expense')->where('reference_id', $expense->id)->firstOrFail();
 
         expect((float) $expenseDebit->amount)->toBe(-400.0)
             ->and((float) $expenseDebit->balance_after)->toBe(9450.0)
@@ -393,12 +416,22 @@ describe('the cash lifecycle E2E — sale → collection → handover → closin
         // the right category.
         foreach ([
             'sale.complete' => 'sales', 'handover.initiate' => 'cash', 'handover.complete' => 'cash', 'handover.mismatch' => 'cash',
-            'cash.closing.submit' => 'cash', 'expense.submit' => 'expenses', 'expense.approve' => 'expenses', 'cash.discrepancy.resolve' => 'cash',
+            'cash.closing.submit' => 'cash', 'expense.submit' => 'expenses', 'cash.discrepancy.resolve' => 'cash',
         ] as $action => $category) {
             expect(AuditLog::where('action', $action)->count())->toBeGreaterThan(0, "{$action} audited");
 
             expect(AuditLog::where('action', $action)->where('category', '!=', $category)->count())->toBe(0, "{$action} category");
         }
+
+        // The booked expense's ONE audit entry carries its money facts (paid
+        // at once — the owner's decision of 2026-12-29: there is no separate
+        // approve entry any more). The `expense.approve` assertion the chain
+        // used to carry is replaced by these three on the money entry itself.
+        $expenseAudit = AuditLog::where('action', 'expense.submit')->firstOrFail();
+
+        expect((int) $expenseAudit->new_values['cash_transaction_id'])->toBe((int) $expenseDebit->id, 'the audit entry names the debit it wrote')
+            ->and($expenseAudit->new_values['status'])->toBe(Expense::STATUS_APPROVED)
+            ->and(AuditLog::where('action', 'expense.approve')->count())->toBe(0, 'no separate approval entry — the booking paid');
 
         expect(AuditLog::where('action', 'cash.discrepancy.resolve')->count())->toBe(2, 'closing + mismatch resolutions')
             ->and(AuditLog::where('action', 'cash.closing.submit')->count())->toBe(2);
@@ -425,10 +458,11 @@ describe('expense composition — approval is the money event, the next closing 
         $this->closings->submit($this->b1, $v, '2026-12-20', 2000);
 
         p6At(P6_DAY_2);
-        $approved = $this->expenses->submit($v, $this->b1, expenseHead('Repairs'), 600, '2026-12-21', 'fan');
-        $this->expenses->approve($approved->fresh(), $this->admin);
+        $approved = $this->expenses->submit($v, $this->b1, expenseHead('Repairs'), 600, '2026-12-21', 'fan', null, Expense::PAID_FROM_DRAWER);
 
-        $rejected = $this->expenses->submit($v, $this->b1, expenseHead('Misc'), 250, '2026-12-21', 'tea');
+        // Refusal is the fate of a PRE-DECISION pending row only (nothing
+        // creates one any more).
+        $rejected = p6LegacyPendingExpense($v, $this->b1, expenseHead('Misc'), 250, 'tea');
         $this->expenses->reject($rejected->fresh(), $this->admin, 'Not a branch expense');
 
         $rowsBefore = CashTransaction::count();
@@ -705,9 +739,14 @@ describe('audit completeness — every Phase 6 action inside its transaction', f
         $this->discrepancies->resolveClosing($closing->fresh(), $admin, 'shortage_accepted', 'audit');
         $this->discrepancies->resolveMismatch($handover->fresh(), $admin, 'shortage_accepted', 'audit');
 
-        $expense = $this->expenses->submit($v, $this->b1, expenseHead('Rent'), 100, '2026-12-20', 'audit');
+        // A booked expense is paid at once (the owner's decision of
+        // 2026-12-29) — its ONE audit entry is `expense.submit`. The settle
+        // actions below run on PRE-DECISION pending rows, the only rows they
+        // still serve.
+        $paid = $this->expenses->submit($v, $this->b1, expenseHead('Courier'), 20, '2026-12-20', 'audit');
+        $expense = p6LegacyPendingExpense($v, $this->b1, expenseHead('Rent'), 100, 'audit');
         $this->expenses->approve($expense->fresh(), $admin);
-        $rejected = $this->expenses->submit($v, $this->b1, expenseHead('Misc'), 50, '2026-12-20', 'audit');
+        $rejected = p6LegacyPendingExpense($v, $this->b1, expenseHead('Misc'), 50, 'audit');
         $this->expenses->reject($rejected->fresh(), $admin, 'audit');
 
         $supplier = Supplier::factory()->create();
@@ -723,7 +762,7 @@ describe('audit completeness — every Phase 6 action inside its transaction', f
         $expected = [
             ['handover.initiate', 'cash', $s->id], ['handover.complete', 'cash', $v->id], ['handover.mismatch', 'cash', $v->id],
             ['cash.closing.submit', 'cash', $v->id], ['cash.discrepancy.resolve', 'cash', $admin->id],
-            ['expense.submit', 'expenses', $v->id], ['expense.approve', 'expenses', $admin->id], ['expense.reject', 'expenses', $admin->id],
+            ['expense.submit', 'expenses', $v->id], ['expense.submit', 'expenses', $v->id], ['expense.approve', 'expenses', $admin->id], ['expense.reject', 'expenses', $admin->id],
             ['supplier.payment.record', 'purchasing', $admin->id], ['supplier.payment.confirm', 'purchasing', $admin->id], ['supplier.payment.reverse', 'purchasing', $admin->id],
             ['cash.account.opening_balance', 'cash', $admin->id], ['payment_method.update', 'catalog', $admin->id],
         ];
@@ -959,8 +998,7 @@ describe('fiscal-year gates', function () {
         $handover = $this->handovers->initiate($s, $v, 1000);
         $this->handovers->receive($handover->fresh(), $v, 1000);
         $this->closings->submit($this->b1, $v, '2026-12-20', 1000);
-        $expense = $this->expenses->submit($v, $this->b1, expenseHead('Rent'), 100, '2026-12-20', 'x');
-        $this->expenses->approve($expense->fresh(), $this->admin);
+        $this->expenses->submit($v, $this->b1, expenseHead('Rent'), 100, '2026-12-20', 'x', null, Expense::PAID_FROM_DRAWER);
         app(CashAccountService::class)->postOpeningBalance($this->admin, p6BranchAccount($this->b1), 10, 'x');
 
         expect(InventoryMovement::count())->toBe($before + $salesMovements, 'no handover / closing / expense / opening-balance wrote a movement')

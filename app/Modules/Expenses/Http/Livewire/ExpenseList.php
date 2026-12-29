@@ -105,6 +105,27 @@ class ExpenseList extends Component
 
         return view('livewire.expenses.list', [
             'expenses' => $query->paginate(25),
+            // Pre-decision rows are the only ones that can still be pending
+            // (the owner's decision of 2026-12-29: a booked expense is paid
+            // at once) — the "Pending" filter exists for those alone.
+            'hasLegacyPending' => Expense::query()->where('status', Expense::STATUS_PENDING)->when(! $isAdmin, fn ($q) => $q->where('branch_id', $user->assigned_branch_id))->exists(),
+            'statusLabel' => fn (Expense $expense) => match ($expense->status) {
+                Expense::STATUS_APPROVED => __('Paid'),
+                Expense::STATUS_REJECTED => __('Rejected'),
+                Expense::STATUS_PENDING => __('Waiting'),
+                default => ucfirst((string) $expense->status),
+            },
+            'payerLabel' => function (Expense $expense) {
+                if ($expense->status !== Expense::STATUS_APPROVED) {
+                    return;
+                }
+
+                if ($expense->paidFrom() === Expense::PAID_FROM_TILL) {
+                    return __('Cash in hand — :name', ['name' => $expense->submitter?->full_name ?? $expense->submitter?->username ?? '—']);
+                }
+
+                return __('Branch drawer');
+            },
             'isAdmin' => $isAdmin,
             'branches' => $isAdmin ? Branch::query()->orderBy('name')->get(['id', 'name', 'code']) : collect(),
             'dateFilterLocked' => ! $isAdmin,

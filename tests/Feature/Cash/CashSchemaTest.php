@@ -450,6 +450,12 @@ describe('expenses — the WF-22 document (docs/03 §3.14 EXACTLY)', function ()
         expect($columns)->not->toHaveKey('updated_at', 'docs/03 §3.14 defines created_at only');
     });
 
+    it('carries paid_from — the paying cash box (migration 000106): nullable, a closed two-word vocabulary', function () {
+        expect(cshColumnsOf('expenses'))->toHaveKey('paid_from')
+            ->and(cshColumnsOf('expenses')['paid_from']->is_nullable)->toBe('YES', 'NULL = a row from before the owner\'s decision — those were paid from the drawer')
+            ->and(cshCheckConstraint('expenses_paid_from_check', 'expenses'))->toContain("'till'")->toContain("'drawer'");
+    });
+
     it('enforces the three-state status CHECK with the docs/03 pending default', function () {
         expect(cshCheckConstraint('expenses_status_check', 'expenses'))
             ->toContain('pending')->toContain('approved')->toContain('rejected')

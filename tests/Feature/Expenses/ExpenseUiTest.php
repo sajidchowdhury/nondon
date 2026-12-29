@@ -26,19 +26,23 @@
 
 use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Cash\Models\CashTransaction;
+use App\Modules\Cash\Services\CashLedgerService;
 use App\Modules\Expenses\Http\Livewire\ExpenseCreate;
 use App\Modules\Expenses\Http\Livewire\ExpenseList;
 use App\Modules\Expenses\Http\Livewire\ExpenseView;
 use App\Modules\Expenses\Models\Expense;
 use App\Modules\Expenses\Models\ExpenseCategory;
 use App\Modules\Expenses\Services\ExpenseCategoryService;
+use App\Modules\Expenses\Services\ExpenseNumberService;
 use App\Modules\Expenses\Services\ExpenseService;
 use App\Modules\Organization\Models\Branch;
+use App\Modules\Organization\Services\FiscalYearService;
 use Database\Seeders\BranchSeeder;
 use Database\Seeders\FiscalYearSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\Compilers\BladeCompiler;
 use Livewire\Livewire;
@@ -65,12 +69,41 @@ function euiStatus(callable $actorFactory, string $route, array $params = []): i
     return $status;
 }
 
+/**
+ * A PENDING expense in the PRE-DECISION shape — the rows the legacy
+ * approve/reject screens still exist for (since the owner's decision of
+ * 2026-12-29 a booked expense is paid at once; nothing creates a pending
+ * row any more).
+ */
 function euiPending(?Branch $branch = null, ?string $category = 'Shop rent', float $amount = 1200, ?User $submitter = null): Expense
 {
     $branch ??= test()->b1;
     $submitter ??= supervisor($branch);
 
-    return app(ExpenseService::class)->submit($submitter, $branch, expenseHead($category), $amount, now()->toDateString(), 'eui fixture');
+    $today = now()->toDateString();
+    $number = DB::transaction(fn () => app(ExpenseNumberService::class)->generateNextExpenseNumber(app(FiscalYearService::class)->findContainingDate($today)));
+
+    return Expense::create([
+        'expense_number' => $number,
+        'branch_id' => $branch->id,
+        'category' => expenseHead($category),
+        'amount' => $amount,
+        'expense_date' => $today,
+        'description' => 'eui fixture',
+        'submitted_by' => $submitter->id,
+        'submitted_at' => now(),
+        'created_at' => now(),
+        'status' => Expense::STATUS_PENDING,
+    ]);
+}
+
+/** A PAID expense through the REAL submit (the only way an expense is born now). */
+function euiPaid(?Branch $branch = null, ?string $category = 'Shop rent', float $amount = 1200, ?User $submitter = null, ?string $paidFrom = null): Expense
+{
+    $branch ??= test()->b1;
+    $submitter ??= supervisor($branch);
+
+    return app(ExpenseService::class)->submit($submitter, $branch, expenseHead($category), $amount, now()->toDateString(), 'eui fixture', null, $paidFrom);
 }
 
 /*
@@ -104,8 +137,8 @@ describe('the five-role route matrix (docs/23 §3.5 — expense.submit / expense
     });
 
     it('LIST scopes by branch and pins non-admins to today; the admin filters by branch', function () {
-        euiPending(test()->b1);
-        euiPending(test()->b2, 'Rent', 500);
+        euiPaid(test()->b1);
+        euiPaid(test()->b2, 'Rent', 500);
 
         auth()->login($this->supervisor->fresh());
 
@@ -154,11 +187,48 @@ describe('the expense screens walk the real service path', function () {
 
         $expense = Expense::first();
 
-        expect($expense->status)->toBe(Expense::STATUS_PENDING)
+        expect($expense->status)->toBe(Expense::STATUS_APPROVED, 'recorded AND paid at once — the owner\'s decision of 2026-12-29')
+            ->and($expense->paid_from)->toBe(Expense::PAID_FROM_DRAWER, 'no cash box yet → the drawer paid')
+            ->and(CashTransaction::where('transaction_type', 'expense')->where('reference_id', $expense->id)->count())->toBe(1)
             ->and($expense->evidence_path)->not->toBeNull()
             ->and(Storage::disk('local')->exists($expense->evidence_path))->toBeTrue('stored on the PRIVATE disk')
             ->and(Storage::disk('public')->exists($expense->evidence_path))->toBeFalse()
             ->and($expense->expense_number)->toMatch('/^EXP-\d{2}-\d{5}$/');
+    });
+
+    it('CREATE: "Paid from" defaults to automatic; a booker holding 120 records a 10 taka expense and sees 110 — the service refusal renders verbatim when the box is too small', function () {
+        auth()->login($this->supervisor->fresh());
+        $till = app(CashLedgerService::class)->resolveSalespersonAccount($this->supervisor);
+        app(CashLedgerService::class)->post($till, CashTransaction::TYPE_SALE_COLLECTION, 120, 'sale', 9000001, $this->supervisor, 'eui fixture — cash in hand');
+        $rent = ExpenseCategory::query()->where('name', expenseHead('Shop rent'))->value('id');
+
+        // The screen knows the booker's cash in hand and defaults to automatic.
+        Livewire::test(ExpenseCreate::class)
+            ->assertSet('paidFrom', '')
+            ->assertSet('myCash', 120.0);
+
+        Livewire::test(ExpenseCreate::class)
+            ->set('categoryId', (string) $rent)
+            ->set('amount', '10')
+            ->call('submitExpense')
+            ->assertRedirect(route('expenses.show', Expense::first()));
+
+        expect((float) $till->fresh()->current_balance)->toBe(110.0, '"after sale i can see 120 … even after i make an expense of 10 taka" — 110 now')
+            ->and(Expense::first()->paid_from)->toBe(Expense::PAID_FROM_TILL);
+
+        // An explicit "my cash in hand" for more than the box holds: the
+        // service's named refusal surfaces on the form, nothing is written.
+        $expensesBefore = Expense::count();
+
+        Livewire::test(ExpenseCreate::class)
+            ->set('categoryId', (string) $rent)
+            ->set('amount', '500')
+            ->set('paidFrom', Expense::PAID_FROM_TILL)
+            ->call('submitExpense')
+            ->assertSet('errorMessage', fn ($m) => str_contains($m, 'not enough to pay 500.00'));
+
+        expect(Expense::count())->toBe($expensesBefore)
+            ->and((float) $till->fresh()->current_balance)->toBe(110.0);
     });
 
     it('CREATE: no head chosen — the form refuses before the service is asked', function () {
@@ -279,7 +349,7 @@ describe('the expense screens walk the real service path', function () {
 
         Livewire::test(ExpenseView::class, ['expense' => $expense])
             ->assertViewHas('canApprove', false)
-            ->assertSee('The Main Branch Admin approves or rejects expenses.')
+            ->assertSee('Booked before expenses began to be paid at once — the Main Branch Admin settles these.')
             ->call('approveExpense')
             ->assertForbidden();
 

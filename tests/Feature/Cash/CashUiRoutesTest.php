@@ -188,12 +188,15 @@ describe('the sidebar — the Cash group is gated per role', function () {
     it('shows the items each role may reach', function () {
         auth()->login(salesperson($this->b1));
         $page = $this->get(route('cash.handovers.index'));
-        $page->assertSee('Cash Handovers')->assertDontSee('Cash Discrepancies')->assertDontSee('Daily Closings')->assertDontSee('Cash Accounts & Ledger');
+        // The items are named by what the user DOES (the owner's report,
+        // 2026-12-29: hand-over and closing "seem confusing") — the sidebar
+        // reads "Hand over cash" and "Close the day".
+        $page->assertSee('Hand over cash')->assertDontSee('Cash Discrepancies')->assertDontSee('Close the day')->assertDontSee('Cash Accounts & Ledger');
         auth()->logout();
 
         auth()->login($this->supervisor->fresh());
         $page = $this->get(route('cash.handovers.index'));
-        $page->assertSee('Cash Handovers')->assertSee('Daily Closings')->assertSee('Cash Accounts & Ledger')->assertDontSee('Cash Discrepancies');
+        $page->assertSee('Hand over cash')->assertSee('Close the day')->assertSee('Cash Accounts & Ledger')->assertDontSee('Cash Discrepancies');
         auth()->logout();
 
         auth()->login(adminUser());

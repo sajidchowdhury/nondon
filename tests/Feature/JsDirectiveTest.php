@@ -2,6 +2,8 @@
 
 use App\Modules\Cash\Http\Livewire\Closings\CashClosingCreate;
 use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverCreate;
+use App\Modules\Cash\Models\CashTransaction;
+use App\Modules\Cash\Services\CashLedgerService;
 use App\Modules\Expenses\Http\Livewire\ExpenseCreate;
 use App\Modules\Organization\Models\Branch;
 use Database\Seeders\BranchSeeder;
@@ -61,6 +63,12 @@ it('renders translated strings as JS literals inside the confirm handlers of the
     $this->seed(FiscalYearSeeder::class);
     $branch = Branch::where('code', 'B1')->first();
     $supervisor = supervisor($branch);
+
+    // The hand-over form renders only when there is cash to hand over (the
+    // empty box gets a sentence instead of a form) — give the supervisor a
+    // cash box so the confirm handler under test is on the page.
+    $till = app(CashLedgerService::class)->resolveSalespersonAccount($supervisor);
+    app(CashLedgerService::class)->post($till, CashTransaction::TYPE_SALE_COLLECTION, 100, 'sale', 9000001, $supervisor, 'js directive fixture');
 
     $pages = [
         Livewire::actingAs($supervisor)->test(CashHandoverCreate::class)->html(),

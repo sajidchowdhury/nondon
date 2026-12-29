@@ -3,7 +3,7 @@
         <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('New Expense') }}</h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                {{ __('Book an expense your branch paid for. Nothing leaves the drawer until the Main Branch Admin approves it (WF-22).') }}
+                {{ __('Book something your branch paid for. It is recorded and paid at once — the money leaves the cash box you name.') }}
             </p>
         </div>
         <a href="{{ route('expenses.index') }}" wire:navigate class="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 mt-4 sm:mt-0">{{ __('Back to expenses') }}</a>
@@ -56,11 +56,23 @@
                     <x-ui.button type="button" variant="secondary" wire:click="$set('categoryModalOpen', true)" class="shrink-0" aria-label="{{ __('New expense head') }}">+ {{ __('New head') }}</x-ui.button>
                 </div>
             </x-ui.field>
-            <x-ui.field label="{{ __('Amount') }}" name="amount">
+            <x-ui.field label="{{ __('Amount') }}" name="amount" class="sm:col-span-2">
                 <x-ui.input type="number" step="0.01" min="0" wire:model="amount" class="mt-1" />
             </x-ui.field>
             <x-ui.field label="{{ __('Expense date') }}" name="expenseDate">
                 <x-ui.input type="date" wire:model="expenseDate" class="mt-1" />
+            </x-ui.field>
+            {{-- WHO PAYS (the owner's decision, 2026-12-29): the money leaves
+                 the booker's own cash in hand when it holds enough, the branch
+                 drawer otherwise — so "cash in hand" drops the moment the
+                 expense is recorded. The booker may name the box. --}}
+            <x-ui.field label="{{ __('Paid from') }}" name="paidFrom"
+                         hint="{{ __('Your cash in hand is :cash. Automatic uses it when you hold enough, otherwise the branch drawer.', ['cash' => number_format($myCash, 2)]) }}">
+                <x-ui.select wire:model="paidFrom" class="mt-1">
+                    <option value="">{{ __('Automatic (recommended)') }}</option>
+                    <option value="till">{{ __('My cash in hand — :cash', ['cash' => number_format($myCash, 2)]) }}</option>
+                    <option value="drawer">{{ __('The branch drawer') }}</option>
+                </x-ui.select>
             </x-ui.field>
             <x-ui.field label="{{ __('Description') }}" name="description" class="sm:col-span-2">
                 <x-ui.textarea wire:model="description" rows="3" class="mt-1" placeholder="{{ __('What was paid for, and for which part of the shop.') }}"></x-ui.textarea>
@@ -110,8 +122,8 @@
             <x-ui.button variant="ghost" wire:click="$set('categoryId', null); $set('amount', ''); $set('description', '')">{{ __('Clear') }}</x-ui.button>
             <x-ui.button
                 x-data
-                @click="$dispatch('confirm', { id: 'expense-submit', title: {{ Js::from(__('Submit this expense?')) }}, message: {{ Js::from(__('It goes to the Main Branch Admin for approval. The money leaves the branch drawer only when approved.')) }}, confirmText: {{ Js::from(__('Submit expense')) }} })">
-                {{ __('Submit expense') }}
+                @click="$dispatch('confirm', { id: 'expense-submit', title: {{ Js::from(__('Record this expense?')) }}, message: {{ Js::from(__('The amount leaves the cash box now. An expense cannot be changed afterwards.')) }}, confirmText: {{ Js::from(__('Record expense')) }} })">
+                {{ __('Record expense') }}
             </x-ui.button>
         </div>
     </x-ui.card>

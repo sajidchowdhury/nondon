@@ -2,6 +2,7 @@
 
 namespace App\Modules\Expenses\Http\Livewire;
 
+use App\Modules\Cash\Services\CashQueryService;
 use App\Modules\Expenses\Exceptions\ExpenseException;
 use App\Modules\Expenses\Models\Expense;
 use App\Modules\Expenses\Services\ExpenseCategoryService;
@@ -52,6 +53,18 @@ class ExpenseCreate extends Component
 
     public string $description = '';
 
+    /**
+     * WHOSE cash pays — '' (automatic: the booker's own cash in hand when it
+     * holds enough, the branch drawer otherwise), Expense::PAID_FROM_TILL or
+     * Expense::PAID_FROM_DRAWER. The owner's decision of 2026-12-29: an
+     * expense is paid the moment it is booked, and the booker's "cash in
+     * hand" must drop at once.
+     */
+    public string $paidFrom = '';
+
+    /** The booker's cash in hand — shown beside the choice. */
+    public float $myCash = 0.0;
+
     public $evidence = null;
 
     public ?string $errorMessage = null;
@@ -65,6 +78,7 @@ class ExpenseCreate extends Component
         $this->expenseDate = now()->toDateString();
         $this->evidenceMaxKb = (int) config('nondon.expenses.evidence_max_kb');
         $this->categories = app(ExpenseCategoryService::class)->options()->all();
+        $this->myCash = app(CashQueryService::class)->salespersonBalance(auth()->user());
     }
 
     /** "+" — create a head from the slide-over and select it. */
@@ -153,6 +167,7 @@ class ExpenseCreate extends Component
                 $this->expenseDate,
                 trim($this->description) !== '' ? trim($this->description) : null,
                 $this->evidence,
+                $this->paidFrom !== '' ? $this->paidFrom : null,
             );
         } catch (ExpenseException|ValidationException $e) {
             $this->errorMessage = $e instanceof ValidationException
@@ -162,7 +177,18 @@ class ExpenseCreate extends Component
             return;
         }
 
-        session()->flash('success', __('Expense :number submitted for approval.', ['number' => $expense->expense_number]));
+        $paidFromTill = $expense->paidFrom() === Expense::PAID_FROM_TILL;
+
+        session()->flash('success', $paidFromTill
+            ? __('Expense :number recorded — :amount paid from your cash in hand, which is now :cash.', [
+                'number' => $expense->expense_number,
+                'amount' => number_format((float) $expense->amount, 2),
+                'cash' => number_format(app(CashQueryService::class)->salespersonBalance($user), 2),
+            ])
+            : __('Expense :number recorded — :amount paid from the branch drawer.', [
+                'number' => $expense->expense_number,
+                'amount' => number_format((float) $expense->amount, 2),
+            ]));
 
         return redirect()->route('expenses.show', $expense);
     }

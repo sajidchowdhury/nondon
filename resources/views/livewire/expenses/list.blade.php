@@ -4,9 +4,9 @@
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Expenses') }}</h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 @if($isAdmin)
-                    {{ __('Every branch\'s expenses (WF-22). Approve to pay an expense out of its branch drawer, or reject with a reason.') }}
+                    {{ __('Every branch\'s expenses — each one is paid the moment it is booked.' . ($hasLegacyPending ? ' Entries still waiting were booked before this change and need your decision.' : '')) }}
                 @else
-                    {{ __('Your branch\'s expenses — submit one for the Main Branch Admin to approve (WF-22).') }}
+                    {{ __('Your branch\'s expenses — each one is paid the moment it is booked, from the booker\'s cash in hand or the branch drawer.' . ($hasLegacyPending ? ' Entries still waiting were booked before this change; the Main Branch Admin settles them.' : '')) }}
                 @endif
             </p>
         </div>
@@ -31,8 +31,10 @@
             <x-ui.field label="{{ __('Status') }}" class="w-full sm:w-44">
                 <x-ui.select wire:model.live="statusFilter">
                     <option value="">{{ __('All') }}</option>
-                    <option value="pending">{{ __('Pending') }}</option>
-                    <option value="approved">{{ __('Approved') }}</option>
+                    <option value="approved">{{ __('Paid') }}</option>
+                    @if($hasLegacyPending)
+                    <option value="pending">{{ __('Waiting (booked before this change)') }}</option>
+                    @endif
                     <option value="rejected">{{ __('Rejected') }}</option>
                 </x-ui.select>
             </x-ui.field>
@@ -69,7 +71,8 @@
                     <x-ui.table.th label="{{ __('Category') }}" />
                     <x-ui.table.th label="{{ __('Amount') }}" numeric />
                     <x-ui.table.th label="{{ __('Date') }}" />
-                    <x-ui.table.th label="{{ __('Submitted by') }}" />
+                    <x-ui.table.th label="{{ __('Booked by') }}" />
+                    <x-ui.table.th label="{{ __('Paid from') }}" />
                     <x-ui.table.th label="{{ __('Evidence') }}" />
                     <x-ui.table.th label="{{ __('Status') }}" />
                 </tr>
@@ -87,6 +90,7 @@
                     <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ number_format((float) $expense->amount, 2) }}</x-ui.table.td>
                     <x-ui.table.td>{{ $expense->expense_date->format('Y-m-d') }}</x-ui.table.td>
                     <x-ui.table.td>{{ $expense->submitter?->full_name ?? $expense->submitter?->username }}</x-ui.table.td>
+                    <x-ui.table.td>{{ $payerLabel($expense) ?? '—' }}</x-ui.table.td>
                     <x-ui.table.td>
                         @if($expense->evidence_path)
                         <x-ui.badge variant="gray">{{ __('Attached') }}</x-ui.badge>
@@ -103,11 +107,11 @@
                                 default     => 'gray',
                             };
                         @endphp
-                        <x-ui.badge :variant="$expenseVariant">{{ ucfirst($expense->status) }}</x-ui.badge>
+                        <x-ui.badge :variant="$expenseVariant">{{ $statusLabel($expense) }}</x-ui.badge>
                     </x-ui.table.td>
                 </tr>
                 @empty
-                <x-ui.table.empty :message="__('No expenses in this view yet.')" :colspan="$isAdmin ? 9 : 8" />
+                <x-ui.table.empty :message="__('No expenses in this view yet.')" :colspan="$isAdmin ? 10 : 9" />
                 @endforelse
             </tbody>
             <x-ui.skeleton-rows :rows="5" :cols="6" />

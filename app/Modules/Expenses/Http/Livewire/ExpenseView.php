@@ -46,7 +46,7 @@ class ExpenseView extends Component
             return;
         }
 
-        session()->flash('success', __('Expense :number approved — :amount left the branch drawer.', [
+        session()->flash('success', __('Expense :number settled — :amount left the branch drawer.', [
             'number' => $this->expense->expense_number,
             'amount' => number_format((float) $this->expense->amount, 2),
         ]));
@@ -93,6 +93,16 @@ class ExpenseView extends Component
             'cashRow' => $cashRow,
             'canApprove' => $user->can('approve', Expense::class),
             'isPending' => $this->expense->status === Expense::STATUS_PENDING,
+            // On screen the paid state reads "Paid" (the owner's decision of
+            // 2026-12-29 — an expense is paid when it is recorded).
+            'statusLabel' => match ($this->expense->status) {
+                Expense::STATUS_APPROVED => __('Paid'),
+                Expense::STATUS_REJECTED => __('Rejected'),
+                Expense::STATUS_PENDING => __('Waiting'),
+                default => ucfirst((string) $this->expense->status),
+            },
+            'paidFromLabel' => $this->expense->paidFrom() === Expense::PAID_FROM_TILL ? __('Cash in hand') : __('Branch drawer'),
+            'payerLabel' => $this->expense->paidFrom() === Expense::PAID_FROM_TILL ? __('their cash in hand') : __('the branch drawer'),
         ])->layout('layouts.app');
     }
 }

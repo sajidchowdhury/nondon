@@ -169,6 +169,25 @@ class ExpenseException extends RuntimeException
         ));
     }
 
+    public static function invalidPaidFrom(string $paidFrom): self
+    {
+        return new self(sprintf(
+            'Expense refused: "%s" is not a cash box an expense can be paid from — '
+            .'use "till" (the booker\'s own cash in hand) or "drawer" (the branch drawer).',
+            $paidFrom
+        ));
+    }
+
+    public static function tillTooSmall(float $held, float $amount): self
+    {
+        return new self(sprintf(
+            'Expense refused: your cash in hand holds %s — not enough to pay %s from it. '
+            .'Pay it from the branch drawer instead (you cannot pay out cash you do not hold).',
+            number_format($held, 2),
+            number_format($amount, 2)
+        ));
+    }
+
     public static function notPending(Expense $expense): self
     {
         return new self(sprintf(
@@ -191,7 +210,7 @@ class ExpenseException extends RuntimeException
     public static function cashAccountMissing(Branch $branch): self
     {
         return new self(sprintf(
-            'Expense approval refused: branch #%d (%s) has no %s cash account to debit — '
+            'Expense refused: branch #%d (%s) has no %s cash account to pay from — '
             .'physical branches are seeded one \'branch\' account each (the 5.4 hand-off) and '
             .'the online channel one \'online_channel\' account (Phase 4).',
             $branch->id,
