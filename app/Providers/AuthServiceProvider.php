@@ -150,5 +150,13 @@ class AuthServiceProvider extends ServiceProvider
         Gate::define('manage-printer-settings', function ($user) {
             return $user->hasRole('main_branch_admin');
         });
+
+        // Gate: The Shop Guide (2026-12-29) — the owner's in-app documentation
+        // of the whole workflow, rendered as pages inside the app. The owner's
+        // words: "only main branch admin can see this from dashboard". One
+        // gate owns the sidebar item, the dashboard banner and both pages.
+        Gate::define('view-guide', function ($user) {
+            return $user->hasRole('main_branch_admin');
+        });
     }
 }

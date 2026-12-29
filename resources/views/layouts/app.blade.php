@@ -63,6 +63,11 @@
             <nav class="scrollbar-thin flex-1 space-y-6 overflow-y-auto px-2 py-3" aria-label="{{ __('Main navigation') }}">
                 <x-ui.sidebar-group title="{{ __('Overview') }}">
                     <x-ui.sidebar-item href="{{ route('dashboard') }}" icon="layout-dashboard" label="{{ __('Dashboard') }}" :active="request()->routeIs('dashboard')" />
+                    {{-- The Shop Guide (2026-12-29): the owner's in-app documentation —
+                         the Main Branch Admin's alone (Gate::view-guide). --}}
+                    @can('view-guide')
+                    <x-ui.sidebar-item href="{{ route('guide.index') }}" icon="book-open" label="{{ __('Shop Guide') }}" :active="request()->routeIs('guide.*')" />
+                    @endcan
                 </x-ui.sidebar-group>
 
                 <x-ui.sidebar-group title="{{ __('Sales') }}">

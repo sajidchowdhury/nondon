@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Livewire\Guide\GuideChapter;
+use App\Http\Livewire\Guide\GuideHome;
 use App\Modules\Audit\Http\Livewire\AuditLogList;
 use App\Modules\Audit\Http\Livewire\AuditLogView;
 use App\Modules\Cash\Http\Livewire\Accounts\CashAccountBrowser;
@@ -15,13 +17,13 @@ use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverList;
 use App\Modules\Cash\Http\Livewire\Handovers\CashHandoverView;
 use App\Modules\Catalog\Http\Controllers\ProductSearchController;
 use App\Modules\Catalog\Http\Controllers\ProductTemplateController;
-use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Http\Livewire\Products\ProductCreate;
 use App\Modules\Catalog\Http\Livewire\Products\ProductEdit;
 use App\Modules\Catalog\Http\Livewire\Products\ProductImageUpload;
 use App\Modules\Catalog\Http\Livewire\Products\ProductImport;
 use App\Modules\Catalog\Http\Livewire\Products\ProductList;
 use App\Modules\Catalog\Http\Livewire\Products\ProductView;
+use App\Modules\Catalog\Models\Product;
 use App\Modules\Courier\Http\Livewire\Settlements\CourierSettlementCreate;
 use App\Modules\Courier\Http\Livewire\Settlements\CourierSettlementList;
 use App\Modules\Courier\Http\Livewire\Settlements\CourierSettlementView;
@@ -31,8 +33,6 @@ use App\Modules\Customers\Http\Livewire\Customers\CustomerList;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerMerge;
 use App\Modules\Customers\Http\Livewire\Customers\CustomerView;
 use App\Modules\DamagedStock\Http\Controllers\DamageReportController;
-use App\Modules\Inventory\Models\Garment;
-use App\Modules\Organization\Models\Branch;
 use App\Modules\DamagedStock\Http\Livewire\DamagedStockBrowser;
 use App\Modules\DamagedStock\Http\Livewire\DamageReportCreate;
 use App\Modules\DamagedStock\Http\Livewire\DamageReportList;
@@ -62,6 +62,7 @@ use App\Modules\Inventory\Http\Livewire\Stock\GarmentHistory;
 use App\Modules\Inventory\Http\Livewire\Stock\ReservationBoard;
 use App\Modules\Inventory\Http\Livewire\Stock\StockAvailability;
 use App\Modules\Inventory\Http\Livewire\Stock\StockOverview;
+use App\Modules\Inventory\Models\Garment;
 use App\Modules\Online\Http\Controllers\DispatchSlipController;
 use App\Modules\Online\Http\Controllers\OnlineOrderController;
 use App\Modules\Online\Http\Livewire\Orders\OnlineOrderCreate;
@@ -73,6 +74,7 @@ use App\Modules\Organization\Http\Livewire\Branches\BranchList;
 use App\Modules\Organization\Http\Livewire\FiscalYears\FiscalYearCreate;
 use App\Modules\Organization\Http\Livewire\FiscalYears\FiscalYearList;
 use App\Modules\Organization\Http\Livewire\FiscalYears\FiscalYearView;
+use App\Modules\Organization\Models\Branch;
 use App\Modules\Purchasing\Http\Controllers\LabelPrintSheetController;
 use App\Modules\Purchasing\Http\Livewire\Labels\PrintLabels;
 use App\Modules\Purchasing\Http\Livewire\Payments\SupplierPaymentCreate;
@@ -174,6 +176,15 @@ Route::middleware('auth')->group(function () {
     })->name('logout');
 
     Route::get('/dashboard', Dashboard::class)->name('dashboard');
+
+    // The Shop Guide (2026-12-29): the owner's in-app documentation of the
+    // whole workflow — plain words and diagrams, a normal non-tech person is
+    // the reader. The Main Branch Admin's alone (Gate::view-guide — their
+    // words: "only main branch admin can see this from dashboard"). Static
+    // paths beside the dashboard; {slug} is its own prefix, no sibling
+    // binding ambiguity.
+    Route::get('/guide', GuideHome::class)->name('guide.index');
+    Route::get('/guide/{slug}', GuideChapter::class)->name('guide.show');
 
     // POS interface (Session 3.3)
     Route::get('/pos', PointOfSale::class)->name('pos.index');
@@ -430,7 +441,7 @@ Route::middleware('auth')->group(function () {
         // available stock. The create screen's Alpine picker queries it
         // directly — a 1000-product catalog stays instant. Fixed path before
         // the {transfer} wildcard below; gated like the create surface.
-        Route::get('/product-search', function (\Illuminate\Http\Request $request) {
+        Route::get('/product-search', function (Request $request) {
             abort_unless(auth()->user()?->can('create', TransferRequest::class), 403);
 
             $fromBranchId = (int) $request->query('from_branch_id', '0');
