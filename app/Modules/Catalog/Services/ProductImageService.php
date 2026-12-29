@@ -119,13 +119,17 @@ class ProductImageService
      */
     public function safeName(string $original, array $allowed): ?string
     {
-        $name = basename(str_replace('\\', '/', $original));
-        $name = trim($name);
+        // A BARE file name only. No basename() here on purpose: stripping a
+        // path would silently accept "../evil.png" and "folder/001.png" under
+        // their last segment, where the contract (and the test) says refuse —
+        // browsers send bare names, so anything with a separator is spoofed.
+        $name = trim($original);
 
         if ($name === '' || $name[0] === '.') {
             return null;
         }
 
+        // Letters, digits, dot, underscore and dash only — "/" and "\" fail here.
         if (preg_match('/^[A-Za-z0-9._-]{1,250}$/', $name) !== 1) {
             return null;
         }

@@ -4,7 +4,6 @@
     $money = fn ($v) => config('app.currency_symbol').number_format((float) $v, 2, '.', '');
     $emoji = fn (string $category) => str_contains(strtolower($category), 'bridal') ? '👰'
         : (in_array(strtolower($category), ['new', 'party', 'eid'], true) ? '✨' : '👗');
-    $saleCount = $todaySales;
 @endphp
 {{--
     Boutique POS (docs/30) — layout modelled on the owner's mockup, now wearing
@@ -30,43 +29,83 @@
         cat: 'all',
         ddOpen: false,
         hl: 0,
-        results: {{ count($searchResults) }},
+        hits: [],
+        exact: null,
+        forQuery: null,
+        searching: false,
+        controller: null,
+        timer: null,
+        money(v) { return {{ Js::from(config('app.currency_symbol')) }} + Number(v).toFixed(2); },
+        cancel() {
+            clearTimeout(this.timer);
+            if (this.controller) this.controller.abort();
+            this.hits = []; this.exact = null; this.ddOpen = false; this.forQuery = null;
+        },
+        async search(q) {
+            q = (q || '').trim();
+            clearTimeout(this.timer);
+            if (this.controller) this.controller.abort();
+            if (! q) { this.cancel(); return; }
+            this.controller = new AbortController();
+            this.timer = setTimeout(async () => {
+                this.searching = true;
+                try {
+                    const res = await fetch('{{ route('pos.search') }}?q=' + encodeURIComponent(q), {
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        signal: this.controller.signal,
+                    });
+                    const data = await res.json();
+                    this.hits = data.results ?? [];
+                    this.exact = data.exact ?? null;
+                    this.forQuery = q;
+                    this.hl = 0;
+                    this.ddOpen = this.hits.length > 0 || !! this.exact;
+                } catch (e) {
+                    if (e.name !== 'AbortError') { this.hits = []; this.exact = null; this.ddOpen = false; this.forQuery = null; }
+                } finally {
+                    this.searching = false;
+                }
+            }, 200);
+        },
+        async pick(i) {
+            const hit = this.hits[i];
+            if (! hit) return;
+            this.ddOpen = false;
+            await this.$wire.addByProductAndSize(hit.product_id, hit.size_id);
+            if (this.$refs.scan) this.search(this.$refs.scan.value);
+        },
+        // The typed text as a tag/serial/first hit — the server path. The dropdown
+        // never answers for it afterwards: a scanner's Enter arrives before the
+        // 200 ms debounce even fires, and the box must be empty for the next scan.
+        async submitTag(value) {
+            this.cancel();
+            await this.$wire.lookupSubmit(value);
+            if (! this.$wire.scanInput && this.$refs.scan) this.$refs.scan.value = '';
+        },
+        async enter() {
+            const value = this.$refs.scan ? this.$refs.scan.value : '';
+            const fresh = this.forQuery === value.trim();
+            if (fresh && this.exact) { await this.submitTag(value); return; }
+            if (fresh && this.hits.length > 0) { await this.pick(this.hl); return; }
+            await this.submitTag(value);
+        },
         goPanel() { this.tab = 'sale'; this.$nextTick(() => this.$refs.panel && this.$refs.panel.scrollIntoView({ behavior: 'smooth', block: 'start' })); }
     }"
     @keydown.f2.prevent="$refs.scan && $refs.scan.focus()"
     @keydown.f4.prevent="$wire.holdSale()"
     @keydown.f6.prevent="tab = 'customer'; $nextTick(() => $refs.phone && $refs.phone.focus())"
     @keydown.f9.prevent="if ($wire.cartItems.length) $wire.proceedToCheckout()"
-    x-effect="results = $wire.searchResults.length"
     @keydown.escape.window="ddOpen = false"
     @click="ddOpen = false"
     @click.outside="ddOpen = false"
     class="npos relative"
 >
-    {{-- ───────────── Header: title, branch, the day so far, sale type ───────────── --}}
+    {{-- ───────────── Header: the title only (the branch/today line and the
+         Retail/Wholesale toggle were removed at the owner's request, 2026-12-29;
+         saleType stays 'retail' — one selling price, ADR-014) ───────────── --}}
     <div class="npos-head">
         <div>
             <h1 class="npos-title">{{ __('Point of Sale') }}</h1>
-            <p class="npos-sub">
-                <x-ui.icon name="building-2" />
-                @if($branchName)
-                    {{ $branchName }}
-                @else
-                    {{ __('No active branch assigned.') }}
-                @endif
-                <span class="npos-dot">·</span>
-                <span>{{ __('Today') }}: <b>{{ $todaySales }}</b> {{ $saleCount === 1 ? __('sale') : __('sales') }} · <b>{{ $money($todayCollected) }}</b> {{ __('collected') }}</span>
-            </p>
-        </div>
-        <div class="npos-seg w-fit" role="group" aria-label="{{ __('Sale type') }}">
-            <label class="cursor-pointer">
-                <input type="radio" wire:model="saleType" value="retail" class="sr-only">
-                <span>{{ __('Retail') }}</span>
-            </label>
-            <label class="cursor-pointer">
-                <input type="radio" wire:model="saleType" value="wholesale" class="sr-only">
-                <span>{{ __('Wholesale') }}</span>
-            </label>
         </div>
     </div>
 
@@ -81,51 +120,54 @@
                     inputmode="text"
                     autocomplete="off"
                     autofocus
-                    wire:model.live.debounce.300ms="searchTerm"
-                    wire:input.debounce.300ms="searchProducts"
-                    @focus="ddOpen = true"
-                    @keydown.enter.prevent="ddOpen && hl > 0 && $refs['result' + hl] ? $refs['result' + hl].click() : $wire.lookupSubmit($refs.scan.value)"
-                    @keydown.arrow-down.prevent="hl = Math.min(hl + 1, results - 1)"
+                    @input="search($el.value)"
+                    @focus="if (hits.length) ddOpen = true"
+                    @keydown.enter.prevent="enter()"
+                    @keydown.arrow-down.prevent="if (hits.length) { ddOpen = true; hl = Math.min(hl + 1, hits.length - 1) }"
                     @keydown.arrow-up.prevent="hl = Math.max(hl - 1, 0)"
                     placeholder="{{ __('Scan the tag, or type the dress name / code — NND-25-00001, 25-00001, Rose Bloom') }}"
                 >
-                <span wire:loading wire:target="searchTerm" class="npos-spin">
+                <span x-show="searching" x-cloak class="npos-spin">
                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" /><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4z" /></svg>
                 </span>
                 <kbd class="npos-kbd hidden sm:inline-block">F2</kbd>
             </div>
 
-            {{-- Matches at this branch (server-rendered; Alpine keeps the highlight) --}}
-            @if(! empty($searchResults))
-                <div x-show="ddOpen" x-cloak class="npos-dd" role="listbox">
-                    <p class="npos-ddhead">{{ __('Matches at your branch') }}</p>
-                    @foreach($searchResults as $i => $row)
-                        <button
-                            type="button"
-                            x-ref="result{{ $i }}"
-                            role="option"
-                            wire:click="addByGarmentId({{ $row['garment_id'] }})"
-                            @click="ddOpen = false"
-                            @mouseenter="hl = {{ $i }}"
-                            class="npos-ddrow"
-                            :class="hl === {{ $i }} ? 'npos-ddrow-hl' : ''"
-                        >
-                            <span class="min-w-0 flex-1">
-                                <span class="npos-ddname">
-                                    {{ $row['product_name'] }}
-                                    @if($row['size_label'])
-                                        <span class="ml-1 rounded border px-1.5 py-0.5 text-[11px] font-medium" style="border-color: var(--nline); color: var(--nmut);">{{ $row['size_label'] }}</span>
-                                    @endif
-                                </span>
-                                <span class="npos-ddcode">{{ $row['barcode'] }} · {{ $row['serial'] }}</span>
+            {{-- Matches at this branch — ONE row per dress × size with the piece count
+                 (the owner's complaint: a size with 10 pieces showed 10 identical lines);
+                 a full tag code/serial shows that exact piece first. Alpine-rendered from
+                 the /pos/search feed: a search never re-renders the dress wall. --}}
+            <div x-show="ddOpen && (hits.length > 0 || exact)" x-cloak class="npos-dd" role="listbox">
+                <p class="npos-ddhead">{{ __('Matches at your branch') }}</p>
+                <template x-if="exact">
+                    <button type="button" role="option" @click="enter()" @mouseenter="hl = 0" class="npos-ddrow npos-ddrow-hl">
+                        <span class="min-w-0 flex-1">
+                            <span class="npos-ddname">
+                                <span x-text="exact.product_name"></span>
+                                <span x-show="exact.size_label" class="ml-1 rounded border px-1.5 py-0.5 text-[11px] font-medium" style="border-color: var(--nline); color: var(--nmut);" x-text="exact.size_label"></span>
                             </span>
-                            <span class="npos-ddprice">{{ $money($row['price']) }}</span>
-                            <span class="npos-ddadd">{{ __('Add') }}</span>
-                        </button>
-                    @endforeach
-                    <p class="npos-ddfoot">{{ __('↑ ↓ choose · Enter adds the highlighted (or the first) · Esc closes · an exact tag code is added instantly') }}</p>
-                </div>
-            @endif
+                            <span class="npos-ddcode" x-text="'↵ ' + exact.barcode + ' · ' + exact.serial"></span>
+                        </span>
+                        <span class="npos-ddadd">{{ __('Add this tag') }}</span>
+                    </button>
+                </template>
+                <template x-for="(hit, i) in hits" :key="hit.key">
+                    <button type="button" role="option" @click="pick(i)" @mouseenter="hl = i"
+                            class="npos-ddrow" :class="hl === i ? 'npos-ddrow-hl' : ''">
+                        <span class="min-w-0 flex-1">
+                            <span class="npos-ddname">
+                                <span x-text="hit.product_name"></span>
+                                <span x-show="hit.size_label" class="ml-1 rounded border px-1.5 py-0.5 text-[11px] font-medium" style="border-color: var(--nline); color: var(--nmut);" x-text="hit.size_label"></span>
+                                <span class="npos-ddstock ml-2" x-text="hit.available + (hit.available === 1 ? ' pc' : ' pcs')"></span>
+                            </span>
+                            <span class="npos-ddcode" x-text="hit.product_code"></span>
+                        </span>
+                        <span class="npos-ddprice" x-text="money(hit.price)"></span>
+                        <span class="npos-ddadd">{{ __('Add one') }}</span>
+                    </button>
+                </template>
+                <p class="npos-ddfoot">{{ __('↑ ↓ choose · Enter adds the highlighted (a full tag code adds that tag) · Esc closes') }}</p>
+            </div>
         </div>
 
         <button type="button" wire:click="holdSale" wire:loading.attr="disabled" class="npos-ghostbtn shrink-0">

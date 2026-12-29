@@ -95,12 +95,12 @@ describe('layout switch', function () {
         [$product, $price] = productWithPrice(1000, 900);
         boutiqueSizedGarment($branch, $product);
 
+        // The fast-movers strip only exists once something sold today (pinned below).
         $this->actingAs(salesperson($branch))
             ->get(route('pos.index'))
             ->assertStatus(200)
             ->assertSee('Point of Sale')
             ->assertSee('Dress wall')
-            ->assertSee('Fast movers today')
             ->assertSee($product->name)
             ->assertDontSee('Complete Sale'); // the collect pane is closed until "Collect"
     });
@@ -108,13 +108,72 @@ describe('layout switch', function () {
     it('falls back to the classic two-column screen when the switch says so', function () {
         config(['nondon.pos.layout' => 'classic']);
         $branch = Branch::where('code', 'B1')->first();
+        [$product, $price] = productWithPrice(1000, 900);
+        boutiqueSizedGarment($branch, $product);
 
+        // An empty cart shows the classic empty line; the checkout button is
+        // inside the cart block and appears with the first piece.
         $this->actingAs(salesperson($branch))
             ->get(route('pos.index'))
             ->assertStatus(200)
             ->assertSee('Point of Sale')
             ->assertSee('Search by product or barcode')
+            ->assertSee('Scan a barcode or search to add items.')
+            ->assertDontSee('Dress wall')
+            ->assertDontSee('Proceed to Checkout');
+
+        Livewire::actingAs(salesperson($branch))
+            ->test(PointOfSale::class)
+            ->call('addByProductAndSize', $product->id, null)
             ->assertSee('Proceed to Checkout');
+    });
+});
+
+describe('the lookup bar and the header — owner report, 2026-12-29', function () {
+    it('shows the title alone: no Retail/Wholesale toggle and no branch-and-today line', function () {
+        $branch = Branch::where('code', 'B1')->first();
+
+        $this->actingAs(salesperson($branch))
+            ->get(route('pos.index'))
+            ->assertStatus(200)
+            ->assertSee('Point of Sale')
+            ->assertDontSee('Retail')
+            ->assertDontSee('Wholesale')
+            ->assertDontSee('collected');
+    });
+
+    it('feeds the dropdown from /pos/search in Alpine — a keystroke never re-renders the dress wall', function () {
+        $branch = Branch::where('code', 'B1')->first();
+
+        $html = $this->actingAs(salesperson($branch))->get(route('pos.index'))->assertStatus(200)->getContent();
+
+        expect($html)->toContain("fetch('".route('pos.search')."?q='")
+            ->toContain('@input="search($el.value)"')
+            ->toContain('this.$wire.lookupSubmit(value)')                                   // the tag/serial path still goes through the component
+            ->toContain('this.$wire.addByProductAndSize(hit.product_id, hit.size_id)')       // one row = product × size, one tap = one piece
+            ->not->toContain('wire:model.live')                                              // no Livewire round-trip per keystroke
+            ->not->toContain('$wire.searchResults');                                         // the per-piece list is gone from this screen
+    });
+});
+
+describe('the collect pane renders its payment chips and the note toggle', function () {
+    it('shows every active payment method and both note labels — the "Undefined constant noteOpen" crash is gone', function () {
+        $branch = Branch::where('code', 'B1')->first();
+        [$product, $price] = productWithPrice(1000, 900);
+        $garment = boutiqueSizedGarment($branch, $product);
+
+        Livewire::actingAs(salesperson($branch))
+            ->test(Checkout::class)
+            ->dispatch('openCheckout', boutiquePayload([$garment]))
+            ->assertSee('Complete Sale')
+            ->assertSee('Collection method')
+            ->assertSee('Cash')
+            ->assertSee('bKash')
+            ->assertSee('Nagad')
+            ->assertSee('Card')
+            ->assertSee('Add a note (gift wrap, alterations…)')
+            ->assertSee('Hide note')
+            ->assertSee('e.g. hem shortening by Friday');
     });
 });
 
@@ -223,6 +282,8 @@ describe('dress wall data', function () {
 
         Livewire::actingAs($salesperson)
             ->test(PointOfSale::class)
+            ->assertSee('Fast movers today')      // the strip appears with the day's first sale
+            ->assertSee($product->name)
             ->assertViewHas('fastMovers', fn ($fm) => count($fm) === 1 && $fm[0]['id'] === $product->id && $fm[0]['sold'] === 1)
             ->assertViewHas('todaySales', 1)
             ->assertViewHas('todayCollected', '1000.00');
@@ -320,8 +381,9 @@ describe('tiles, chips and the stepper', function () {
             ->call('applyDiscountToGroup', $first->id);
 
         $cart = collect($component->get('cartItems'));
+        $payable = $cart->reduce(fn ($sum, $row) => bcadd($sum, $row['final_price'], 2), '0.00'); // the public rows carry the net price
         expect($cart->pluck('applied_discount')->unique()->values()->all())->toEqual(['100.00'])
-            ->and($component->instance()->cartState()->total())->toBe('1800.00');
+            ->and($payable)->toBe('1800.00');
 
         $component->set("discountInputs.{$first->id}", '200')
             ->call('applyDiscountToGroup', $first->id)

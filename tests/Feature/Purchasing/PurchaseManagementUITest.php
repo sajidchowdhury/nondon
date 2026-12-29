@@ -88,13 +88,13 @@ describe('purchase create — UI access', function () {
         $response->assertStatus(200);
         $response->assertSee('Select supplier');
         $response->assertSee('Fiscal Year');
-        $response->assertSee('Line Items');
+        $response->assertSee('Cart'); // the quick-entry rework (owner request 2026-12-28) renamed "Line Items"
     });
 
     it('shows unit cost fields for admin', function () {
         $admin = adminUser();
         $response = $this->actingAs($admin)->get(route('purchases.create'));
-        $response->assertSee('Unit Cost');
+        $response->assertSee('Purchase Price'); // the quick-entry cart names the cost "Purchase Price" (the sales price sits beside it)
         $response->assertSee('Grand Total');
     });
 });

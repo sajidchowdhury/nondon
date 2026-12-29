@@ -181,6 +181,47 @@ class StockQueryService
     }
 
     /**
+     * The POS typeahead: sellable stock at a branch GROUPED by product × size —
+     * ONE row per dress and size with the piece count ("Rose Bloom · 34 · 10 pcs"),
+     * never one row per piece (the owner's complaint: a size with 10 pieces showed
+     * 10 identical lines). Same branch/status scoping and LIKE escaping as
+     * searchSellableAtBranch(); prices are resolved in one batch by the caller.
+     *
+     * @return SupportCollection<int, object{product_id:int, product_size_id:int|null, product_name:string, product_code:string, size_label:?string, available:int, garment_id:int}>
+     */
+    public function searchSellableGroupsAtBranch(string $term, Branch $branch, int $limit = 12): SupportCollection
+    {
+        $term = trim($term);
+        if ($term === '') {
+            return new SupportCollection;
+        }
+
+        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
+
+        $matchingProductIds = Product::query()
+            ->where('name', 'ILIKE', $like)
+            ->orWhere('code', 'ILIKE', $like)
+            ->select('id');
+
+        return Garment::query()
+            ->selectRaw('garments.product_id, garments.product_size_id, COUNT(*) as available, MIN(garments.id) as garment_id')
+            ->selectRaw('MIN(products.name) as product_name, MIN(products.code) as product_code, MIN(product_sizes.size_label) as size_label')
+            ->join('products', 'products.id', '=', 'garments.product_id')
+            ->leftJoin('product_sizes', 'product_sizes.id', '=', 'garments.product_size_id')
+            ->forBranch($branch->id)
+            ->whereIn('garments.current_status', [Garment::STATUS_AVAILABLE, Garment::STATUS_CLEARANCE])
+            ->where(function ($query) use ($like, $matchingProductIds) {
+                $query->where('garments.barcode', 'ILIKE', $like)
+                    ->orWhere('garments.fiscal_year_serial', 'ILIKE', $like)
+                    ->orWhereIn('garments.product_id', $matchingProductIds);
+            })
+            ->groupBy('garments.product_id', 'garments.product_size_id')
+            ->orderByRaw('MIN(products.name), MIN(product_sizes.size_label)')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
      * The POS "dress wall": how many sellable pieces of each product/size sit
      * at a branch. ONE aggregate query (no garment rows cross the wire).
      *

@@ -329,11 +329,13 @@ class Garment extends Model
     }
 
     /**
-     * Get the status label for display.
+     * The display label of a status — static so a list can label a status
+     * WITHOUT instantiating a Garment (ADR-020's writer guard flags any
+     * `new Garment` + status fill outside InventoryMovementService).
      */
-    public function getStatusLabelAttribute(): string
+    public static function statusLabel(string $status): string
     {
-        return match ($this->current_status) {
+        return match ($status) {
             self::STATUS_AVAILABLE => __('Available'),
             self::STATUS_RESERVED => __('Reserved'),
             self::STATUS_IN_TRANSIT => __('In Transit'),
@@ -345,8 +347,16 @@ class Garment extends Model
             self::STATUS_CLEARANCE => __('Clearance'),
             self::STATUS_DISPOSED => __('Disposed'),
             self::STATUS_RETURNED_TO_SUPPLIER => __('Returned to Supplier'),
-            default => ucfirst($this->current_status),
+            default => ucfirst($status),
         };
+    }
+
+    /**
+     * Get the status label for display.
+     */
+    public function getStatusLabelAttribute(): string
+    {
+        return self::statusLabel((string) $this->current_status);
     }
 
     /**

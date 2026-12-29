@@ -9,7 +9,6 @@ use Database\Seeders\FiscalYearSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
-use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 beforeEach(function () {
     $this->seed(RolePermissionSeeder::class);
@@ -19,14 +18,16 @@ beforeEach(function () {
 });
 
 /**
- * Wrap a fake upload as Livewire's temporary upload so wire:model bindings
- * behave like the real drop flow.
+ * A fake image for the drop zone. Hand it to ->set('files', […]) as a plain
+ * UploadedFile: Livewire's test harness then runs the REAL upload pipeline
+ * (_startUpload → the temporary file on its unit-test disk → _finishUpload),
+ * which is what the browser does. Building the TemporaryUploadedFile by hand
+ * (the first version of this helper) skipped that and hit
+ * "Disk [tmp-for-tests] does not have a configured driver".
  */
-function liveImage(string $name, int $kb = 20): TemporaryUploadedFile
+function liveImage(string $name, int $kb = 20): UploadedFile
 {
-    $fake = UploadedFile::fake()->image($name, 10, 10)->size($kb);
-
-    return TemporaryUploadedFile::createFromLivewire($fake->getPathname());
+    return UploadedFile::fake()->image($name, 10, 10)->size($kb);
 }
 
 describe('bulk image upload — the second upload system', function () {
@@ -112,10 +113,9 @@ describe('bulk image upload — the second upload system', function () {
         $this->actingAs($admin);
 
         $notAnImage = UploadedFile::fake()->create('notes.txt', 10, 'text/plain');
-        $live = TemporaryUploadedFile::createFromLivewire($notAnImage->getPathname());
 
         Livewire::test(ProductImageUpload::class)
-            ->set('files', [$live])
+            ->set('files', [$notAnImage])
             ->call('upload')
             ->assertHasErrors(['files.0']);
     });
