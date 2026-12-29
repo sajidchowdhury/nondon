@@ -23,9 +23,11 @@ use Livewire\Component;
  * an Alpine picker, so a 1000-product catalog stays instant) → the product
  * block shows its sizes with live stock → the user types the transfer qty
  * per size (capped at stock in the UI, re-validated hard in the service) →
- * "Create Transfer" → the goods are dispatched the moment it commits and
- * the browser lands on the printable challan. The request stays pending
- * receipt until the destination branch confirms.
+ * "Create Transfer" → the goods are dispatched the moment it commits, the
+ * printable challan opens in a NEW tab (owner request, 2026-12-29 — the
+ * screen used to navigate away to it) and this screen resets for the next
+ * transfer. The request stays pending receipt until the destination branch
+ * confirms.
  *
  * Every qty is re-validated against live stock inside the service's locked
  * transaction — a stale screen or a concurrent sale can never push a
@@ -38,6 +40,9 @@ class TransferCreate extends Component
     public int $toBranchId = 0;
 
     public string $notes = '';
+
+    /** The challan of the transfer just created — kept for the "open again" link. */
+    public ?string $challanUrl = null;
 
     public function mount(): void
     {
@@ -56,7 +61,8 @@ class TransferCreate extends Component
 
     /**
      * Submit the size-wise lines → the service picks, reserves and
-     * dispatches the pieces, then we land on the printable challan.
+     * dispatches the pieces; the printable challan opens in a new tab and
+     * the screen stays here for the next transfer.
      *
      * @param  array<int, array{product_id: int|string, product_size_id: int|string|null, qty: int|string}>  $lines
      */
@@ -99,11 +105,20 @@ class TransferCreate extends Component
             throw ValidationException::withMessages(['branches' => $e->getMessage()]);
         }
 
-        session()->flash('success', __('Transfer :number created — print the challan and hand it to the delivery man.', [
+        session()->flash('success', __('Transfer :number created — the challan opened in a new tab. Print it and hand it to the delivery man.', [
             'number' => $request->request_number,
         ]));
 
-        return $this->redirect(route('transfers.challan', $request), navigate: true);
+        // The challan opens in a NEW tab (owner request, 2026-12-29) and this
+        // screen stays put, reset for the next transfer: the picker clears
+        // its lines on transfer-context-changed (the same event a source
+        // branch change fires), and open-challan is handled by the browser.
+        // Pop-up blockers may still refuse the window — the success box then
+        // carries the link.
+        $this->challanUrl = route('transfers.challan', $request);
+        $this->notes = '';
+        $this->dispatch('transfer-context-changed');
+        $this->dispatch('open-challan', url: $this->challanUrl);
     }
 
     public function render()

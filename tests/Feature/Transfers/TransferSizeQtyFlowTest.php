@@ -6,6 +6,7 @@ use App\Modules\Inventory\Models\Garment;
 use App\Modules\Inventory\Models\GarmentCurrentStock;
 use App\Modules\Inventory\Models\InventoryMovement;
 use App\Modules\Organization\Models\Branch;
+use App\Modules\Transfers\Http\Livewire\Transfers\TransferCreate;
 use App\Modules\Transfers\Models\TransferRequest;
 use App\Modules\Transfers\Services\TransferService;
 use Database\Seeders\BranchSeeder;
@@ -14,6 +15,7 @@ use Database\Seeders\PaymentMethodsSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 
 beforeEach(function () {
     $this->seed(RolePermissionSeeder::class);
@@ -136,7 +138,7 @@ describe('createSizeTransfer', function () {
     });
 
     it('merges duplicate rows of the same product/size into one need', function () {
-        [$product, $size, ] = sizedStock($this->main, '35', 4);
+        [$product, $size] = sizedStock($this->main, '35', 4);
 
         $mainSup = supervisor($this->main);
         $request = $this->service->createSizeTransfer($mainSup, $this->main, $this->b1, [
@@ -163,7 +165,7 @@ describe('createSizeTransfer', function () {
     });
 
     it('refuses qty above stock BEFORE any lock, with zero side effects', function () {
-        [$product, $size, ] = sizedStock($this->main, '35', 2);
+        [$product, $size] = sizedStock($this->main, '35', 2);
         $mainSup = supervisor($this->main);
 
         try {
@@ -182,7 +184,7 @@ describe('createSizeTransfer', function () {
     });
 
     it('refuses when the size is not an active size of the product', function () {
-        [$product, $size, ] = sizedStock($this->main, '35', 1);
+        [$product, $size] = sizedStock($this->main, '35', 1);
         $size->update(['is_active' => false]);
 
         $mainSup = supervisor($this->main);
@@ -194,7 +196,7 @@ describe('createSizeTransfer', function () {
     });
 
     it('refuses a requester sourcing from a branch they do not belong to', function () {
-        [$product, $size, ] = sizedStock($this->main, '35', 1);
+        [$product, $size] = sizedStock($this->main, '35', 1);
         $b1Sup = supervisor($this->b1);
 
         $this->expectException(AuthorizationException::class);
@@ -256,7 +258,7 @@ describe('cancelInTransit', function () {
     });
 
     it('refuses a non-requester, non-admin actor', function () {
-        [$product, $size, ] = sizedStock($this->main, '35', 1);
+        [$product, $size] = sizedStock($this->main, '35', 1);
         $mainSup = supervisor($this->main);
         $request = $this->service->createSizeTransfer($mainSup, $this->main, $this->b1, [
             ['product_id' => $product->id, 'product_size_id' => $size->id, 'qty' => 1],
@@ -276,7 +278,7 @@ describe('cancelInTransit', function () {
 */
 describe('the challan route', function () {
     it('renders product, size, qty, from and to for an involved supervisor', function () {
-        [$product, $size, ] = sizedStock($this->main, '35', 2, 'Floral Gown');
+        [$product, $size] = sizedStock($this->main, '35', 2, 'Floral Gown');
         $mainSup = supervisor($this->main);
         $request = $this->service->createSizeTransfer($mainSup, $this->main, $this->b1, [
             ['product_id' => $product->id, 'product_size_id' => $size->id, 'qty' => 2],
@@ -294,7 +296,7 @@ describe('the challan route', function () {
     });
 
     it('is 403 for a supervisor of an unrelated branch', function () {
-        [$product, $size, ] = sizedStock($this->main, '35', 1);
+        [$product, $size] = sizedStock($this->main, '35', 1);
         $mainSup = supervisor($this->main);
         $request = $this->service->createSizeTransfer($mainSup, $this->main, $this->b1, [
             ['product_id' => $product->id, 'product_size_id' => $size->id, 'qty' => 1],
@@ -305,5 +307,30 @@ describe('the challan route', function () {
         $b2Sup = supervisor($b2);
 
         $this->actingAs($b2Sup)->get(route('transfers.challan', $request))->assertForbidden();
+    });
+
+    it('"Create Transfer" opens the challan in a NEW tab and the screen stays put for the next one (owner request 2026-12-29)', function () {
+        [$product, $size] = sizedStock($this->main, '35', 2, 'Floral Gown');
+        $mainSup = supervisor($this->main);
+
+        $component = Livewire::actingAs($mainSup)
+            ->test(TransferCreate::class)
+            ->set('fromBranchId', $this->main->id)
+            ->set('toBranchId', $this->b1->id)
+            ->set('notes', 'two gowns')
+            ->call('submitLines', [['product_id' => $product->id, 'product_size_id' => $size->id, 'qty' => 2]])
+            ->assertHasNoErrors();
+
+        $request = TransferRequest::firstOrFail();
+        $challan = route('transfers.challan', $request);
+
+        // Not a redirect to the challan any more: the browser is told to open it
+        // beside this screen, which resets (notes cleared, the picker emptied).
+        $component->assertDispatched('open-challan', url: $challan)
+            ->assertDispatched('transfer-context-changed')
+            ->assertSet('challanUrl', $challan)
+            ->assertSet('notes', '')
+            ->assertSee('Open the challan again', false)
+            ->assertSee('target="_blank"', false);
     });
 });
