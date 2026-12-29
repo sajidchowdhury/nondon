@@ -73,7 +73,7 @@
                     $sizes = $groupSizes[\App\Modules\Inventory\Http\Livewire\Garments\GarmentList::groupKey((int) $group->product_id, $branchId, (string) $group->current_status)] ?? [];
                     $sizeLabels = collect($sizes)->pluck('label')->map(fn ($label) => $label ?? __('No size'))->unique()->implode(', ');
                     $sizeBreakdown = collect($sizes)->map(fn ($s) => ($s['label'] ?? __('No size')).': '.$s['pieces'])->implode(' · ');
-                    $pieces = (int) $group->pieces;
+                    $groupPieces = (int) $group->pieces;
                     $statusVariant = match($group->current_status) {
                         'available' => 'emerald',
                         'reserved'  => 'amber',
@@ -95,7 +95,7 @@
                     <x-ui.table.td>
                         <x-ui.badge :variant="$statusVariant">{{ $group->status_label }}</x-ui.badge>
                     </x-ui.table.td>
-                    <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $pieces }} {{ $pieces === 1 ? __('pc') : __('pcs') }}</x-ui.table.td>
+                    <x-ui.table.td numeric class="text-gray-900! dark:text-white!">{{ $groupPieces }} {{ $groupPieces === 1 ? __('pc') : __('pcs') }}</x-ui.table.td>
                     <x-ui.table.row-actions>
                         <button type="button" wire:click.stop="showPieces({{ $group->product_id }}, {{ $branchId ?? 'null' }}, '{{ $group->current_status }}')"
                             class="text-brand-600 hover:text-brand-700 dark:text-brand-400">{{ __('View pieces') }}</button>
