@@ -505,8 +505,10 @@ describe('the registry drift guard (the Phase 5 pattern)', function () {
             InventoryMovement::TYPE_RESERVATION => [Garment::STATUS_AVAILABLE],
             InventoryMovement::TYPE_RESERVATION_RELEASE => [Garment::STATUS_RESERVED],
             InventoryMovement::TYPE_TRANSFER_DISPATCH => [Garment::STATUS_RESERVED],
-            InventoryMovement::TYPE_TRANSFER_RECEIVE => [Garment::STATUS_IN_TRANSIT],
+            // Declaration order in the constant: the instant-dispatch undo sits
+            // right after dispatch (dispatch → cancel → receive).
             InventoryMovement::TYPE_TRANSFER_CANCEL => [Garment::STATUS_IN_TRANSIT],
+            InventoryMovement::TYPE_TRANSFER_RECEIVE => [Garment::STATUS_IN_TRANSIT],
             InventoryMovement::TYPE_MISSING_REPORT => [
                 Garment::STATUS_IN_TRANSIT,
                 Garment::STATUS_AVAILABLE,

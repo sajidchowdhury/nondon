@@ -199,20 +199,20 @@
                         </tr>
 
                         {{-- Inline size splitter for this line --}}
-                        @if($splittingItemId === $item->id && $splitItem !== null)
+                        @if($splittingItemId === $item->id && $this->splitItem !== null)
                             <tr>
                                 <td colspan="{{ $colspan }}" class="px-4 py-3 bg-brand-50/40 dark:bg-brand-950/20">
                                     <div class="flex flex-col gap-3">
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <p class="text-sm font-medium text-gray-900 dark:text-white">
-                                                {{ __('Assign sizes — :pcs pcs of :product to distribute', ['pcs' => $splitItem->ordered_quantity, 'product' => $splitItem->product?->name ?? '']) }}
+                                                {{ __('Assign sizes — :pcs pcs of :product to distribute', ['pcs' => $this->splitItem->ordered_quantity, 'product' => $this->splitItem->product?->name ?? '']) }}
                                             </p>
                                             <p class="text-xs text-gray-600 dark:text-gray-400">
-                                                {{ __('Same purchase price for every size: :price per piece', ['price' => number_format((float) $splitItem->unit_cost, 2)]) }}
+                                                {{ __('Same purchase price for every size: :price per piece', ['price' => number_format((float) $this->splitItem->unit_cost, 2)]) }}
                                             </p>
                                         </div>
                                         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                                            @foreach($splitSizes as $size)
+                                            @foreach($this->splitSizes as $size)
                                             <label class="flex items-center gap-2">
                                                 <span class="text-xs font-medium text-gray-600 dark:text-gray-300 whitespace-nowrap">{{ $size->size_label }}</span>
                                                 <input type="number" min="0" step="1" placeholder="0"
@@ -222,11 +222,11 @@
                                             @endforeach
                                         </div>
                                         <div class="flex flex-wrap items-center justify-between gap-2">
-                                            <p class="text-xs {{ $splitUnassigned > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300' }}">
-                                                @if($splitUnassigned > 0)
-                                                    {{ __(':pcs pcs still unassigned — they stay as an "Unassigned" line you can split again later.', ['pcs' => $splitUnassigned]) }}
+                                            <p class="text-xs {{ $this->splitUnassigned > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300' }}">
+                                                @if($this->splitUnassigned > 0)
+                                                    {{ __(':pcs pcs still unassigned — they stay as an "Unassigned" line you can split again later.', ['pcs' => $this->splitUnassigned]) }}
                                                 @else
-                                                    {{ __('All :pcs pcs are distributed.', ['pcs' => $splitItem->ordered_quantity]) }}
+                                                    {{ __('All :pcs pcs are distributed.', ['pcs' => $this->splitItem->ordered_quantity]) }}
                                                 @endif
                                             </p>
                                             <div class="flex gap-2">

@@ -41,10 +41,15 @@ class ProductSearchController
         // match (the same contract as StockQueryService::searchSellableAtBranch).
         $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
 
+        // The OR is nested on purpose: `active() AND name LIKE … OR code LIKE …`
+        // would read as `(active AND name) OR code` and let a retired product
+        // back in whenever its CODE matched (pinned by ProductSearchEndpointTest).
         $results = Product::query()
             ->active()
-            ->where('name', 'ILIKE', $like)
-            ->orWhere('code', 'ILIKE', $like)
+            ->where(function ($query) use ($like) {
+                $query->where('name', 'ILIKE', $like)
+                    ->orWhere('code', 'ILIKE', $like);
+            })
             ->orderBy('code')
             ->limit(self::LIMIT)
             ->get(['id', 'code', 'name']);
