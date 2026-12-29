@@ -15,6 +15,30 @@
 /* 1 — Fonts. @import statements must precede all other rules. */
 @import "@fontsource-variable/inter";
 
+/* 1b — Bengali glyphs (the Shop Guide's Bangla, 2026-12-29): Noto Sans
+       Bengali self-hosted under resources/fonts, scoped by unicode-range so
+       LATIN text keeps Inter and only Bengali codepoints fall through to
+       Noto. Declared BEFORE the --font-sans stack, which names it after
+       Inter. (Same self-contained rule as the inline icon set — no CDN,
+       no npm dependency for two font files.) */
+@font-face {
+    font-family: "Noto Sans Bengali";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("../fonts/NotoSansBengali-Regular.woff2") format("woff2");
+    unicode-range: U+0964-0965, U+0980-09FF;
+}
+
+@font-face {
+    font-family: "Noto Sans Bengali";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("../fonts/NotoSansBengali-Bold.woff2") format("woff2");
+    unicode-range: U+0964-0965, U+0980-09FF;
+}
+
 /* 2 — Tailwind v4 */
 @import "tailwindcss";
 
@@ -31,7 +55,7 @@
 
 /* 5 — Design tokens (docs/22 §3.1) ---------------------------------------- */
 @theme {
-    --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system,
+    --font-sans: "Inter Variable", "Noto Sans Bengali", ui-sans-serif, system-ui, -apple-system,
         "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif,
         "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 

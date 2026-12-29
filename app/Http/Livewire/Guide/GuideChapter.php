@@ -3,6 +3,7 @@
 namespace App\Http\Livewire\Guide;
 
 use App\Shared\Guide\GuideBook;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
@@ -11,45 +12,47 @@ use Livewire\Component;
  * the real screens to click, and the bespoke diagram where the chapter
  * has one (stock, cash). An unknown slug is a 404, never a leak.
  *
- * The route's segment is named {slug} and the book is held in $book — a
- * public property must never share a route segment's name (Livewire
- * hydrates route params INTO same-named public properties before mount).
+ * The route's segment is named {slug} and it is held in $slug — a public
+ * property must never share a route segment's name (Livewire hydrates
+ * route params INTO same-named public properties before mount). The
+ * language is a query-string property, Bangla by default; the chapter
+ * content is resolved in render() so the pill switches the words without
+ * losing the page.
  */
 class GuideChapter extends Component
 {
-    /** @var array<string, mixed> the chapter's content from GuideBook */
-    public array $book = [];
+    public string $slug = '';
 
-    /** @var array<string, mixed>|null the previous / next chapter in the book */
-    public ?array $prev = null;
-
-    public ?array $next = null;
+    #[Url]
+    public string $lang = 'bn';
 
     public function mount(string $slug): void
     {
         $this->authorize('view-guide');
 
-        $found = GuideBook::chapter($slug);
-
-        if ($found === null) {
+        if (GuideBook::chapter($slug) === null) {
             abort(404);
         }
 
-        $this->book = $found;
-
-        $chapters = GuideBook::chapters();
-        $index = (int) array_search($slug, GuideBook::slugs(), true);
-        $this->prev = $index > 0 ? $chapters[$index - 1] : null;
-        $this->next = $index < count($chapters) - 1 ? $chapters[$index + 1] : null;
+        $this->slug = $slug;
+        $this->lang = $this->lang === 'en' ? 'en' : 'bn';
     }
 
     public function render()
     {
+        $slugs = GuideBook::slugs();
+        $index = (int) array_search($this->slug, $slugs, true);
+        $lang = $this->lang;
+
         return view('livewire.guide.chapter', [
-            'chapter' => $this->book,
+            'lang' => $lang,
+            'chapter' => GuideBook::chapter($this->slug, $lang),
             // The breadcrumb's "Chapter N of 9" and the prev/next footer.
-            'n' => (int) array_search($this->book['slug'], GuideBook::slugs(), true) + 1,
-            'total' => count(GuideBook::chapters()),
+            'n' => $index + 1,
+            'total' => count($slugs),
+            'prev' => $index > 0 ? GuideBook::chapter($slugs[$index - 1], $lang) : null,
+            'next' => $index < count($slugs) - 1 ? GuideBook::chapter($slugs[$index + 1], $lang) : null,
+            'labels' => GuideBook::labels($lang),
         ])->layout('layouts.app');
     }
 }
